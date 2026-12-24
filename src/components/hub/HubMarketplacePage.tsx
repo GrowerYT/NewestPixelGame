@@ -619,7 +619,7 @@ export const HubMarketplacePage: React.FC<HubMarketplacePageProps> = ({
         className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#040a17]"
       >
         {/* Minimal Marketplace Top Bar */}
-        <header className="shrink-0 h-14 px-3 sm:px-5 border-b border-white/10 bg-[#040c1b]/95 flex items-center justify-between gap-4">
+        <header className="shrink-0 h-14 px-3 sm:px-5 bg-[#040c1b]/92 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             {onExitMarketplace && (
               <button

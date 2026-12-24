@@ -1,13 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Check,
-  Download,
   Expand,
   Pencil,
   Play,
-  RotateCcw,
   Sprout,
-  Upload,
   X,
   Zap,
 } from 'lucide-react';
@@ -19,59 +16,81 @@ import {
   getHomeworldPowerSummary,
   getWorldSizeTierSpec,
 } from '../../game/homeworld.ts';
-import type { BackupPreviewSummary } from '../../game/offline/localVirtualServer.ts';
 import { sanitizeWorldName } from '../../game/offline/localVirtualServer.ts';
 import { worldXpForNextLevel } from '../../game/rules.ts';
 import type { WorldState } from '../../game/worldGen.ts';
-import { computeSafeProgressPct } from './hubLogic.ts';
 import { AlteriaCrestEmblem, PixelCornerRivets } from '../ui/PixelUiTextures.tsx';
+import { computeSafeProgressPct } from './hubLogic.ts';
+import { HubVisualBannerButton } from './hubProfileBanners.tsx';
 
 export interface HubWorldsPageProps {
   world: WorldState | null;
   playerName: string;
+  readyAchievementsCount?: number;
   compactLandscape?: boolean;
   compactWidth?: boolean;
   onEnterWorld: (worldName: string) => void;
   onRenameWorld: (nextName: string) => Promise<{ ok: boolean; error?: string }>;
-  onResetWorld: () => Promise<{ ok: boolean; error?: string }>;
-  onExportBackup: () => Promise<void>;
-  onPreviewBackup: (
-    jsonText: string
-  ) => { ok: true; summary: BackupPreviewSummary } | { ok: false; error: string };
-  onImportBackup: (jsonText: string) => Promise<{ ok: boolean; message: string }>;
+  onSelectMarketplace: () => void;
+  onSelectProfile: () => void;
   onUiClick: () => void;
 }
 
 export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
   world,
-  playerName,
+  playerName: _playerName,
+  readyAchievementsCount = 0,
   compactLandscape = false,
   compactWidth = false,
   onEnterWorld,
   onRenameWorld,
-  onResetWorld,
-  onExportBackup,
-  onPreviewBackup,
-  onImportBackup,
+  onSelectMarketplace,
+  onSelectProfile,
   onUiClick,
 }) => {
+  void _playerName;
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pendingBackupJson, setPendingBackupJson] = useState<string | null>(null);
-  const [pendingPreview, setPendingPreview] = useState<BackupPreviewSummary | null>(null);
-  const [backupNotice, setBackupNotice] = useState<string | null>(null);
-  const [backupError, setBackupError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectorGrid = (
+    <section
+      aria-label="Menu Destinations"
+      data-testid="hub-overview-selector-grid"
+      className="grid grid-cols-2 gap-2.5 sm:gap-3 shrink-0"
+    >
+      <HubVisualBannerButton
+        kind="marketplace"
+        testId="hub-grid-marketplace"
+        ariaLabel="Open Marketplace"
+        compact={compactLandscape}
+        onClick={() => {
+          onUiClick();
+          onSelectMarketplace();
+        }}
+      />
+      <HubVisualBannerButton
+        kind="profile"
+        testId="hub-grid-profile"
+        ariaLabel="Open Profile"
+        badgeCount={readyAchievementsCount}
+        compact={compactLandscape}
+        onClick={() => {
+          onUiClick();
+          onSelectProfile();
+        }}
+      />
+    </section>
+  );
 
   if (!world) {
     return (
-      <div className="flex-1 min-h-0 flex items-center justify-center p-6">
-        <div className="rounded-[12px] border border-[#36628f]/50 bg-[#061128]/90 px-6 py-5 text-center text-sm text-[#96b7d8]">
-          Loading your world sanctuary...
+      <div className="flex-1 min-h-0 flex flex-col justify-center gap-3 p-4 max-w-2xl mx-auto w-full">
+        <div className="rounded-[12px] bg-[#061128]/85 px-5 py-4 text-center text-xs text-[#96b7d8]">
+          Loading world...
         </div>
+        {selectorGrid}
       </div>
     );
   }
@@ -85,9 +104,6 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
   const fertSpec = getFertilityLevelSpec(Math.max(1, world.fertilityLevel ?? 1));
   const plowedCount = countActivePlowedPlots(world);
   const powerSummary = getHomeworldPowerSummary(world);
-  const generatorCount =
-    Object.keys(world.matteragenEngines ?? {}).length +
-    Object.keys(world.atmMachines ?? {}).length;
 
   const startEditName = () => {
     onUiClick();
@@ -100,7 +116,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
     e.preventDefault();
     const clean = sanitizeWorldName(nameDraft);
     if (clean.length < 3) {
-      setNameError('World Name must be 3–20 characters.');
+      setNameError('3–20 characters.');
       return;
     }
     setBusy(true);
@@ -108,89 +124,38 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
     const res = await onRenameWorld(clean);
     setBusy(false);
     if (!res.ok) {
-      setNameError(res.error ?? 'Could not rename world.');
+      setNameError(res.error ?? 'Rename failed.');
       return;
     }
     setEditingName(false);
   };
 
-  const handleReset = async () => {
-    if (!confirmReset) {
-      onUiClick();
-      setConfirmReset(true);
-      return;
-    }
-    setBusy(true);
-    onUiClick();
-    await onResetWorld();
-    setBusy(false);
-    setConfirmReset(false);
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setBackupError(null);
-    setBackupNotice(null);
-    try {
-      const text = await file.text();
-      const preview = onPreviewBackup(text);
-      if (!preview.ok) {
-        setBackupError(preview.error);
-        setPendingBackupJson(null);
-        setPendingPreview(null);
-        return;
-      }
-      setPendingBackupJson(text);
-      setPendingPreview(preview.summary);
-    } catch {
-      setBackupError('Failed to read backup file.');
-    }
-  };
-
-  const handleConfirmRestore = async () => {
-    if (!pendingBackupJson) return;
-    setBusy(true);
-    setBackupError(null);
-    onUiClick();
-    const res = await onImportBackup(pendingBackupJson);
-    setBusy(false);
-    if (!res.ok) {
-      setBackupError(res.message);
-      return;
-    }
-    setPendingBackupJson(null);
-    setPendingPreview(null);
-    setBackupNotice(res.message);
-  };
-
   return (
     <div
       data-testid="hub-world-page"
-      className={`flex-1 min-h-0 flex flex-col ${
-        compactLandscape ? 'gap-2 p-2' : 'gap-3 p-2.5 sm:p-4'
+      className={`flex-1 min-h-0 flex flex-col justify-center max-w-3xl w-full mx-auto ${
+        compactLandscape ? 'gap-2 p-2' : 'gap-3 p-3 sm:p-5'
       } overflow-y-auto no-scrollbar`}
     >
-      {/* Spotlight Homeworld Card */}
+      {/* Compact Visual Homeworld Spotlight */}
       <section className="alteria-window relative overflow-hidden">
         <PixelCornerRivets accent="cyan" />
         <div
           className={`${
-            compactLandscape ? 'p-3 gap-2.5' : 'p-4 sm:p-5 gap-4'
+            compactLandscape ? 'p-2.5 gap-2' : 'p-3.5 sm:p-4 gap-3'
           } flex flex-col`}
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className="alteria-subcard-textured w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center shrink-0">
-                <AlteriaCrestEmblem sizeClass="w-8 h-8 sm:w-9 sm:h-9" accent="gold" />
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="alteria-subcard-textured w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center shrink-0">
+                <AlteriaCrestEmblem sizeClass="w-7 h-7 sm:w-8 sm:h-8" accent="gold" />
               </div>
               <div className="min-w-0 flex-1">
                 {!editingName ? (
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <h2
                       data-testid="hub-world-name"
-                      className="font-pixel text-base sm:text-xl text-[#f8fafc] truncate"
+                      className="font-pixel text-base sm:text-lg text-[#f8fafc] truncate"
                     >
                       {world.name}
                     </h2>
@@ -200,9 +165,9 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                       onClick={startEditName}
                       title="Rename World"
                       aria-label="Rename World"
-                      className="p-1.5 rounded-[7px] border border-[#36628f]/55 bg-[#081a36] text-[#7dd3fc] hover:border-[#38bdf8] cursor-pointer shrink-0"
+                      className="p-1 rounded-[6px] border border-[#36628f]/45 bg-[#081a36]/80 text-[#7dd3fc] hover:border-[#38bdf8] cursor-pointer shrink-0"
                     >
-                      <Pencil className="w-3.5 h-3.5" />
+                      <Pencil className="w-3 h-3" />
                     </button>
                   </div>
                 ) : (
@@ -215,14 +180,14 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                         setNameDraft(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))
                       }
                       maxLength={20}
-                      className="hud-input px-2.5 py-1 text-xs sm:text-sm font-mono-num font-bold uppercase w-44"
+                      className="hud-input px-2 py-1 text-xs font-mono-num font-bold uppercase w-36"
                       autoFocus
                     />
                     <button
                       type="submit"
                       data-testid="hub-world-rename-save"
                       disabled={busy}
-                      className="p-1.5 rounded-[7px] border border-[#34d399]/70 bg-[#065f46] text-[#ecfdf5] cursor-pointer"
+                      className="p-1 rounded-[6px] border border-[#34d399]/70 bg-[#065f46] text-[#ecfdf5] cursor-pointer"
                       aria-label="Save World Name"
                     >
                       <Check className="w-3.5 h-3.5" />
@@ -233,7 +198,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                         setEditingName(false);
                         setNameError(null);
                       }}
-                      className="p-1.5 rounded-[7px] border border-[#36628f]/60 bg-[#0a1d3a] text-[#96b7d8] cursor-pointer"
+                      className="p-1 rounded-[6px] border border-[#36628f]/60 bg-[#0a1d3a] text-[#96b7d8] cursor-pointer"
                       aria-label="Cancel Rename"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -241,11 +206,21 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                   </form>
                 )}
                 {nameError && (
-                  <p className="text-[11px] text-[#fca5a5] mt-1">{nameError}</p>
+                  <p className="text-[10px] text-[#fca5a5] mt-0.5">{nameError}</p>
                 )}
-                <p className="text-[11px] sm:text-xs text-[#96b7d8] mt-0.5 truncate">
-                  Personal Sanctuary · Owner: <strong className="text-[#ecf6ff]">{playerName}</strong>
-                </p>
+
+                {/* Minimal WorldCore Level Progress Strip */}
+                <div className="mt-1.5 flex items-center gap-2">
+                  <span className="font-pixel text-[10px] text-[#fde68a] shrink-0">
+                    Lv.{formatHudNumber(worldLevel)}
+                  </span>
+                  <div className="flex-1 max-w-[180px] h-2 rounded-[3px] bg-[#040914] border border-[#f5b942]/40 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#fde047] transition-[width] duration-300"
+                      style={{ width: `${Math.max(3, xpPct)}%` }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -256,220 +231,64 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                 onUiClick();
                 onEnterWorld(world.name);
               }}
-              className="hub-press-btn pixel-btn pixel-btn-emerald !px-5 !py-2.5 !text-xs sm:!text-sm font-pixel flex items-center gap-2 shrink-0 w-full sm:w-auto justify-center"
+              className="hub-press-btn pixel-btn pixel-btn-emerald !px-4 !py-2 !text-xs font-pixel flex items-center gap-1.5 shrink-0 w-full sm:w-auto justify-center"
             >
-              <Play className="w-4 h-4 fill-current" />
-              <span>Enter World</span>
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>Play</span>
             </button>
           </div>
 
-          {/* WorldCore XP Bar */}
-          <div className="alteria-card-textured alteria-card-textured--gold p-3 flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-pixel text-[11px] text-[#fde68a]">
-                WorldCore Lv.{formatHudNumber(worldLevel)}
-              </span>
-              <span className="font-mono-num tabular-nums text-[11px] text-[#fef3c7]">
-                {formatHudNumber(worldXp)} / {formatHudNumber(nextWorldXp)} XP ·{' '}
-                <strong className="text-[#7dd3fc]">
-                  {formatHudNumber(world.coreTokens ?? 0)} CT
-                </strong>
-              </span>
-            </div>
-            <div className="h-2.5 rounded-[4px] bg-[#040914] border border-[#f5b942]/45 overflow-hidden">
-              <div
-                className="h-full rounded-[2px] bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#fde047] transition-[width] duration-300"
-                style={{ width: `${Math.max(2, xpPct)}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Key Sanctuary Metrics */}
+          {/* Ultra-Compact Icon-First Sanctuary Indicators */}
           <div
             className={`grid ${
               compactWidth ? 'grid-cols-2' : 'grid-cols-4'
-            } gap-2`}
+            } gap-1.5`}
           >
-            <div className="alteria-subcard-textured p-2.5 flex flex-col gap-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
-                <Expand className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-                <span>Size Tier</span>
-              </div>
-              <div className="font-mono-num text-xs sm:text-sm font-bold text-[#ecf6ff]">
-                T{sizeTier} · {sizeSpec.buildWidth}×{sizeSpec.buildHeight}
-              </div>
-            </div>
-
-            <div className="alteria-subcard-textured p-2.5 flex flex-col gap-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
-                <Sprout className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-                <span>Land Fertility</span>
-              </div>
-              <div className="font-mono-num text-xs sm:text-sm font-bold text-[#7dd3fc]">
-                Lv.{fertSpec.level} · +{fertSpec.bonusHarvestYieldPct}% Yield
-              </div>
-            </div>
-
-            <div className="alteria-subcard-textured p-2.5 flex flex-col gap-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
-                <Sprout className="w-3.5 h-3.5 text-[#34d399] shrink-0" />
-                <span>Crop Plots</span>
-              </div>
-              <div className="font-mono-num text-xs sm:text-sm font-bold text-[#6ee7b7]">
-                {plowedCount} / {fertSpec.maxPlowedPlots}
-              </div>
-            </div>
-
-            <div className="alteria-subcard-textured p-2.5 flex flex-col gap-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
-                <Zap className="w-3.5 h-3.5 text-[#f5b942] shrink-0" />
-                <span>Generators</span>
-              </div>
-              <div className="font-mono-num text-xs sm:text-sm font-bold text-[#fde68a]">
-                {generatorCount} · {formatPowerUnits(powerSummary.allocatedMilliUnits)}/
-                {formatPowerUnits(powerSummary.maxMilliUnits)} U
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* World Management Actions: Backup / Restore / Reset World */}
-      <section className="alteria-card-textured p-3.5 sm:p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="font-pixel text-xs text-[#ecf6ff]">World Management</h3>
-            <p className="text-[11px] text-[#96b7d8]">
-              Export or restore your local save file, or rebuild your sanctuary layout fresh.
-            </p>
-          </div>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="application/json,.json"
-          onChange={handleFileChange}
-          className="hidden"
-        />
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <button
-            type="button"
-            data-testid="hub-world-export-btn"
-            disabled={busy}
-            onClick={async () => {
-              onUiClick();
-              setBackupError(null);
-              setBackupNotice(null);
-              await onExportBackup();
-              setBackupNotice('Exported solo backup JSON.');
-            }}
-            className="hub-press-btn alteria-utility-btn min-h-[42px] px-3 py-2 text-xs flex items-center justify-center gap-2"
-          >
-            <Download className="w-4 h-4 text-[#7dd3fc]" />
-            <span>Export Backup</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="hub-world-import-btn"
-            disabled={busy}
-            onClick={() => {
-              onUiClick();
-              fileInputRef.current?.click();
-            }}
-            className="hub-press-btn alteria-utility-btn min-h-[42px] px-3 py-2 text-xs flex items-center justify-center gap-2"
-          >
-            <Upload className="w-4 h-4 text-[#6ee7b7]" />
-            <span>Import Backup</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="hub-world-reset-btn"
-            disabled={busy}
-            onClick={handleReset}
-            className={`hub-press-btn min-h-[42px] px-3 py-2 rounded-[9px] border text-xs font-pixel flex items-center justify-center gap-2 cursor-pointer ${
-              confirmReset
-                ? 'bg-[#7f1d1d] border-[#f87171] text-[#fef2f2]'
-                : 'bg-[#1c1020]/90 border-[#f87171]/50 text-[#fca5a5] hover:border-[#f87171]'
-            }`}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{confirmReset ? 'Confirm Reset World' : 'Reset World'}</span>
-          </button>
-        </div>
-
-        {confirmReset && (
-          <div className="rounded-[9px] border border-[#f87171]/55 bg-[#3b0b12]/75 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-[#fecaca]">
-            <span>
-              Resets your world layout only. Your explorer profile, currencies, wardrobe, and inventory stay safe.
-            </span>
-            <button
-              type="button"
-              onClick={() => setConfirmReset(false)}
-              className="alteria-utility-btn px-2.5 py-1 text-[10px] shrink-0"
+            <div
+              title="World Size"
+              className="rounded-[8px] bg-[#06142a]/85 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
             >
-              Cancel
-            </button>
-          </div>
-        )}
+              <Expand className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+              <span className="font-mono-num text-[11px] font-bold text-[#ecf6ff] truncate">
+                {sizeSpec.buildWidth}×{sizeSpec.buildHeight}
+              </span>
+            </div>
 
-        {pendingPreview && (
-          <div className="rounded-[10px] border border-[#38bdf8]/60 bg-[#081b38]/92 p-3 flex flex-col gap-2">
-            <div className="text-[11px] font-pixel text-[#7dd3fc]">
-              CONFIRM BACKUP RESTORE
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num text-[#96b7d8]">
-              <span>
-                Explorer: <strong className="text-[#ecf6ff]">{pendingPreview.explorerName}</strong>
-              </span>
-              <span>
-                World: <strong className="text-[#fde68a]">{pendingPreview.worldName}</strong>
-              </span>
-              <span>
-                Level: <strong className="text-[#6ee7b7]">Lv.{pendingPreview.level}</strong>
-              </span>
-              <span>
-                Core: <strong className="text-[#7dd3fc]">Lv.{pendingPreview.worldLevel}</strong>
+            <div
+              title="Fertility Tier"
+              className="rounded-[8px] bg-[#06142a]/85 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+            >
+              <Sprout className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+              <span className="font-mono-num text-[11px] font-bold text-[#7dd3fc] truncate">
+                +{fertSpec.bonusHarvestYieldPct}%
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="hub-world-restore-confirm-btn"
-                onClick={handleConfirmRestore}
-                disabled={busy}
-                className="hub-press-btn pixel-btn pixel-btn-primary flex-1 !py-1.5 !text-[11px]"
-              >
-                Restore Backup
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingBackupJson(null);
-                  setPendingPreview(null);
-                }}
-                className="hub-press-btn alteria-utility-btn px-3 py-1.5 text-[11px]"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
 
-        {backupNotice && (
-          <div className="rounded-[8px] border border-[#34d399]/55 bg-[#052e16]/75 px-3 py-1.5 text-[11px] text-[#a7f3d0]">
-            {backupNotice}
+            <div
+              title="Active Plots"
+              className="rounded-[8px] bg-[#06142a]/85 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+            >
+              <Sprout className="w-3.5 h-3.5 text-[#34d399] shrink-0" />
+              <span className="font-mono-num text-[11px] font-bold text-[#6ee7b7] truncate">
+                {plowedCount}/{fertSpec.maxPlowedPlots}
+              </span>
+            </div>
+
+            <div
+              title="Power Allocation"
+              className="rounded-[8px] bg-[#06142a]/85 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+            >
+              <Zap className="w-3.5 h-3.5 text-[#f5b942] shrink-0" />
+              <span className="font-mono-num text-[11px] font-bold text-[#fde68a] truncate">
+                {formatPowerUnits(powerSummary.allocatedMilliUnits)}/{formatPowerUnits(powerSummary.maxMilliUnits)}U
+              </span>
+            </div>
           </div>
-        )}
-        {backupError && (
-          <div className="rounded-[8px] border border-[#f87171]/60 bg-[#3b0b12]/75 px-3 py-1.5 text-[11px] text-[#fecaca]">
-            {backupError}
-          </div>
-        )}
+        </div>
       </section>
+
+      {/* 2-Button Visual Pixel-Art Selector Grid: Marketplace & Profile */}
+      {selectorGrid}
     </div>
   );
 };
