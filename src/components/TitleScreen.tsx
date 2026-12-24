@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { CheckCircle2, Compass, Globe, Sparkles, Upload, User } from 'lucide-react';
+import { CheckCircle2, Globe, Sparkles, Upload, User } from 'lucide-react';
 import { soundEngine } from '../game/audio.ts';
 import type { BackupPreviewSummary } from '../game/offline/localVirtualServer.ts';
 import {
@@ -8,6 +8,11 @@ import {
 } from '../game/offline/localVirtualServer.ts';
 import { APP_NAME, APP_VERSION } from '../game/version.ts';
 import { PlayExploreBackdrop } from './PlayExploreBackdrop.tsx';
+import {
+  AlteriaCrestEmblem,
+  PixelCornerRivets,
+  PixelFrameDivider,
+} from './ui/PixelUiTextures.tsx';
 
 export interface TitleScreenProps {
   onCreateWorld: (explorerName: string, worldName: string) => Promise<void>;
@@ -98,24 +103,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       <div
         data-testid="first-run-setup"
-        className="relative z-10 w-full max-w-[460px] rounded-[16px] border border-[#38bdf8]/45 bg-[#061128]/90 backdrop-blur-xl shadow-[0_24px_64px_rgba(2,6,23,0.92)] overflow-hidden"
+        className="alteria-window relative z-10 w-full max-w-[460px] !rounded-[14px] overflow-hidden"
       >
+        <PixelCornerRivets accent="cyan" />
         {/* Header Band */}
-        <div className="px-5 pt-5 pb-4 bg-gradient-to-b from-[#0b1f42]/90 to-[#061128]/70 border-b border-[#2c537e]/55 flex items-center justify-between gap-3">
+        <div className="alteria-header-weave px-5 pt-5 pb-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-[12px] bg-[#0c2748] border border-[#38bdf8]/65 flex items-center justify-center shadow-[0_0_20px_rgba(56,189,248,0.24)] shrink-0">
-              <Compass className="w-5 h-5 text-[#7dd3fc]" />
+            <div className="alteria-subcard-textured w-12 h-12 flex items-center justify-center shrink-0">
+              <AlteriaCrestEmblem sizeClass="w-8 h-8" accent="cyan" label={APP_NAME} />
             </div>
             <div className="min-w-0">
-              <h1 className="font-pixel text-base sm:text-lg text-[#f0f9ff] tracking-wide truncate">
+              <h1 className="font-pixel text-base sm:text-lg text-[#f0f9ff] tracking-wide truncate ui-text-shadow">
                 {APP_NAME}
               </h1>
-              <p className="text-[11px] sm:text-xs text-[#96b7d8] truncate">
+              <p className="text-[11px] sm:text-xs text-[#9ec0e0] truncate">
                 Solo Sanctuary · Saved locally on this device
               </p>
             </div>
           </div>
-          <span className="px-2 py-0.5 rounded-[6px] bg-[#081a36] border border-[#36628f]/65 font-mono-num text-[10px] font-bold text-[#7dd3fc] shrink-0">
+          <span className="alteria-qty-tag px-2 py-1 font-mono-num text-[10px] font-bold text-[#7dd3fc] shrink-0">
             {APP_VERSION}
           </span>
         </div>
@@ -192,7 +198,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </form>
 
           {/* Optional Restore Backup Section */}
-          <div className="border-t border-[#2c537e]/50 pt-3.5 flex flex-col gap-2.5">
+          <PixelFrameDivider accent="cyan" className="pt-0.5" />
+          <div className="flex flex-col gap-2.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -206,7 +213,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 data-testid="setup-restore-backup-btn"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={submitting}
-                className="hub-press-btn alteria-utility-btn w-full min-h-[40px] px-3 py-2 text-xs flex items-center justify-center gap-2 disabled:opacity-45"
+                className="hub-press-btn alteria-utility-btn w-full min-h-[42px] px-3 py-2 text-xs flex items-center justify-center gap-2 disabled:opacity-45"
               >
                 <Upload className="w-3.5 h-3.5 text-[#7dd3fc]" />
                 <span>Restore Backup JSON</span>
@@ -214,7 +221,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             ) : (
               <div
                 data-testid="setup-restore-preview"
-                className="rounded-[10px] border border-[#38bdf8]/60 bg-[#081b38]/90 p-3 flex flex-col gap-2"
+                className="alteria-subcard-textured p-3 flex flex-col gap-2"
               >
                 <div className="text-[11px] font-pixel text-[#7dd3fc]">
                   BACKUP READY TO RESTORE

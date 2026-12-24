@@ -51,6 +51,7 @@ type AdminActionPayload = {
 };
 import { RedGemIcon } from '../RedGemIcon.tsx';
 import { WindowCloseButton } from '../WindowCloseButton.tsx';
+import { PixelCornerRivets } from '../ui/PixelUiTextures.tsx';
 import {
   BACKPACK_CATEGORY_SPECS,
   countBackpackSlotsByCategory,
@@ -160,13 +161,13 @@ const AdminDrilldownSheet: React.FC<{
   return (
     <div
       data-testid={testId}
-      className="absolute inset-0 z-40 flex flex-col justify-end bg-black/55 backdrop-blur-sm"
+      className="absolute inset-0 z-40 flex flex-col justify-end bg-[#020813]/72"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`w-full ${maxHeightClass} rounded-t-2xl border-t border-[#38bdf8]/40 bg-[#0b1628] shadow-2xl flex flex-col overflow-hidden`}>
-        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10">
+      <div className={`w-full ${maxHeightClass} rounded-t-[14px] alteria-window !rounded-b-none shadow-2xl flex flex-col overflow-hidden`}>
+        <div className="alteria-header-weave flex items-center justify-between gap-2 px-3 py-2 !rounded-t-[12px]">
           <div className="flex items-center gap-2 min-w-0">
             {icon}
             <div className="min-w-0">
@@ -209,8 +210,9 @@ const AdminConfirmDialog: React.FC<{
 }) => {
   if (!open) return null;
   return (
-    <div data-testid={testId} className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0d192d] p-4 shadow-2xl space-y-3">
+    <div data-testid={testId} className="fixed inset-0 z-[120] flex items-center justify-center bg-[#020813]/75 p-4">
+      <div className="alteria-window relative w-full max-w-sm p-4 shadow-2xl space-y-3">
+        <PixelCornerRivets accent={tone === 'danger' ? 'ruby' : 'cyan'} />
         <div className="font-pixel text-xs uppercase text-[#ecf6ff]">{title}</div>
         <p className="text-xs text-[#96b7d8]">{message}</p>
         <div className="flex items-center justify-end gap-2 pt-1">
@@ -221,7 +223,7 @@ const AdminConfirmDialog: React.FC<{
             type="button"
             data-testid={confirmTestId}
             onClick={onConfirm}
-            className={`pixel-btn !px-3 !py-1.5 !text-[10px] ${tone === 'danger' ? '!bg-rose-600/80 !border-rose-400/60 text-white' : 'pixel-btn-primary'}`}
+            className={`pixel-btn !px-3 !py-1.5 !text-[10px] ${tone === 'danger' ? 'pixel-btn-ruby' : 'pixel-btn-primary'}`}
           >
             {confirmLabel}
           </button>
@@ -1854,12 +1856,12 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
                         onEquipWearable(slot.itemId);
                       }
                     }}
-                    className={`relative h-[76px] sm:h-[82px] w-full min-w-0 rounded-[8px] border flex flex-col items-center justify-between px-1 py-1.5 cursor-pointer transition-colors overflow-hidden select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
+                    className={`pixel-slot relative h-[76px] sm:h-[82px] w-full min-w-0 rounded-[8px] border flex flex-col items-center justify-between px-1 py-1.5 cursor-pointer transition-colors overflow-hidden select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
                       isSelectedWardrobeSlot
-                        ? 'bg-[#0c3559] border-[#38bdf8] shadow-[0_0_10px_rgba(56,189,248,0.28)]'
+                        ? 'alteria-slot-active-cyan'
                         : isEquippedWearable
-                          ? 'bg-[#052e16]/85 border-[#34d399]'
-                          : `bg-[#091529]/90 ${meta.rarityTheme.borderClass} hover:border-[#38bdf8]`
+                          ? 'alteria-slot-equipped'
+                          : `${meta.rarityTheme.borderClass} hover:border-[#38bdf8]`
                     }`}
                   >
                     {dupTotal > 1 && (
@@ -1964,7 +1966,7 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
         {/* Alternating Subpanel Switcher Bar: [Worn Set Loadout] <-> [Gear Vault] */}
         <div
           data-testid="wardrobe-subview-bar"
-          className="flex items-center justify-between gap-1.5 bg-[#071326]/90 border border-[#284a70] rounded-[8px] p-1 shrink-0"
+          className="alteria-subcard-textured flex items-center justify-between gap-1.5 p-1 shrink-0"
         >
           <button
             type="button"
@@ -1976,7 +1978,7 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
             }}
             className={`flex-1 min-h-[34px] px-2.5 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
               wardrobeSubView === 'worn_set'
-                ? 'bg-[#052e16] border border-[#34d399] text-[#a7f3d0] shadow-[0_0_8px_rgba(52,211,153,0.25)]'
+                ? 'alteria-slot-equipped text-[#a7f3d0]'
                 : 'bg-transparent text-[#96b7d8] hover:text-[#ecf6ff]'
             }`}
           >
@@ -1995,7 +1997,7 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
             }}
             className={`flex-1 min-h-[34px] px-2.5 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
               wardrobeSubView === 'vault'
-                ? 'bg-[#3b2506] border border-[#f5b942] text-[#fde68a] shadow-[0_0_8px_rgba(245,185,66,0.25)]'
+                ? 'alteria-slot-active-gold text-[#fde68a]'
                 : 'bg-transparent text-[#96b7d8] hover:text-[#ecf6ff]'
             }`}
           >
@@ -2033,10 +2035,10 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
                       setWardrobeGroup(grp.id);
                       setWardrobeSubView('vault');
                     }}
-                    className="flex-1 min-h-[30px] px-2 py-0.5 rounded-[7px] border border-[#2c537e] bg-[#091933]/90 hover:border-[#38bdf8] hover:bg-[#0c264a] text-[10px] font-bold text-[#dceeff] cursor-pointer transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                    className="alteria-subcard-textured flex-1 min-h-[32px] px-2 py-0.5 hover:border-[#38bdf8] text-[10px] font-bold text-[#dceeff] cursor-pointer transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap"
                   >
                     <span>{grp.shortLabel}</span>
-                    <span className="px-1 rounded-[4px] bg-[#050e1c] font-mono-num text-[9px] text-[#7dd3fc]">
+                    <span className="alteria-qty-tag px-1 font-mono-num text-[9px] text-[#7dd3fc]">
                       {wardrobeGroupCounts[grp.id]}
                     </span>
                   </button>
@@ -2063,7 +2065,7 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
           onClose();
         }
       }}
-      className={`pointer-events-auto fixed inset-0 z-40 bg-[#020813]/68 backdrop-blur-[2px] hud-backdrop-enter ${
+      className={`pointer-events-auto fixed inset-0 z-40 bg-[#020813]/74 hud-backdrop-enter ${
         isPortraitSheet
           ? 'flex flex-col justify-end items-center px-1.5 pb-1.5 pt-6'
           : 'flex items-center justify-center p-2 sm:p-3'
@@ -2078,9 +2080,10 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
           isPortraitSheet ? 'rounded-t-[14px]' : ''
         } pixel-wood-box p-3 flex flex-col gap-2 text-[#ecf6ff] overflow-hidden shadow-[0_16px_42px_rgba(0,0,0,0.75)] hud-subview-enter`}
       >
+        <PixelCornerRivets accent={invView === 'wardrobe' ? 'gold' : 'cyan'} />
         {isPortraitSheet && (
           <div className="-mt-1.5 mb-0.5 flex justify-center shrink-0" aria-hidden="true">
-            <div className="w-10 h-1 rounded-full bg-[#38bdf8]/45" />
+            <div className="w-10 h-1 rounded-[3px] bg-[#38bdf8]/45" />
           </div>
         )}
 

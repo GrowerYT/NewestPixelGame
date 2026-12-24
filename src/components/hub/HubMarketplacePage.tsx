@@ -1,32 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Backpack,
-  Compass,
-  Cpu,
-  Hammer,
-  Package,
-  Search,
-  Sparkles,
-  Sprout,
-  Store,
-  Tractor,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Lock,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import {
   CROP_SPECS,
   FERTILIZER_SPECS,
   GEM_STORE_LISTINGS,
-  getCropSpec,
   getItemDef,
-  isCropBlock,
-  isCropItem,
-  isShifterOrbItem,
   ITEM_IDS,
   type GemStoreListing,
 } from '../../game/catalog.ts';
 import type { GameConfig } from '../../game/config.ts';
 import { formatHudNumber } from '../../game/format.ts';
-import { isMatteragenItemId } from '../../game/homeworld.ts';
 import type { InventorySlot } from '../../game/network.ts';
 import { getItemIconUrl } from '../../game/pixelArt.ts';
 import {
@@ -37,8 +29,17 @@ import { AnimatedCurrencyValue } from '../AnimatedCurrencyValue.tsx';
 import { DigiBitsIcon } from '../DigiBitsIcon.tsx';
 import { RedGemIcon } from '../RedGemIcon.tsx';
 import {
+  computePurchasePreview,
+  getCategoryMeta,
+  getListingsForMarketplaceCategory,
   getListingsForMarketplaceStore,
+  getStoreCategories,
+  getStoreSupportedCurrencies,
+  MARKETPLACE_CURRENCY_META,
   MARKETPLACE_STORES,
+  normalizePurchaseQty,
+  type MarketplaceCategoryId,
+  type MarketplaceCurrency,
   type MarketplaceStoreId,
 } from './hubLogic.ts';
 
@@ -63,52 +64,141 @@ export interface HubMarketplacePageProps {
   gameConfig: GameConfig;
   compactLandscape?: boolean;
   compactWidth?: boolean;
+  onExitMarketplace?: () => void;
   onVendorAction: (payload: VendorActionPayload) => void;
-  onBuyGemStore: (listingId: string) => void;
+  onBuyGemStore: (listingId: string, qty?: number) => void;
   onUpgradeInventorySlots: () => void;
   onUiClick: () => void;
 }
 
-type FarmSubTab = 'seeds' | 'harvest' | 'supplies';
-type WorldUtilSubTab = 'all' | 'engines' | 'scenery' | 'building';
-type SmithySubTab = 'all' | 'sets' | 'wings' | 'auras_swords';
+type StoreQuantityMap = Record<MarketplaceStoreId, Record<string, number>>;
 
-const STORE_ACCENTS: Record<
+const QTY_STORAGE_KEY = 'alteria_marketplace_store_qtys_v2';
+
+const EMPTY_STORE_QTYS: StoreQuantityMap = {
+  farmers_market: {},
+  world_construction: {},
+  special_wardrobe: {},
+};
+
+// Natively composed low-resolution chunky pixel-art storefront banners & emblems matching game sprite scale
+const STORE_ART: Record<
   MarketplaceStoreId,
-  { border: string; bg: string; badge: string; text: string }
+  { banner: string; icon: string; bannerPos: string }
 > = {
   farmers_market: {
-    border: 'border-emerald-400/45 hover:border-emerald-300/80',
-    bg: 'from-[#07261d]/95 via-[#071b24]/95 to-[#061128]/95',
-    badge: 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200',
-    text: 'text-emerald-300',
+    banner: new URL(
+      '../../assets/images/farmers_market_pixel_banner_1798133723786.jpg',
+      import.meta.url
+    ).href,
+    icon: new URL(
+      '../../assets/images/farmers_market_pixel_icon_1798133728056.jpg',
+      import.meta.url
+    ).href,
+    bannerPos: 'object-[center_62%]',
   },
-  world_utilities: {
-    border: 'border-sky-400/45 hover:border-sky-300/80',
-    bg: 'from-[#07223c]/95 via-[#071730]/95 to-[#061128]/95',
-    badge: 'bg-sky-500/18 border-sky-400/45 text-sky-200',
-    text: 'text-sky-300',
+  world_construction: {
+    banner: new URL(
+      '../../assets/images/world_construction_pixel_banner_1798133724868.jpg',
+      import.meta.url
+    ).href,
+    icon: new URL(
+      '../../assets/images/world_construction_pixel_icon_1798133727876.jpg',
+      import.meta.url
+    ).href,
+    bannerPos: 'object-[center_62%]',
   },
-  equipment_smithy: {
-    border: 'border-amber-400/45 hover:border-amber-300/80',
-    bg: 'from-[#281b09]/95 via-[#181626]/95 to-[#061128]/95',
-    badge: 'bg-amber-500/18 border-amber-400/45 text-amber-200',
-    text: 'text-amber-300',
-  },
-  adventure_tradesman: {
-    border: 'border-violet-400/45 hover:border-violet-300/80',
-    bg: 'from-[#1d1238]/95 via-[#10142f]/95 to-[#061128]/95',
-    badge: 'bg-violet-500/18 border-violet-400/45 text-violet-200',
-    text: 'text-violet-300',
+  special_wardrobe: {
+    banner: new URL(
+      '../../assets/images/equipment_adventure_pixel_banner_1798133727815.jpg',
+      import.meta.url
+    ).href,
+    icon: new URL(
+      '../../assets/images/equipment_adventure_pixel_icon_1798133728396.jpg',
+      import.meta.url
+    ).href,
+    bannerPos: 'object-center',
   },
 };
 
-const STORE_ICONS: Record<MarketplaceStoreId, React.FC<{ className?: string }>> = {
-  farmers_market: Sprout,
-  world_utilities: Cpu,
-  equipment_smithy: Hammer,
-  adventure_tradesman: Compass,
+interface StoreThemeTokens {
+  pageBg: string;
+  headerBorder: string;
+  bannerBorder: string;
+  bannerTitleShadow: string;
+  emblemBorder: string;
+  cardBg: string;
+  cardBorder: string;
+  cardExpandedBorder: string;
+  cardExpandedBg: string;
+  slotBg: string;
+  accentText: string;
+  buyBtn: string;
+  presetActive: string;
+}
+
+const STORE_THEMES: Record<MarketplaceStoreId, StoreThemeTokens> = {
+  farmers_market: {
+    pageBg: 'bg-[#05120e]',
+    headerBorder: 'border-emerald-700/45',
+    bannerBorder: 'border-emerald-400/50 hover:border-emerald-300',
+    bannerTitleShadow: 'drop-shadow-[0_2px_10px_rgba(3,18,12,0.95)]',
+    emblemBorder: 'border-emerald-300/65 bg-[#07241a]',
+    cardBg: 'bg-[#091c16]/95 hover:bg-[#0d261e]',
+    cardBorder: 'border-emerald-700/45 hover:border-emerald-400/70',
+    cardExpandedBorder: 'border-emerald-400/85',
+    cardExpandedBg: 'bg-[#0b231b]/98',
+    slotBg: 'bg-[#040f0b] border-emerald-700/45',
+    accentText: 'text-emerald-300',
+    buyBtn: 'border-emerald-400/80 bg-emerald-600 hover:bg-emerald-500 text-white',
+    presetActive: 'bg-emerald-500/25 border-emerald-400 text-emerald-50',
+  },
+  world_construction: {
+    pageBg: 'bg-[#040c1b]',
+    headerBorder: 'border-sky-700/45',
+    bannerBorder: 'border-sky-400/50 hover:border-sky-300',
+    bannerTitleShadow: 'drop-shadow-[0_2px_10px_rgba(4,14,32,0.95)]',
+    emblemBorder: 'border-sky-300/65 bg-[#061b38]',
+    cardBg: 'bg-[#08152b]/95 hover:bg-[#0c1e3b]',
+    cardBorder: 'border-sky-800/55 hover:border-sky-400/70',
+    cardExpandedBorder: 'border-sky-400/85',
+    cardExpandedBg: 'bg-[#0a1b36]/98',
+    slotBg: 'bg-[#040b18] border-sky-800/55',
+    accentText: 'text-sky-300',
+    buyBtn: 'border-sky-400/80 bg-[#0284c7] hover:bg-[#0ea5e9] text-white',
+    presetActive: 'bg-sky-500/25 border-sky-400 text-sky-50',
+  },
+  special_wardrobe: {
+    pageBg: 'bg-[#110a07]',
+    headerBorder: 'border-amber-700/45',
+    bannerBorder: 'border-amber-400/50 hover:border-amber-300',
+    bannerTitleShadow: 'drop-shadow-[0_2px_10px_rgba(24,12,5,0.95)]',
+    emblemBorder: 'border-amber-300/65 bg-[#261509]',
+    cardBg: 'bg-[#1a110b]/95 hover:bg-[#24170f]',
+    cardBorder: 'border-amber-800/55 hover:border-amber-400/70',
+    cardExpandedBorder: 'border-amber-400/85',
+    cardExpandedBg: 'bg-[#21150d]/98',
+    slotBg: 'bg-[#0d0805] border-amber-800/55',
+    accentText: 'text-amber-300',
+    buyBtn: 'border-amber-400/80 bg-amber-600 hover:bg-amber-500 text-white',
+    presetActive: 'bg-amber-500/25 border-amber-400 text-amber-50',
+  },
 };
+
+function loadSavedStoreQtys(): StoreQuantityMap {
+  try {
+    const raw = window.sessionStorage.getItem(QTY_STORAGE_KEY);
+    if (!raw) return { ...EMPTY_STORE_QTYS };
+    const parsed = JSON.parse(raw) as Partial<StoreQuantityMap>;
+    return {
+      farmers_market: { ...(parsed.farmers_market ?? {}) },
+      world_construction: { ...(parsed.world_construction ?? {}) },
+      special_wardrobe: { ...(parsed.special_wardrobe ?? {}) },
+    };
+  } catch {
+    return { ...EMPTY_STORE_QTYS };
+  }
+}
 
 function formatGrowthTimeShort(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -120,83 +210,290 @@ function formatGrowthTimeShort(seconds: number): string {
   return mRem > 0 ? `${hrs}h ${mRem}m` : `${hrs}h`;
 }
 
-const StoreListingCard: React.FC<{
-  listing: GemStoreListing;
-  gems: number;
-  onBuy: (id: string) => void;
-}> = ({ listing, gems, onBuy }) => {
-  const canAfford = gems >= listing.gemPrice;
+const CurrencyGlyph: React.FC<{ currency: MarketplaceCurrency; className?: string }> = ({
+  currency,
+  className = 'w-3.5 h-3.5 shrink-0',
+}) => {
+  if (currency === 'alterbits') return <DigiBitsIcon className={className} />;
+  return <RedGemIcon className={className} />;
+};
+
+const CustomAmountControls: React.FC<{
+  qty: number;
+  maxQty: number;
+  presets: readonly number[];
+  theme: StoreThemeTokens;
+  disabled?: boolean;
+  testIdPrefix: string;
+  onChangeQty: (nextQty: number) => void;
+}> = ({ qty, maxQty, presets, theme, disabled = false, testIdPrefix, onChangeQty }) => {
+  const safeQty = normalizePurchaseQty(qty, maxQty);
   return (
     <div
-      data-testid={`market-listing-${listing.id}`}
-      className="rounded-[12px] border border-[#36628f]/50 bg-[#071631]/90 p-3 flex flex-col justify-between gap-2.5"
+      className="flex flex-wrap items-center justify-between gap-2"
+      onClick={(e) => e.stopPropagation()}
     >
-      <div className="flex items-start gap-2.5 min-w-0">
-        <div className="w-11 h-11 rounded-[9px] border border-[#36628f]/55 bg-[#040d1f]/90 flex items-center justify-center shrink-0">
-          <img
-            src={getItemIconUrl(listing.iconItemId)}
-            alt={listing.name}
-            className="w-8 h-8 pixelated"
-            referrerPolicy="no-referrer"
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-bold text-[#f0f9ff] leading-snug">{listing.name}</div>
-          <p className="text-[11px] text-[#96b7d8] leading-snug mt-0.5 line-clamp-2">
-            {listing.description}
-          </p>
-        </div>
+      <div className="inline-flex items-center rounded-[8px] border border-white/15 bg-black/45 overflow-hidden">
+        <button
+          type="button"
+          data-testid={`${testIdPrefix}-dec`}
+          disabled={disabled || safeQty <= 1}
+          onClick={() => onChangeQty(safeQty - 1)}
+          aria-label="Decrease quantity"
+          className="w-8 h-8 flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+        >
+          <Minus className="w-3.5 h-3.5" />
+        </button>
+        <input
+          type="number"
+          min={1}
+          max={maxQty}
+          step={1}
+          disabled={disabled}
+          data-testid={`${testIdPrefix}-qty`}
+          aria-label="Purchase quantity"
+          value={safeQty}
+          onChange={(e) => {
+            const parsed = Number.parseInt(e.target.value, 10);
+            onChangeQty(Number.isFinite(parsed) ? parsed : 1);
+          }}
+          className="w-12 h-8 bg-transparent text-center font-mono-num tabular-nums text-xs font-bold text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+        />
+        <button
+          type="button"
+          data-testid={`${testIdPrefix}-inc`}
+          disabled={disabled || safeQty >= maxQty}
+          onClick={() => onChangeQty(safeQty + 1)}
+          aria-label="Increase quantity"
+          className="w-8 h-8 flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
       </div>
 
-      {/* Compact grant preview chips */}
-      <div className="flex flex-wrap items-center gap-1">
-        {listing.grants.slice(0, 4).map((g) => {
+      <div className="flex items-center gap-1">
+        {presets.map((preset) => {
+          const active = safeQty === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              disabled={disabled || preset > maxQty}
+              onClick={() => onChangeQty(preset)}
+              className={`px-2 h-7 rounded-[6px] border font-mono-num tabular-nums text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-30 ${
+                active
+                  ? theme.presetActive
+                  : 'bg-black/35 border-white/15 text-white/70 hover:text-white'
+              }`}
+            >
+              ×{preset}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+interface ExpandableProductCardProps {
+  testId: string;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  icon: React.ReactNode;
+  name: string;
+  unitPriceNode: React.ReactNode;
+  locked?: boolean;
+  theme: StoreThemeTokens;
+  children: React.ReactNode;
+}
+
+/**
+ * Unified compact-by-default product tile:
+ * - Collapsed: ONLY Item Icon, Item Name, and Cost Per Unit below.
+ * - Expanded (on tap): Expands smoothly in place revealing item details + purchasing controls.
+ */
+const ExpandableProductCard: React.FC<ExpandableProductCardProps> = ({
+  testId,
+  expanded,
+  onToggleExpand,
+  icon,
+  name,
+  unitPriceNode,
+  locked = false,
+  theme,
+  children,
+}) => {
+  if (!expanded) {
+    return (
+      <button
+        type="button"
+        data-testid={testId}
+        aria-expanded={false}
+        onClick={onToggleExpand}
+        className={`hub-press-btn text-center rounded-[12px] border p-3 flex flex-col items-center justify-between gap-2 transition-colors cursor-pointer min-h-[124px] ${
+          locked ? 'opacity-65' : ''
+        } ${theme.cardBg} ${theme.cardBorder}`}
+      >
+        <div
+          className={`w-12 h-12 rounded-[10px] border flex items-center justify-center shrink-0 relative ${theme.slotBg}`}
+        >
+          {icon}
+          {locked && (
+            <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-black/85 border border-amber-400/70 flex items-center justify-center text-amber-300">
+              <Lock className="w-2.5 h-2.5" />
+            </span>
+          )}
+        </div>
+        <div className="w-full min-w-0">
+          <div className="text-xs font-bold text-[#f4f8ff] leading-tight line-clamp-2">
+            {name}
+          </div>
+          <div className="mt-1 flex items-center justify-center">{unitPriceNode}</div>
+        </div>
+      </button>
+    );
+  }
+
+  return (
+    <div
+      data-testid={testId}
+      aria-expanded={true}
+      className={`col-span-2 sm:col-span-2 lg:col-span-2 rounded-[14px] border p-3.5 flex flex-col gap-3 shadow-lg ${theme.cardExpandedBg} ${theme.cardExpandedBorder}`}
+    >
+      <button
+        type="button"
+        onClick={onToggleExpand}
+        className="w-full text-left flex items-center justify-between gap-3 cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className={`w-12 h-12 rounded-[10px] border flex items-center justify-center shrink-0 relative ${theme.slotBg}`}
+          >
+            {icon}
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-white leading-snug truncate">{name}</div>
+            <div className="mt-0.5 flex items-center gap-2">{unitPriceNode}</div>
+          </div>
+        </div>
+        <span
+          aria-label="Collapse product details"
+          className="w-8 h-8 rounded-[8px] border border-white/15 bg-black/35 flex items-center justify-center text-white/75 hover:text-white shrink-0"
+        >
+          <ChevronUp className="w-4 h-4" />
+        </span>
+      </button>
+
+      <div className="pt-2.5 border-t border-white/10 flex flex-col gap-2.5">{children}</div>
+    </div>
+  );
+};
+
+const GemListingProductCard: React.FC<{
+  listing: GemStoreListing;
+  gems: number;
+  qty: number;
+  expanded: boolean;
+  theme: StoreThemeTokens;
+  onToggleExpand: () => void;
+  onChangeQty: (nextQty: number) => void;
+  onBuy: (id: string, qty: number) => void;
+}> = ({ listing, gems, qty, expanded, theme, onToggleExpand, onChangeQty, onBuy }) => {
+  const preview = computePurchasePreview(listing.gemPrice, qty, gems, 99);
+  return (
+    <ExpandableProductCard
+      testId={`market-listing-${listing.id}`}
+      expanded={expanded}
+      onToggleExpand={onToggleExpand}
+      theme={theme}
+      name={listing.name}
+      icon={
+        <img
+          src={getItemIconUrl(listing.iconItemId)}
+          alt={listing.name}
+          className="w-9 h-9 pixelated"
+          referrerPolicy="no-referrer"
+        />
+      }
+      unitPriceNode={
+        <span className="inline-flex items-center gap-1 font-mono-num tabular-nums text-[11px] font-bold text-[#fca5a5]">
+          <RedGemIcon className="w-3.5 h-3.5 shrink-0" />
+          <span>{formatHudNumber(listing.gemPrice)}</span>
+        </span>
+      }
+    >
+      <p className="text-xs text-white/75 leading-relaxed">{listing.description}</p>
+
+      {/* Included items breakdown */}
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/85 font-mono-num">
+        {listing.grants.map((g, idx) => {
           const def = getItemDef(g.itemId);
           return (
             <span
               key={`${listing.id}-${g.itemId}`}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-[#040d1f]/80 border border-[#36628f]/40 text-[10px] text-[#cbe4fa] font-mono-num"
+              className="inline-flex items-center gap-1 text-[11px] text-white/85"
             >
+              {idx > 0 && (
+                <span aria-hidden="true" className="text-white/30 mr-0.5">
+                  ·
+                </span>
+              )}
               <img
                 src={getItemIconUrl(g.itemId)}
                 alt={def?.name ?? 'Item'}
-                className="w-3.5 h-3.5 pixelated"
+                className="w-4 h-4 pixelated shrink-0"
                 referrerPolicy="no-referrer"
               />
               <span>
-                {g.qty}× {def?.name ?? `#${g.itemId}`}
+                {g.qty * preview.qty}× {def?.name ?? `#${g.itemId}`}
               </span>
             </span>
           );
         })}
-        {listing.grants.length > 4 && (
-          <span className="text-[10px] font-mono-num text-[#7dd3fc]">
-            +{listing.grants.length - 4} more
-          </span>
-        )}
         {listing.randomPool && listing.randomPool.entries.length > 0 && (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] bg-violet-500/15 border border-violet-400/40 text-[10px] text-violet-200 font-mono-num">
-            +{listing.randomPool.rolls} random rolls
+          <span className="text-violet-300">
+            · +{listing.randomPool.rolls * preview.qty} bonus rolls
           </span>
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#2c537e]/35">
-        <span className="inline-flex items-center gap-1 font-mono-num text-xs font-bold text-[#fca5a5]">
-          <RedGemIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>{formatHudNumber(listing.gemPrice)} Gems</span>
-        </span>
+      <CustomAmountControls
+        qty={preview.qty}
+        maxQty={99}
+        presets={[1, 2, 5, 10]}
+        theme={theme}
+        testIdPrefix={`market-${listing.id}`}
+        onChangeQty={onChangeQty}
+      />
+
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <div className="min-w-0 font-mono-num tabular-nums">
+          <div className="inline-flex items-center gap-1 text-xs font-bold text-[#fca5a5]">
+            <RedGemIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>{formatHudNumber(preview.totalCost)}</span>
+          </div>
+          <div
+            className={`text-[10.5px] ${
+              preview.canAfford ? 'text-emerald-300/90' : 'text-rose-300'
+            }`}
+          >
+            {preview.canAfford
+              ? `After: ${formatHudNumber(preview.remainingBalance)}`
+              : `Short ${formatHudNumber(Math.abs(preview.remainingBalance))}`}
+          </div>
+        </div>
+
         <button
           type="button"
           data-testid={`market-buy-${listing.id}`}
-          disabled={!canAfford}
-          onClick={() => onBuy(listing.id)}
-          className="hub-press-btn min-h-[34px] px-3 py-1 rounded-[8px] border border-[#38bdf8]/75 bg-[#0284c7] hover:bg-[#0ea5e9] disabled:opacity-40 disabled:pointer-events-none text-white font-pixel text-[10px] cursor-pointer"
+          disabled={!preview.canAfford}
+          onClick={() => onBuy(listing.id, preview.qty)}
+          className={`hub-press-btn min-h-[38px] px-4 rounded-[9px] border font-pixel text-[11px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${theme.buyBtn}`}
         >
-          {canAfford ? 'Purchase' : 'Need Gems'}
+          {preview.canAfford ? `Buy ×${preview.qty}` : 'Need Gems'}
         </button>
       </div>
-    </div>
+    </ExpandableProductCard>
   );
 };
 
@@ -207,18 +504,77 @@ export const HubMarketplacePage: React.FC<HubMarketplacePageProps> = ({
   inventory,
   maxInventorySlots,
   gameConfig,
-  compactLandscape = false,
-  compactWidth = false,
+  onExitMarketplace,
   onVendorAction,
   onBuyGemStore,
   onUpgradeInventorySlots,
   onUiClick,
 }) => {
   const [selectedStore, setSelectedStore] = useState<MarketplaceStoreId | 'directory'>('directory');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [farmTab, setFarmTab] = useState<FarmSubTab>('seeds');
-  const [utilTab, setUtilTab] = useState<WorldUtilSubTab>('all');
-  const [smithyTab, setSmithyTab] = useState<SmithySubTab>('all');
+  const [selectedCategory, setSelectedCategory] = useState<MarketplaceCategoryId | null>(null);
+  const [storeQtys, setStoreQtys] = useState<StoreQuantityMap>(loadSavedStoreQtys);
+  const [expandedProductKey, setExpandedProductKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(QTY_STORAGE_KEY, JSON.stringify(storeQtys));
+    } catch {
+      // Ignore storage quota errors in restricted frames
+    }
+  }, [storeQtys]);
+
+  const getProductQty = useCallback(
+    (storeId: MarketplaceStoreId, productKey: string, maxQty = 99): number => {
+      const stored = storeQtys[storeId]?.[productKey];
+      return normalizePurchaseQty(stored ?? 1, maxQty);
+    },
+    [storeQtys]
+  );
+
+  const setProductQty = useCallback(
+    (storeId: MarketplaceStoreId, productKey: string, rawQty: number, maxQty = 99) => {
+      const normalized = normalizePurchaseQty(rawQty, maxQty);
+      setStoreQtys((prev) => ({
+        ...prev,
+        [storeId]: {
+          ...prev[storeId],
+          [productKey]: normalized,
+        },
+      }));
+    },
+    []
+  );
+
+  const toggleProductExpanded = (productKey: string) => {
+    onUiClick();
+    setExpandedProductKey((prev) => (prev === productKey ? null : productKey));
+  };
+
+  const openStore = (storeId: MarketplaceStoreId) => {
+    onUiClick();
+    setExpandedProductKey(null);
+    setSelectedCategory(null);
+    setSelectedStore(storeId);
+  };
+
+  const openCategory = (categoryId: MarketplaceCategoryId) => {
+    onUiClick();
+    setExpandedProductKey(null);
+    setSelectedCategory(categoryId);
+  };
+
+  const exitCategoryToStoreHome = () => {
+    onUiClick();
+    setExpandedProductKey(null);
+    setSelectedCategory(null);
+  };
+
+  const exitStoreToDirectory = () => {
+    onUiClick();
+    setExpandedProductKey(null);
+    setSelectedCategory(null);
+    setSelectedStore('directory');
+  };
 
   const allListings = gameConfig.storeListings ?? GEM_STORE_LISTINGS;
 
@@ -232,869 +588,713 @@ export const HubMarketplacePage: React.FC<HubMarketplacePageProps> = ({
     return map;
   }, [inventory]);
 
-  const harvestableInventory = useMemo(() => {
-    return inventory
-      .filter(
-        (slot) =>
-          slot.qty > 0 &&
-          (isCropItem(slot.itemId) || isCropBlock(slot.itemId)) &&
-          Boolean(getCropSpec(slot.itemId))
-      )
-      .map((slot) => {
-        const spec = getCropSpec(slot.itemId)!;
-        return {
-          slot,
-          spec,
-          unitPrice: spec.sellAlterbits,
-          stackValue: spec.sellAlterbits * slot.qty,
-        };
-      });
-  }, [inventory]);
-
-  const totalCropSellValue = useMemo(
-    () => harvestableInventory.reduce((sum, entry) => sum + entry.stackValue, 0),
-    [harvestableInventory]
-  );
-
   const usedBackpackSlots = useMemo(() => countStandardBackpackSlots(inventory), [inventory]);
   const hasHoe = (qtyByItemId.get(ITEM_IDS.FARMING_HOE) ?? 0) > 0;
 
-  const farmListings = useMemo(
-    () => getListingsForMarketplaceStore(allListings, 'farmers_market'),
-    [allListings]
-  );
-  const worldUtilityListings = useMemo(
-    () => getListingsForMarketplaceStore(allListings, 'world_utilities'),
-    [allListings]
-  );
-  const smithyListings = useMemo(
-    () => getListingsForMarketplaceStore(allListings, 'equipment_smithy'),
-    [allListings]
-  );
-  const adventureListings = useMemo(
-    () => getListingsForMarketplaceStore(allListings, 'adventure_tradesman'),
+  const specialWardrobeListings = useMemo(
+    () => getListingsForMarketplaceStore(allListings, 'special_wardrobe'),
     [allListings]
   );
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const getCategoryItemCount = useCallback(
+    (categoryId: MarketplaceCategoryId): number => {
+      if (categoryId === 'crop_seeds') return CROP_SPECS.length;
+      if (categoryId === 'farming_toolshed') return 1;
+      if (categoryId === 'consumable_boosting') return FERTILIZER_SPECS.length;
+      return getListingsForMarketplaceCategory(allListings, categoryId).length;
+    },
+    [allListings]
+  );
 
-  const filteredCrops = useMemo(() => {
-    if (!normalizedQuery) return CROP_SPECS;
-    return CROP_SPECS.filter(
-      (c) =>
-        c.name.toLowerCase().includes(normalizedQuery) ||
-        c.keyBase.toLowerCase().includes(normalizedQuery)
-    );
-  }, [normalizedQuery]);
-
-  const filteredWorldUtilities = useMemo(() => {
-    let base = worldUtilityListings;
-    if (utilTab === 'engines') {
-      base = base.filter(
-        (l) => isMatteragenItemId(l.iconItemId) || l.iconItemId === ITEM_IDS.ATM_MACHINE
-      );
-    } else if (utilTab === 'scenery') {
-      base = base.filter(
-        (l) => l.iconItemId === ITEM_IDS.SCENIC_MODULATOR || isShifterOrbItem(l.iconItemId)
-      );
-    } else if (utilTab === 'building') {
-      base = base.filter(
-        (l) =>
-          !isMatteragenItemId(l.iconItemId) &&
-          l.iconItemId !== ITEM_IDS.ATM_MACHINE &&
-          l.iconItemId !== ITEM_IDS.SCENIC_MODULATOR &&
-          !isShifterOrbItem(l.iconItemId)
-      );
-    }
-    if (!normalizedQuery) return base;
-    return base.filter(
-      (l) =>
-        l.name.toLowerCase().includes(normalizedQuery) ||
-        l.description.toLowerCase().includes(normalizedQuery)
-    );
-  }, [worldUtilityListings, utilTab, normalizedQuery]);
-
-  const filteredSmithy = useMemo(() => {
-    let base = smithyListings;
-    if (smithyTab === 'wings') {
-      base = base.filter((l) => /wing/i.test(l.name));
-    } else if (smithyTab === 'auras_swords') {
-      base = base.filter((l) => /aura|sword|armory/i.test(l.name));
-    } else if (smithyTab === 'sets') {
-      base = base.filter((l) => !/wing/i.test(l.name) && !/aura|armory/i.test(l.name));
-    }
-    if (!normalizedQuery) return base;
-    return base.filter(
-      (l) =>
-        l.name.toLowerCase().includes(normalizedQuery) ||
-        l.description.toLowerCase().includes(normalizedQuery)
-    );
-  }, [smithyListings, smithyTab, normalizedQuery]);
-
-  const openStore = (storeId: MarketplaceStoreId | 'directory') => {
-    if (storeId === selectedStore) return;
+  const handleBuyListing = (listingId: string, qty: number) => {
     onUiClick();
-    setSearchQuery('');
-    setSelectedStore(storeId);
+    onBuyGemStore(listingId, qty);
   };
 
-  const renderStoreDirectory = () => (
-    <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
-      <div className="max-w-5xl mx-auto flex flex-col gap-4">
-        {/* Marketplace Hero Banner */}
-        <section className="rounded-[14px] border border-[#38bdf8]/40 bg-gradient-to-br from-[#071f3d]/95 via-[#06132b]/95 to-[#040d1f]/95 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-[10px] font-pixel uppercase text-[#7dd3fc] mb-1">
-              <Store className="w-3.5 h-3.5" />
-              <span>Central Trade Commons</span>
-            </div>
-            <h1 className="font-pixel text-base sm:text-lg text-[#f0f9ff]">Alteria Marketplace</h1>
-            <p className="text-xs sm:text-sm text-[#96b7d8] mt-1 max-w-2xl">
-              Browse dedicated district storefronts to stock botanical seeds, sell harvested produce, equip
-              world hardware, forge armor sets, and claim frontier curios.
-            </p>
+  // ======================== MINIMAL VISUAL DIRECTORY (FULL-SCREEN) ========================
+  if (selectedStore === 'directory') {
+    return (
+      <div
+        data-testid="hub-marketplace-directory"
+        className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#040a17]"
+      >
+        {/* Minimal Marketplace Top Bar */}
+        <header className="shrink-0 h-14 px-3 sm:px-5 border-b border-white/10 bg-[#040c1b]/95 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            {onExitMarketplace && (
+              <button
+                type="button"
+                data-testid="marketplace-exit-hub"
+                onClick={() => {
+                  onUiClick();
+                  onExitMarketplace();
+                }}
+                className="hub-press-btn min-h-[38px] px-3 rounded-[9px] border border-[#36628f]/65 bg-[#081934] hover:border-[#38bdf8] text-xs font-pixel text-[#ecf6ff] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Back</span>
+              </button>
+            )}
+            <h1 className="font-pixel text-sm sm:text-base text-[#f0f9ff] whitespace-nowrap truncate">
+              Marketplace
+            </h1>
           </div>
-          <div className="flex items-center gap-2 shrink-0 font-mono-num text-xs font-bold">
-            <div className="px-2.5 py-1.5 rounded-[9px] bg-[#040d1f]/85 border border-[#36628f]/50 inline-flex items-center gap-1.5 text-[#fca5a5]">
-              <RedGemIcon className="w-4 h-4" />
-              <AnimatedCurrencyValue value={gems} />
-            </div>
-            <div className="px-2.5 py-1.5 rounded-[9px] bg-[#040d1f]/85 border border-[#36628f]/50 inline-flex items-center gap-1.5 text-[#7dd3fc]">
-              <DigiBitsIcon className="w-4 h-4" />
-              <AnimatedCurrencyValue value={alterbits} />
-            </div>
-          </div>
-        </section>
+        </header>
 
-        {/* 4 Structured Storefront Directory Cards */}
-        <section
-          aria-label="Marketplace Storefronts"
-          className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4"
-        >
+        {/* 3 Full-Viewport Interactive Storefront Banners (Texture + Emblem + Name ONLY) */}
+        <div className="flex-1 min-h-0 flex flex-col gap-3 p-3 sm:p-5 overflow-y-auto">
           {MARKETPLACE_STORES.map((store) => {
-            const Icon = STORE_ICONS[store.id];
-            const accent = STORE_ACCENTS[store.id];
-            const stockCount =
-              store.id === 'farmers_market'
-                ? CROP_SPECS.length + FERTILIZER_SPECS.length + farmListings.length + 1
-                : store.id === 'world_utilities'
-                  ? worldUtilityListings.length
-                  : store.id === 'equipment_smithy'
-                    ? smithyListings.length + 1
-                    : adventureListings.length;
-
-            const featuredIcons =
-              store.id === 'farmers_market'
-                ? [
-                    ITEM_IDS.CROP_TURNIP,
-                    ITEM_IDS.CROP_SAFFRON,
-                    ITEM_IDS.FERTILIZER_RAPID_BLOOM,
-                    ITEM_IDS.FARMING_HOE,
-                  ]
-                : store.id === 'world_utilities'
-                  ? [
-                      ITEM_IDS.MATTERAGEN_COSMIC,
-                      ITEM_IDS.SCENIC_MODULATOR,
-                      ITEM_IDS.ATM_MACHINE,
-                      ITEM_IDS.MODERN_CURTAIN_GLASS,
-                    ]
-                  : store.id === 'equipment_smithy'
-                    ? [
-                        ITEM_IDS.WEAR_DIVINE_CROWNHELM,
-                        ITEM_IDS.WEAR_LEGENDARY_STELLAR_WINGS,
-                        ITEM_IDS.WEAR_SWORD_DIVINE,
-                        ITEM_IDS.WEAR_AURA_DIVINIUM,
-                      ]
-                    : [
-                        ITEM_IDS.SCIFI_HOLO_PROJECTOR,
-                        ITEM_IDS.SHIFTER_ORB_EVENT_HORIZON,
-                        ITEM_IDS.SCIFI_CRYO_PANEL,
-                        ITEM_IDS.SCIFI_ORBITAL_HULL,
-                      ];
-
+            const art = STORE_ART[store.id];
+            const theme = STORE_THEMES[store.id];
             return (
               <button
                 key={store.id}
                 type="button"
-                data-testid={`marketplace-card-${store.id}`}
+                data-testid={`marketplace-store-card-${store.id}`}
                 onClick={() => openStore(store.id)}
-                className={`hub-press-btn text-left rounded-[14px] border ${accent.border} bg-gradient-to-br ${accent.bg} p-4 flex flex-col justify-between gap-3 cursor-pointer transition-all shadow-[0_8px_24px_rgba(2,8,23,0.45)]`}
+                className={`group relative flex-1 min-h-[140px] w-full rounded-[16px] border overflow-hidden text-left cursor-pointer transition-all duration-200 focus-visible:outline-2 focus-visible:outline-[#38bdf8] ${theme.bannerBorder}`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`w-10 h-10 rounded-[10px] border flex items-center justify-center shrink-0 ${accent.badge}`}>
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <h2 className="font-pixel text-sm text-[#f0f9ff] truncate">{store.title}</h2>
-                        <div className={`text-[10px] font-mono-num font-bold uppercase ${accent.text}`}>
-                          {store.highlightText}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-[6px] bg-[#040d1f]/80 border border-[#36628f]/45 font-mono-num text-[10px] font-bold text-[#cbe4fa] shrink-0">
-                      {stockCount} items
-                    </span>
-                  </div>
+                {/* Storefront Pixel Art Banner Texture */}
+                <img
+                  src={art.banner}
+                  alt={store.title}
+                  referrerPolicy="no-referrer"
+                  className={`absolute inset-0 w-full h-full object-cover pixelated transition-[filter] duration-200 group-hover:brightness-115 ${art.bannerPos}`}
+                />
+                {/* Measured Contrast Scrim for Crisp Title Legibility */}
+                <div className="absolute inset-0 bg-gradient-to-r from-[#040a16]/88 via-[#040a16]/45 to-transparent" />
 
-                  <p className="text-xs text-[#a5c3e0] mt-2.5 leading-relaxed">{store.subtitle}</p>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2c537e]/35">
-                  <div className="flex items-center gap-1.5">
-                    {featuredIcons.map((itemId) => (
-                      <div
-                        key={itemId}
-                        className="w-7 h-7 rounded-[6px] bg-[#040d1f]/85 border border-[#36628f]/45 flex items-center justify-center"
-                      >
-                        <img
-                          src={getItemIconUrl(itemId)}
-                          alt={getItemDef(itemId)?.name ?? 'Featured'}
-                          className="w-5 h-5 pixelated"
-                          referrerPolicy="no-referrer"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {store.id === 'farmers_market' && totalCropSellValue > 0 && (
-                      <span className="px-2 py-0.5 rounded-[6px] bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-mono-num font-bold text-emerald-200">
-                        +{formatHudNumber(totalCropSellValue)} DB ready
-                      </span>
-                    )}
-                    <span className="px-2.5 py-1 rounded-[7px] bg-[#0b2747] border border-[#38bdf8]/55 font-pixel text-[10px] text-[#e0f2fe]">
-                      Enter Store
-                    </span>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </section>
-      </div>
-    </div>
-  );
-
-  const renderFarmersMarket = () => (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Sub-navigation + Quick Sell All banner */}
-      <div className="px-3 sm:px-5 pt-2.5 pb-2 border-b border-[#2c537e]/45 bg-[#041024]/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(
-            [
-              { id: 'seeds', label: 'Seed Catalogue (20)' },
-              {
-                id: 'harvest',
-                label: `Harvest Stand (${harvestableInventory.length})`,
-              },
-              { id: 'supplies', label: 'Tools, Pots & Fertilizers' },
-            ] as const
-          ).map((tab) => {
-            const active = farmTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`farm-subtab-${tab.id}`}
-                onClick={() => {
-                  onUiClick();
-                  setFarmTab(tab.id);
-                }}
-                className={`min-h-[36px] px-3 py-1 rounded-[8px] border text-[11px] font-pixel cursor-pointer transition-colors ${
-                  active
-                    ? 'bg-emerald-500/22 border-emerald-400 text-emerald-100'
-                    : 'bg-[#061128]/75 border-[#36628f]/45 text-[#96b7d8] hover:text-[#f0f9ff]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-mono-num text-emerald-300 font-bold">
-            Crop Mastery Lv.{cropMasteryLevel}
-          </span>
-          {totalCropSellValue > 0 && (
-            <button
-              type="button"
-              data-testid="farm-sell-all-crops"
-              onClick={() => onVendorAction({ action: 'sell_all_crops' })}
-              className="hub-press-btn min-h-[36px] px-3 py-1 rounded-[8px] border border-emerald-400/75 bg-emerald-600 hover:bg-emerald-500 text-white font-pixel text-[10px] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Tractor className="w-3.5 h-3.5" />
-              <span>Sell All (+{formatHudNumber(totalCropSellValue)} DB)</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
-        <div className="max-w-5xl mx-auto">
-          {farmTab === 'seeds' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {filteredCrops.map((crop) => {
-                const reqLv = getCropMasteryRequiredLevel(crop.seedId);
-                const unlocked = cropMasteryLevel >= reqLv;
-                const ownedSeeds = qtyByItemId.get(crop.seedId) ?? 0;
-                const seedDef = getItemDef(crop.seedId);
-
-                return (
+                {/* Pixel Art Emblem + Storefront Name ONLY */}
+                <div className="relative z-10 h-full px-5 sm:px-8 py-4 flex items-center gap-4 sm:gap-5">
                   <div
-                    key={crop.seedId}
-                    data-testid={`farm-seed-row-${crop.tier}`}
-                    className={`rounded-[12px] border p-3 flex flex-col gap-2.5 ${
-                      unlocked
-                        ? 'border-[#36628f]/50 bg-[#071631]/90'
-                        : 'border-[#36628f]/25 bg-[#050f23]/75 opacity-75'
-                    }`}
+                    className={`w-16 h-16 sm:w-20 sm:h-20 rounded-[14px] border-2 overflow-hidden shrink-0 shadow-[0_6px_22px_rgba(0,0,0,0.65)] ${theme.emblemBorder}`}
                   >
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <div className="w-11 h-11 rounded-[9px] border border-[#36628f]/55 bg-[#040d1f] flex items-center justify-center shrink-0 relative">
-                          <img
-                            src={getItemIconUrl(crop.seedId)}
-                            alt={seedDef?.name ?? crop.name}
-                            className="w-8 h-8 pixelated"
-                            referrerPolicy="no-referrer"
-                          />
-                          <img
-                            src={getItemIconUrl(crop.cropItemId)}
-                            alt={crop.name}
-                            className="w-4 h-4 pixelated absolute -bottom-1 -right-1 rounded bg-[#040d1f] border border-[#36628f]/60"
-                            referrerPolicy="no-referrer"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-bold text-[#f0f9ff]">
-                              T{crop.tier} · {crop.name} Seeds
-                            </span>
-                            {!unlocked && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-[9px] font-mono-num text-amber-200">
-                                Mastery Lv.{reqLv}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] font-mono-num text-[#96b7d8] mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5">
-                            <span>Grow {formatGrowthTimeShort(crop.growthTimeSec)}</span>
-                            <span>
-                              Yield {crop.minYield}–{crop.maxYield}×
-                            </span>
-                            <span className="text-emerald-300">
-                              Sells {formatHudNumber(crop.sellAlterbits)} DB ea
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {ownedSeeds > 0 && (
-                        <span className="px-2 py-0.5 rounded-[6px] bg-[#040d1f]/80 border border-[#36628f]/45 font-mono-num text-[10px] text-[#cbe4fa] shrink-0">
-                          In Bag: {ownedSeeds}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#2c537e]/35">
-                      <span className="inline-flex items-center gap-1 font-mono-num text-xs font-bold text-[#7dd3fc]">
-                        <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
-                        <span>{formatHudNumber(crop.seedAlterbitPrice)} DB / seed</span>
-                      </span>
-
-                      <div className="flex items-center gap-1">
-                        {([1, 5, 10] as const).map((qty) => {
-                          const total = crop.seedAlterbitPrice * qty;
-                          const canBuy = unlocked && alterbits >= total;
-                          return (
-                            <button
-                              key={qty}
-                              type="button"
-                              data-testid={`farm-buy-seed-${crop.tier}-x${qty}`}
-                              disabled={!canBuy}
-                              onClick={() =>
-                                onVendorAction({
-                                  action: 'buy_seed',
-                                  itemId: crop.seedId,
-                                  qty,
-                                })
-                              }
-                              className="hub-press-btn min-h-[32px] px-2 py-1 rounded-[7px] border border-emerald-400/60 bg-emerald-700/80 hover:bg-emerald-600 disabled:opacity-35 disabled:pointer-events-none text-white font-mono-num text-[10px] font-bold cursor-pointer"
-                            >
-                              ×{qty}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {farmTab === 'harvest' && (
-            <div className="flex flex-col gap-3">
-              {harvestableInventory.length === 0 ? (
-                <div className="rounded-[12px] border border-[#36628f]/45 bg-[#061128]/90 p-6 text-center">
-                  <Sprout className="w-8 h-8 text-emerald-300/70 mx-auto mb-2" />
-                  <div className="font-pixel text-xs text-[#f0f9ff]">No Harvested Crops in Bag</div>
-                  <p className="text-xs text-[#96b7d8] mt-1">
-                    Plant seeds on plowed soil in your Homeworld, harvest mature crops, and bring them
-                    here to cash out for Digibits.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {harvestableInventory.map(({ slot, spec, unitPrice, stackValue }) => (
-                    <div
-                      key={slot.itemId}
-                      data-testid={`farm-sell-row-${slot.itemId}`}
-                      className="rounded-[12px] border border-emerald-400/40 bg-[#071631]/90 p-3 flex items-center justify-between gap-2.5"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-11 h-11 rounded-[9px] border border-emerald-400/45 bg-[#040d1f] flex items-center justify-center shrink-0">
-                          <img
-                            src={getItemIconUrl(slot.itemId)}
-                            alt={spec.name}
-                            className="w-8 h-8 pixelated"
-                            referrerPolicy="no-referrer"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#f0f9ff] truncate">
-                            {spec.name} <span className="font-mono-num text-[#7dd3fc]">×{slot.qty}</span>
-                          </div>
-                          <div className="text-[10px] font-mono-num text-emerald-300 mt-0.5">
-                            {formatHudNumber(unitPrice)} DB each · Stack: {formatHudNumber(stackValue)} DB
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onVendorAction({ action: 'sell_crop', itemId: slot.itemId, qty: 1 })
-                          }
-                          className="hub-press-btn min-h-[32px] px-2.5 py-1 rounded-[7px] border border-emerald-400/55 bg-[#08203f] hover:bg-emerald-700 text-emerald-100 font-mono-num text-[10px] font-bold cursor-pointer"
-                        >
-                          Sell 1
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`farm-sell-stack-${slot.itemId}`}
-                          onClick={() =>
-                            onVendorAction({ action: 'sell_crop', itemId: slot.itemId, qty: slot.qty })
-                          }
-                          className="hub-press-btn min-h-[32px] px-2.5 py-1 rounded-[7px] border border-emerald-400/75 bg-emerald-600 hover:bg-emerald-500 text-white font-mono-num text-[10px] font-bold cursor-pointer"
-                        >
-                          Sell All
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {farmTab === 'supplies' && (
-            <div className="flex flex-col gap-3">
-              {/* Farming Hoe Card */}
-              <div className="rounded-[12px] border border-[#36628f]/50 bg-[#071631]/90 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-[9px] border border-[#36628f]/55 bg-[#040d1f] flex items-center justify-center shrink-0">
                     <img
-                      src={getItemIconUrl(ITEM_IDS.FARMING_HOE)}
-                      alt="Farming Hoe"
-                      className="w-8 h-8 pixelated"
+                      src={art.icon}
+                      alt=""
                       referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover pixelated"
                     />
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#f0f9ff]">Default Farming Hoe</div>
-                    <p className="text-[11px] text-[#96b7d8] mt-0.5">
-                      Plows Homeworld soil for planting seeds. Reclaim free if lost, or buy a spare.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {!hasHoe && (
-                    <button
-                      type="button"
-                      data-testid="farm-reclaim-hoe"
-                      onClick={() => onVendorAction({ action: 'reclaim_hoe' })}
-                      className="hub-press-btn min-h-[34px] px-3 py-1 rounded-[8px] border border-emerald-400/75 bg-emerald-600 hover:bg-emerald-500 text-white font-pixel text-[10px] cursor-pointer"
-                    >
-                      Reclaim Free
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    data-testid="farm-buy-hoe"
-                    disabled={alterbits < 50}
-                    onClick={() => onVendorAction({ action: 'buy_hoe' })}
-                    className="hub-press-btn min-h-[34px] px-3 py-1 rounded-[8px] border border-[#38bdf8]/70 bg-[#082546] hover:bg-[#0e3968] disabled:opacity-40 text-[#e0f2fe] font-mono-num text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  <span
+                    className={`font-pixel text-lg sm:text-2xl md:text-3xl text-white tracking-wide ${theme.bannerTitleShadow}`}
                   >
-                    <span>Buy Spare · 50 DB</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Fertilizers */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {FERTILIZER_SPECS.map((fert) => {
-                  const owned = qtyByItemId.get(fert.id) ?? 0;
-                  return (
-                    <div
-                      key={fert.id}
-                      data-testid={`farm-fertilizer-${fert.id}`}
-                      className="rounded-[12px] border border-[#36628f]/50 bg-[#071631]/90 p-3 flex flex-col justify-between gap-2.5"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div className="w-11 h-11 rounded-[9px] border border-[#36628f]/55 bg-[#040d1f] flex items-center justify-center shrink-0">
-                            <img
-                              src={getItemIconUrl(fert.id)}
-                              alt={fert.name}
-                              className="w-8 h-8 pixelated"
-                              referrerPolicy="no-referrer"
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#f0f9ff]">{fert.name}</div>
-                            <p className="text-[11px] text-[#96b7d8] mt-0.5 leading-snug">
-                              {fert.description}
-                            </p>
-                          </div>
-                        </div>
-                        {owned > 0 && (
-                          <span className="px-2 py-0.5 rounded-[6px] bg-[#040d1f]/80 border border-[#36628f]/45 font-mono-num text-[10px] text-[#cbe4fa] shrink-0">
-                            In Bag: {owned}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#2c537e]/35">
-                        <span className="inline-flex items-center gap-1 font-mono-num text-xs font-bold text-[#7dd3fc]">
-                          <DigiBitsIcon className="w-3.5 h-3.5" />
-                          <span>{fert.cropAlterbitPrice} DB each</span>
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {([1, 5, 10] as const).map((qty) => {
-                            const total = fert.cropAlterbitPrice * qty;
-                            return (
-                              <button
-                                key={qty}
-                                type="button"
-                                data-testid={`farm-buy-fert-${fert.id}-x${qty}`}
-                                disabled={alterbits < total}
-                                onClick={() =>
-                                  onVendorAction({
-                                    action: 'buy_fertilizer',
-                                    itemId: fert.id,
-                                    qty,
-                                  })
-                                }
-                                className="hub-press-btn min-h-[32px] px-2 py-1 rounded-[7px] border border-emerald-400/60 bg-emerald-700/80 hover:bg-emerald-600 disabled:opacity-35 disabled:pointer-events-none text-white font-mono-num text-[10px] font-bold cursor-pointer"
-                              >
-                                ×{qty}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Gem Seed Pots */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {farmListings.map((listing) => (
-                  <StoreListingCard
-                    key={listing.id}
-                    listing={listing}
-                    gems={gems}
-                    onBuy={onBuyGemStore}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-
-  const renderWorldUtilities = () => (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      <div className="px-3 sm:px-5 pt-2.5 pb-2 border-b border-[#2c537e]/45 bg-[#041024]/70 flex flex-wrap items-center gap-1.5 shrink-0">
-        {(
-          [
-            { id: 'all', label: 'All Utilities' },
-            { id: 'engines', label: 'Matteragen & ATM' },
-            { id: 'scenery', label: 'Modulator & Orbs' },
-            { id: 'building', label: 'Architect Packs' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => {
-              onUiClick();
-              setUtilTab(tab.id);
-            }}
-            className={`min-h-[34px] px-3 py-1 rounded-[8px] border text-[11px] font-pixel cursor-pointer ${
-              utilTab === tab.id
-                ? 'bg-[#0ea5e9]/22 border-[#38bdf8] text-[#f0f9ff]'
-                : 'bg-[#061128]/75 border-[#36628f]/45 text-[#96b7d8] hover:text-[#f0f9ff]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
-        <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          {filteredWorldUtilities.map((listing) => (
-            <StoreListingCard
-              key={listing.id}
-              listing={listing}
-              gems={gems}
-              onBuy={onBuyGemStore}
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-
-  const renderEquipmentSmithy = () => {
-    const canUpgradeBag = gems >= 250 && maxInventorySlots < 60;
-    return (
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        <div className="px-3 sm:px-5 pt-2.5 pb-2 border-b border-[#2c537e]/45 bg-[#041024]/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(
-              [
-                { id: 'all', label: 'All Gear' },
-                { id: 'sets', label: 'Armor & Suits' },
-                { id: 'wings', label: 'Flight Wings' },
-                { id: 'auras_swords', label: 'Swords & Auras' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  setSmithyTab(tab.id);
-                }}
-                className={`min-h-[34px] px-3 py-1 rounded-[8px] border text-[11px] font-pixel cursor-pointer ${
-                  smithyTab === tab.id
-                    ? 'bg-amber-500/22 border-amber-400 text-amber-100'
-                    : 'bg-[#061128]/75 border-[#36628f]/45 text-[#96b7d8] hover:text-[#f0f9ff]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            data-testid="smithy-upgrade-backpack"
-            disabled={!canUpgradeBag}
-            onClick={onUpgradeInventorySlots}
-            className="hub-press-btn min-h-[34px] px-3 py-1 rounded-[8px] border border-amber-400/70 bg-amber-600/80 hover:bg-amber-500 disabled:opacity-40 text-white font-mono-num text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Backpack className="w-3.5 h-3.5" />
-            <span>
-              {maxInventorySlots >= 60
-                ? `Backpack Max (${maxInventorySlots})`
-                : `+4 Bag Slots (${usedBackpackSlots}/${maxInventorySlots}) · 250 Gems`}
-            </span>
-          </button>
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
-          <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {filteredSmithy.map((listing) => (
-              <StoreListingCard
-                key={listing.id}
-                listing={listing}
-                gems={gems}
-                onBuy={onBuyGemStore}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  const renderAdventureTradesman = () => {
-    const visible = normalizedQuery
-      ? adventureListings.filter(
-          (l) =>
-            l.name.toLowerCase().includes(normalizedQuery) ||
-            l.description.toLowerCase().includes(normalizedQuery)
-        )
-      : adventureListings;
-
-    const upcomingExpeditions = [
-      {
-        title: 'Relic Blueprint Vaults',
-        desc: 'Rare blueprint schematics for modular Homeworld monuments and kinetic machines.',
-        tag: 'Future Expedition',
-      },
-      {
-        title: 'Drone & Pet Companions',
-        desc: 'Autonomous floating collectors and garden scouts unlocked across off-world expeditions.',
-        tag: 'Future Expedition',
-      },
-      {
-        title: 'Seasonal Tome Challenges',
-        desc: 'Timed artifact hunts trading expedition trophies for limited atmosphere shaders.',
-        tag: 'Future Expedition',
-      },
-    ];
-
-    return (
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
-        <div className="max-w-5xl mx-auto flex flex-col gap-4">
-          <section className="rounded-[12px] border border-violet-400/40 bg-violet-950/25 p-3.5 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 text-[10px] font-pixel uppercase text-violet-300">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Specialty Caches</span>
-              </div>
-              <p className="text-xs text-[#c5d7ec] mt-0.5">
-                Acquire off-world Sci-Fi station caches and bundled Shifter Orb atmosphere collections.
-              </p>
-            </div>
-          </section>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {visible.map((listing) => (
-              <StoreListingCard
-                key={listing.id}
-                listing={listing}
-                gems={gems}
-                onBuy={onBuyGemStore}
-              />
-            ))}
-          </div>
-
-          {/* Structured Future Additions Shelf */}
-          <section className="rounded-[12px] border border-[#36628f]/45 bg-[#051026]/85 p-3.5">
-            <div className="flex items-center gap-2 mb-2.5">
-              <Package className="w-4 h-4 text-violet-300" />
-              <h3 className="font-pixel text-xs text-[#f0f9ff]">Upcoming Expedition Catalogue</h3>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {upcomingExpeditions.map((exp) => (
-                <div
-                  key={exp.title}
-                  className="rounded-[10px] border border-[#36628f]/35 bg-[#071631]/70 p-3 flex flex-col justify-between gap-2"
-                >
-                  <div>
-                    <div className="text-xs font-bold text-[#e2eefb]">{exp.title}</div>
-                    <p className="text-[11px] text-[#8baad0] mt-1 leading-snug">{exp.desc}</p>
-                  </div>
-                  <span className="self-start px-2 py-0.5 rounded-[5px] bg-violet-500/15 border border-violet-400/35 text-[9px] font-pixel uppercase text-violet-200">
-                    {exp.tag}
+                    {store.title}
                   </span>
                 </div>
-              ))}
-            </div>
-          </section>
+              </button>
+            );
+          })}
         </div>
-      </div>
-    );
-  };
-
-  if (selectedStore === 'directory') {
-    return (
-      <div data-testid="hub-marketplace-page" className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        {renderStoreDirectory()}
       </div>
     );
   }
 
-  const activeMeta = MARKETPLACE_STORES.find((s) => s.id === selectedStore)!;
+  // ======================== INDIVIDUAL STOREFRONT & CATEGORY PAGES ========================
+  const activeStoreMeta = MARKETPLACE_STORES.find((s) => s.id === selectedStore)!;
+  const activeArt = STORE_ART[selectedStore];
+  const theme = STORE_THEMES[selectedStore];
+  const storeCategories = getStoreCategories(selectedStore);
+  const activeCategoryMeta = selectedCategory ? getCategoryMeta(selectedCategory) ?? null : null;
+  const isStoreHomepage = activeStoreMeta.hasCategories && !activeCategoryMeta;
+
+  // Storefront homepage displays all currencies supported by its categories (read-only);
+  // Specific category pages and direct-catalog storefronts display strictly their single currency.
+  const headerCurrencies: readonly MarketplaceCurrency[] = activeCategoryMeta
+    ? [activeCategoryMeta.currency]
+    : getStoreSupportedCurrencies(selectedStore);
+
+  const backpackUpgradeCost = 250;
+  const backpackAtMax = maxInventorySlots >= 60;
+  const backpackPreview = computePurchasePreview(backpackUpgradeCost, 1, gems, 1);
 
   return (
-    <div data-testid="hub-marketplace-page" className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Storefront Header & Quick Switcher */}
-      <div
-        className={`shrink-0 ${compactLandscape ? 'px-3 py-2' : 'px-3 sm:px-5 py-2.5'} border-b border-[#2c537e]/60 bg-[#051229]/90 flex flex-col gap-2`}
+    <div
+      data-testid={
+        activeCategoryMeta
+          ? `hub-marketplace-category-${activeCategoryMeta.id}`
+          : `hub-marketplace-store-${selectedStore}`
+      }
+      className={`flex-1 min-h-0 flex flex-col overflow-hidden ${theme.pageBg}`}
+    >
+      {/* Storefront / Category Themed Banner Header */}
+      <header
+        className={`relative shrink-0 h-16 sm:h-[72px] px-3 sm:px-5 border-b overflow-hidden flex items-center justify-between gap-3 ${theme.headerBorder}`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <img
+          src={activeArt.banner}
+          alt=""
+          referrerPolicy="no-referrer"
+          className={`absolute inset-0 w-full h-full object-cover pixelated opacity-35 pointer-events-none ${activeArt.bannerPos}`}
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/55 to-black/75 pointer-events-none" />
+
+        {/* Left: Direct Back + Storefront/Category Identity */}
+        <div className="relative z-10 flex items-center gap-2.5 sm:gap-3 min-w-0">
+          {activeCategoryMeta ? (
+            <button
+              type="button"
+              data-testid="marketplace-back-store-home"
+              onClick={exitCategoryToStoreHome}
+              aria-label={`Back to ${activeStoreMeta.title}`}
+              className="hub-press-btn min-h-[40px] px-3 rounded-[9px] border border-white/25 bg-black/55 hover:bg-black/75 text-xs font-pixel text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">{activeStoreMeta.shortTitle}</span>
+            </button>
+          ) : (
             <button
               type="button"
               data-testid="marketplace-back-directory"
-              onClick={() => openStore('directory')}
-              className="hub-press-btn min-h-[36px] px-2.5 py-1 rounded-[8px] border border-[#36628f]/60 bg-[#081a36] hover:border-[#38bdf8] text-xs text-[#e0f2fe] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              onClick={exitStoreToDirectory}
+              aria-label="Back to Marketplace"
+              className="hub-press-btn min-h-[40px] px-3 rounded-[9px] border border-white/25 bg-black/55 hover:bg-black/75 text-xs font-pixel text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">All Stores</span>
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Marketplace</span>
             </button>
-            <div className="min-w-0">
-              <h1 className="font-pixel text-xs sm:text-sm text-[#f0f9ff] truncate">
-                {activeMeta.title}
-              </h1>
-              {!compactLandscape && (
-                <p className="text-[11px] text-[#8fb2d4] truncate">{activeMeta.subtitle}</p>
-              )}
-            </div>
-          </div>
+          )}
 
-          <label className="relative w-full sm:w-56 shrink-0">
-            <Search className="w-3.5 h-3.5 text-[#7dd3fc] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={`Search ${activeMeta.shortTitle}...`}
-              className="w-full min-h-[34px] pl-8 pr-2.5 rounded-[8px] border border-[#36628f]/60 bg-[#040d1f]/90 text-xs text-[#ecf6ff] placeholder-[#6c8fb4] focus:outline-none focus:border-[#38bdf8]"
-            />
-          </label>
+          <div
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-[10px] border overflow-hidden shrink-0 flex items-center justify-center ${theme.emblemBorder}`}
+          >
+            {activeCategoryMeta ? (
+              <img
+                src={getItemIconUrl(activeCategoryMeta.iconItemId)}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 object-contain pixelated"
+              />
+            ) : (
+              <img
+                src={activeArt.icon}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover pixelated"
+              />
+            )}
+          </div>
+          <div className="min-w-0">
+            <h1 className="font-pixel text-sm sm:text-base text-white truncate">
+              {activeCategoryMeta ? activeCategoryMeta.title : activeStoreMeta.title}
+            </h1>
+            {activeCategoryMeta && (
+              <div className="text-[11px] text-white/65 truncate">{activeStoreMeta.title}</div>
+            )}
+          </div>
         </div>
 
-        {/* Storefront Switcher Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {MARKETPLACE_STORES.map((store) => {
-            const Icon = STORE_ICONS[store.id];
-            const isCurrent = store.id === selectedStore;
+        {/* Right: Read-Only Currency Balances (No Currency Selector Toggle) */}
+        <div
+          className="relative z-10 flex items-center gap-2 shrink-0"
+          data-testid={`marketplace-currency-bar-${selectedStore}`}
+        >
+          {headerCurrencies.map((currency) => {
+            const balance = currency === 'alterbits' ? alterbits : gems;
             return (
-              <button
-                key={store.id}
-                type="button"
-                data-testid={`marketplace-tab-${store.id}`}
-                onClick={() => openStore(store.id)}
-                className={`hub-press-btn min-h-[34px] px-2.5 py-1 rounded-[8px] border inline-flex items-center gap-1.5 text-[11px] font-pixel whitespace-nowrap cursor-pointer shrink-0 ${
-                  isCurrent
-                    ? 'bg-[#0ea5e9]/22 border-[#38bdf8] text-[#f0f9ff]'
-                    : 'bg-[#061128]/75 border-[#36628f]/45 text-[#96b7d8] hover:text-[#ecf6ff]'
-                }`}
+              <div
+                key={currency}
+                data-testid={`marketplace-currency-${selectedStore}-${currency}`}
+                title={MARKETPLACE_CURRENCY_META[currency].label}
+                className="min-h-[38px] px-3 rounded-[10px] border border-white/20 bg-black/60 inline-flex items-center gap-2 font-mono-num tabular-nums text-xs sm:text-sm font-bold text-white whitespace-nowrap"
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{compactWidth ? store.shortTitle : store.title}</span>
-              </button>
+                <CurrencyGlyph currency={currency} className="w-4 h-4 shrink-0" />
+                <AnimatedCurrencyValue value={balance} />
+              </div>
             );
           })}
         </div>
-      </div>
+      </header>
 
-      {selectedStore === 'farmers_market' && renderFarmersMarket()}
-      {selectedStore === 'world_utilities' && renderWorldUtilities()}
-      {selectedStore === 'equipment_smithy' && renderEquipmentSmithy()}
-      {selectedStore === 'adventure_tradesman' && renderAdventureTradesman()}
+      {/* Main Content Area */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 space-y-5">
+        {/* ======================== STOREFRONT CATEGORY SELECTOR HOMEPAGE ======================== */}
+        {isStoreHomepage && (
+          <div
+            data-testid={`marketplace-category-selector-${selectedStore}`}
+            className="max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5"
+          >
+            {storeCategories.map((cat) => {
+              const count = getCategoryItemCount(cat.id);
+              const currencyLabel = MARKETPLACE_CURRENCY_META[cat.currency].label;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  data-testid={`marketplace-category-card-${cat.id}`}
+                  onClick={() => openCategory(cat.id)}
+                  className={`group hub-press-btn text-left rounded-[14px] border p-4 flex items-center justify-between gap-4 transition-all duration-150 cursor-pointer min-h-[104px] ${theme.cardBg} ${theme.cardBorder}`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      className={`w-14 h-14 rounded-[12px] border flex items-center justify-center shrink-0 ${theme.slotBg}`}
+                    >
+                      <img
+                        src={getItemIconUrl(cat.iconItemId)}
+                        alt={cat.title}
+                        className="w-10 h-10 pixelated object-contain"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-pixel text-sm sm:text-base text-white truncate">
+                        {cat.title}
+                      </div>
+                      <p className="text-xs text-white/65 line-clamp-2 mt-1 leading-snug">
+                        {cat.subtitle}
+                      </p>
+                      <div className="mt-2 inline-flex items-center gap-1.5 font-mono-num text-[11px] font-bold text-white/80">
+                        <CurrencyGlyph currency={cat.currency} className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {cat.comingSoon
+                            ? `Coming Soon · ${currencyLabel}`
+                            : `${count} ${count === 1 ? 'item' : 'items'} · ${currencyLabel}`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-white/45 group-hover:text-white shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ======================== 1. FARMER'S MARKET CATEGORIES (DIGIBITS) ======================== */}
+        {selectedStore === 'farmers_market' && activeCategoryMeta?.id === 'crop_seeds' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 items-start">
+            {CROP_SPECS.map((crop) => {
+              const reqLv = getCropMasteryRequiredLevel(crop.seedId);
+              const unlocked = cropMasteryLevel >= reqLv;
+              const ownedSeeds = qtyByItemId.get(crop.seedId) ?? 0;
+              const productKey = `seed_${crop.seedId}`;
+              const selectedQty = getProductQty('farmers_market', productKey, 100);
+              const preview = computePurchasePreview(
+                crop.seedAlterbitPrice,
+                selectedQty,
+                alterbits,
+                100
+              );
+
+              return (
+                <ExpandableProductCard
+                  key={crop.seedId}
+                  testId={`market-seed-${crop.seedId}`}
+                  expanded={expandedProductKey === productKey}
+                  onToggleExpand={() => toggleProductExpanded(productKey)}
+                  theme={theme}
+                  locked={!unlocked}
+                  name={`${crop.name} Seed`}
+                  icon={
+                    <img
+                      src={getItemIconUrl(crop.seedId)}
+                      alt={crop.name}
+                      className="w-9 h-9 pixelated"
+                      referrerPolicy="no-referrer"
+                    />
+                  }
+                  unitPriceNode={
+                    <span className="inline-flex items-center gap-1 font-mono-num tabular-nums text-[11px] font-bold text-[#7dd3fc]">
+                      <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{formatHudNumber(crop.seedAlterbitPrice)}</span>
+                    </span>
+                  }
+                >
+                  <div className="flex items-center gap-2.5 text-xs text-white/80 font-mono-num flex-wrap">
+                    <span className="inline-flex items-center gap-1">
+                      <img
+                        src={getItemIconUrl(crop.cropItemId)}
+                        alt={crop.name}
+                        className="w-4 h-4 pixelated"
+                        referrerPolicy="no-referrer"
+                      />
+                      <span>Yields {crop.name}</span>
+                    </span>
+                    <span aria-hidden="true" className="text-white/30">
+                      ·
+                    </span>
+                    <span>Grow {formatGrowthTimeShort(crop.growthTimeSec)}</span>
+                    <span aria-hidden="true" className="text-white/30">
+                      ·
+                    </span>
+                    <span>In Bag: {ownedSeeds}</span>
+                  </div>
+
+                  {!unlocked ? (
+                    <div className="py-2 text-xs font-pixel text-amber-300">
+                      Requires Crop Mastery Lv.{reqLv} (Current Lv.{cropMasteryLevel})
+                    </div>
+                  ) : (
+                    <>
+                      <CustomAmountControls
+                        qty={preview.qty}
+                        maxQty={100}
+                        presets={[1, 5, 10, 25]}
+                        theme={theme}
+                        testIdPrefix={`seed-${crop.seedId}`}
+                        onChangeQty={(n) => setProductQty('farmers_market', productKey, n, 100)}
+                      />
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="font-mono-num tabular-nums">
+                          <div className="inline-flex items-center gap-1 text-xs font-bold text-[#7dd3fc]">
+                            <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{formatHudNumber(preview.totalCost)}</span>
+                          </div>
+                          <div
+                            className={`text-[10.5px] ${
+                              preview.canAfford ? 'text-emerald-300/90' : 'text-rose-300'
+                            }`}
+                          >
+                            {preview.canAfford
+                              ? `After: ${formatHudNumber(preview.remainingBalance)}`
+                              : `Short ${formatHudNumber(Math.abs(preview.remainingBalance))}`}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`buy-seed-${crop.seedId}`}
+                          disabled={!preview.canAfford}
+                          onClick={() => {
+                            onUiClick();
+                            onVendorAction({
+                              action: 'buy_seed',
+                              itemId: crop.seedId,
+                              qty: preview.qty,
+                            });
+                          }}
+                          className={`hub-press-btn min-h-[38px] px-4 rounded-[9px] border font-pixel text-[11px] cursor-pointer disabled:opacity-40 ${theme.buyBtn}`}
+                        >
+                          {preview.canAfford ? `Buy ×${preview.qty}` : 'Need Digibits'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </ExpandableProductCard>
+              );
+            })}
+          </div>
+        )}
+
+        {selectedStore === 'farmers_market' && activeCategoryMeta?.id === 'farming_toolshed' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 items-start">
+            {(() => {
+              const hoeKey = 'farming_hoe';
+              const hoeQty = getProductQty('farmers_market', hoeKey, 10);
+              const hoePreview = computePurchasePreview(50, hoeQty, alterbits, 10);
+              return (
+                <ExpandableProductCard
+                  testId="market-farming-hoe"
+                  expanded={expandedProductKey === hoeKey}
+                  onToggleExpand={() => toggleProductExpanded(hoeKey)}
+                  theme={theme}
+                  name="Farming Hoe"
+                  icon={
+                    <img
+                      src={getItemIconUrl(ITEM_IDS.FARMING_HOE)}
+                      alt="Farming Hoe"
+                      className="w-9 h-9 pixelated"
+                      referrerPolicy="no-referrer"
+                    />
+                  }
+                  unitPriceNode={
+                    !hasHoe ? (
+                      <span className="font-mono-num text-[11px] font-bold text-emerald-300">
+                        Free
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 font-mono-num tabular-nums text-[11px] font-bold text-[#7dd3fc]">
+                        <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>50</span>
+                      </span>
+                    )
+                  }
+                >
+                  <p className="text-xs text-white/75 leading-relaxed">
+                    Equip from your Wardrobe to till soil blocks into fertile farm plots.
+                  </p>
+                  <div className="text-[11px] font-mono-num text-white/65">
+                    Owned: {qtyByItemId.get(ITEM_IDS.FARMING_HOE) ?? 0}
+                  </div>
+                  {!hasHoe ? (
+                    <div className="flex items-center justify-end pt-1">
+                      <button
+                        type="button"
+                        data-testid="market-reclaim-hoe"
+                        onClick={() => {
+                          onUiClick();
+                          onVendorAction({ action: 'reclaim_hoe' });
+                        }}
+                        className={`hub-press-btn min-h-[38px] px-4 rounded-[9px] border font-pixel text-[11px] cursor-pointer ${theme.buyBtn}`}
+                      >
+                        Reclaim Free
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <CustomAmountControls
+                        qty={hoePreview.qty}
+                        maxQty={10}
+                        presets={[1, 2, 5]}
+                        theme={theme}
+                        testIdPrefix="farming-hoe"
+                        onChangeQty={(n) => setProductQty('farmers_market', hoeKey, n, 10)}
+                      />
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="font-mono-num tabular-nums">
+                          <div className="inline-flex items-center gap-1 text-xs font-bold text-[#7dd3fc]">
+                            <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{formatHudNumber(hoePreview.totalCost)}</span>
+                          </div>
+                          <div
+                            className={`text-[10.5px] ${
+                              hoePreview.canAfford ? 'text-emerald-300/90' : 'text-rose-300'
+                            }`}
+                          >
+                            {hoePreview.canAfford
+                              ? `After: ${formatHudNumber(hoePreview.remainingBalance)}`
+                              : `Short ${formatHudNumber(Math.abs(hoePreview.remainingBalance))}`}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="market-buy-hoe"
+                          disabled={!hoePreview.canAfford}
+                          onClick={() => {
+                            onUiClick();
+                            onVendorAction({ action: 'buy_hoe', qty: hoePreview.qty });
+                          }}
+                          className={`hub-press-btn min-h-[38px] px-4 rounded-[9px] border font-pixel text-[11px] cursor-pointer disabled:opacity-40 ${theme.buyBtn}`}
+                        >
+                          {hoePreview.canAfford ? `Buy ×${hoePreview.qty}` : 'Need Digibits'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </ExpandableProductCard>
+              );
+            })()}
+          </div>
+        )}
+
+        {selectedStore === 'farmers_market' && activeCategoryMeta?.id === 'consumable_boosting' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 items-start">
+            {FERTILIZER_SPECS.map((fert) => {
+              const fertKey = `fert_${fert.id}`;
+              const owned = qtyByItemId.get(fert.id) ?? 0;
+              const selectedQty = getProductQty('farmers_market', fertKey, 100);
+              const preview = computePurchasePreview(
+                fert.cropAlterbitPrice,
+                selectedQty,
+                alterbits,
+                100
+              );
+              return (
+                <ExpandableProductCard
+                  key={fert.id}
+                  testId={`market-fertilizer-${fert.id}`}
+                  expanded={expandedProductKey === fertKey}
+                  onToggleExpand={() => toggleProductExpanded(fertKey)}
+                  theme={theme}
+                  name={fert.name}
+                  icon={
+                    <img
+                      src={getItemIconUrl(fert.id)}
+                      alt={fert.name}
+                      className="w-9 h-9 pixelated"
+                      referrerPolicy="no-referrer"
+                    />
+                  }
+                  unitPriceNode={
+                    <span className="inline-flex items-center gap-1 font-mono-num tabular-nums text-[11px] font-bold text-[#7dd3fc]">
+                      <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{formatHudNumber(fert.cropAlterbitPrice)}</span>
+                    </span>
+                  }
+                >
+                  <p className="text-xs text-white/75 leading-relaxed">{fert.description}</p>
+                  <div className="text-[11px] font-mono-num text-white/65">In Bag: {owned}</div>
+                  <CustomAmountControls
+                    qty={preview.qty}
+                    maxQty={100}
+                    presets={[1, 5, 10, 25]}
+                    theme={theme}
+                    testIdPrefix={`fert-${fert.id}`}
+                    onChangeQty={(n) => setProductQty('farmers_market', fertKey, n, 100)}
+                  />
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="font-mono-num tabular-nums">
+                      <div className="inline-flex items-center gap-1 text-xs font-bold text-[#7dd3fc]">
+                        <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{formatHudNumber(preview.totalCost)}</span>
+                      </div>
+                      <div
+                        className={`text-[10.5px] ${
+                          preview.canAfford ? 'text-emerald-300/90' : 'text-rose-300'
+                        }`}
+                      >
+                        {preview.canAfford
+                          ? `After: ${formatHudNumber(preview.remainingBalance)}`
+                          : `Short ${formatHudNumber(Math.abs(preview.remainingBalance))}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`buy-fertilizer-${fert.id}`}
+                      disabled={!preview.canAfford}
+                      onClick={() => {
+                        onUiClick();
+                        onVendorAction({
+                          action: 'buy_fertilizer',
+                          itemId: fert.id,
+                          qty: preview.qty,
+                        });
+                      }}
+                      className={`hub-press-btn min-h-[38px] px-4 rounded-[9px] border font-pixel text-[11px] cursor-pointer disabled:opacity-40 ${theme.buyBtn}`}
+                    >
+                      {preview.canAfford ? `Buy ×${preview.qty}` : 'Need Digibits'}
+                    </button>
+                  </div>
+                </ExpandableProductCard>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ======================== 2. WORLD & CONSTRUCTION CATEGORIES (GEMS) ======================== */}
+        {selectedStore === 'world_construction' && activeCategoryMeta && (
+          activeCategoryMeta.comingSoon ? (
+            <div
+              data-testid={`marketplace-category-coming-soon-${activeCategoryMeta.id}`}
+              className={`max-w-lg mx-auto mt-6 rounded-[16px] border p-6 text-center flex flex-col items-center gap-3 ${theme.cardBg} ${theme.cardBorder}`}
+            >
+              <div
+                className={`w-14 h-14 rounded-[12px] border flex items-center justify-center ${theme.slotBg}`}
+              >
+                <Clock className="w-6 h-6 text-sky-300" />
+              </div>
+              <div className="font-pixel text-sm sm:text-base text-white">
+                {activeCategoryMeta.title}
+              </div>
+              <p className="text-xs text-white/70 leading-relaxed max-w-sm">
+                Coming Soon — dedicated crafting and processing workstations are in development for
+                a future World &amp; Construction update.
+              </p>
+              <button
+                type="button"
+                onClick={exitCategoryToStoreHome}
+                className={`hub-press-btn min-h-[40px] mt-1 px-4 rounded-[9px] border font-pixel text-xs inline-flex items-center gap-1.5 cursor-pointer ${theme.buyBtn}`}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Categories</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 items-start">
+              {getListingsForMarketplaceCategory(allListings, activeCategoryMeta.id).map(
+                (listing) => (
+                  <GemListingProductCard
+                    key={listing.id}
+                    listing={listing}
+                    gems={gems}
+                    qty={getProductQty('world_construction', listing.id, 99)}
+                    expanded={expandedProductKey === listing.id}
+                    theme={theme}
+                    onToggleExpand={() => toggleProductExpanded(listing.id)}
+                    onChangeQty={(n) => setProductQty('world_construction', listing.id, n, 99)}
+                    onBuy={handleBuyListing}
+                  />
+                )
+              )}
+            </div>
+          )
+        )}
+
+        {/* ======================== 3. SPECIAL WARDROBE (DIRECT SINGLE GEMS CATALOG) ======================== */}
+        {selectedStore === 'special_wardrobe' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 items-start">
+            {/* +5 Backpack Slots */}
+            <ExpandableProductCard
+              testId="market-backpack-expansion"
+              expanded={expandedProductKey === 'backpack_expansion'}
+              onToggleExpand={() => toggleProductExpanded('backpack_expansion')}
+              theme={theme}
+              name="+5 Backpack Slots"
+              icon={<Backpack className="w-7 h-7 text-amber-300" />}
+              unitPriceNode={
+                backpackAtMax ? (
+                  <span className="font-mono-num text-[11px] font-bold text-emerald-300">
+                    Maxed
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 font-mono-num tabular-nums text-[11px] font-bold text-[#fca5a5]">
+                    <RedGemIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{formatHudNumber(backpackUpgradeCost)}</span>
+                  </span>
+                )
+              }
+            >
+              <p className="text-xs text-white/75 leading-relaxed">
+                Permanently expand standard Backpack storage by +5 slots (up to 60 slots).
+              </p>
+              <div className="text-[11px] font-mono-num text-white/70">
+                Capacity: {usedBackpackSlots} / {maxInventorySlots} slots
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="font-mono-num tabular-nums">
+                  {!backpackAtMax && (
+                    <>
+                      <div className="inline-flex items-center gap-1 text-xs font-bold text-[#fca5a5]">
+                        <RedGemIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{formatHudNumber(backpackPreview.totalCost)}</span>
+                      </div>
+                      <div
+                        className={`text-[10.5px] ${
+                          backpackPreview.canAfford ? 'text-emerald-300/90' : 'text-rose-300'
+                        }`}
+                      >
+                        {backpackPreview.canAfford
+                          ? `After: ${formatHudNumber(backpackPreview.remainingBalance)}`
+                          : `Short ${formatHudNumber(Math.abs(backpackPreview.remainingBalance))}`}
+                      </div>
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  data-testid="market-buy-backpack-expansion"
+                  disabled={backpackAtMax || !backpackPreview.canAfford}
+                  onClick={() => {
+                    onUiClick();
+                    onUpgradeInventorySlots();
+                  }}
+                  className={`hub-press-btn min-h-[38px] px-4 rounded-[9px] border font-pixel text-[11px] cursor-pointer disabled:opacity-40 ${theme.buyBtn}`}
+                >
+                  {backpackAtMax
+                    ? 'Maxed'
+                    : backpackPreview.canAfford
+                      ? 'Expand +5'
+                      : 'Need Gems'}
+                </button>
+              </div>
+            </ExpandableProductCard>
+
+            {/* All Special Wardrobe Wearables */}
+            {specialWardrobeListings.map((listing) => (
+              <GemListingProductCard
+                key={listing.id}
+                listing={listing}
+                gems={gems}
+                qty={getProductQty('special_wardrobe', listing.id, 99)}
+                expanded={expandedProductKey === listing.id}
+                theme={theme}
+                onToggleExpand={() => toggleProductExpanded(listing.id)}
+                onChangeQty={(n) => setProductQty('special_wardrobe', listing.id, n, 99)}
+                onBuy={handleBuyListing}
+              />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

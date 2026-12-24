@@ -103,18 +103,18 @@ export const InventoryHotbarDock: React.FC<InventoryHotbarDockProps> = ({
                   onSelectTargetSlot(slotIndex);
                 }
               }}
-              className={`relative ${
+              className={`pixel-slot relative ${
                 isSheet
                   ? 'min-h-[60px] px-2.5 py-2 flex-row justify-start gap-2.5'
                   : `min-h-[44px] ${isPortrait ? 'h-[44px]' : 'h-[48px]'} justify-center`
-              } w-full rounded-[7px] border flex items-center cursor-pointer transition-colors select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
+              } w-full rounded-[8px] border flex items-center cursor-pointer transition-colors select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
                 holdsSelected
-                  ? 'bg-[#064e3b]/90 border-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.28)]'
+                  ? 'alteria-slot-equipped'
                   : isTarget
-                    ? 'bg-[#0c3559] border-[#38bdf8] shadow-[0_0_8px_rgba(56,189,248,0.28)]'
+                    ? 'alteria-slot-active-cyan'
                     : willDirectAssign
-                      ? 'bg-[#091b33] border-[#2d5885] hover:border-[#38bdf8] hover:bg-[#0e2a4d]'
-                      : 'bg-[#081426] border-[#213e60] hover:border-[#38bdf8]/80'
+                      ? 'alteria-subcard-textured hover:border-[#38bdf8]'
+                      : 'alteria-empty-slot hover:border-[#38bdf8]/80'
               }`}
             >
               <span

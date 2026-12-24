@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CATALOG, ITEM_IDS, RETIRED_ITEM_IDS } from '../catalog.ts';
+import { CATALOG, GEM_STORE_LISTINGS, getCropSpec, ITEM_IDS, RETIRED_ITEM_IDS } from '../catalog.ts';
 import { generateWorld } from '../worldGen.ts';
 import { MemoryOfflineKvStore } from './indexedDbStore.ts';
 import { LocalVirtualServer } from './localVirtualServer.ts';
@@ -329,6 +329,283 @@ test('Homeworld World Size upgrade emits symmetric resizeDeltaX and shifts entit
   const resizedSnap = await srv2.getSnapshot();
   assert.equal(resizedSnap.world?.sizeTier, 2);
   assert.ok(resizedSnap.world?.matteragenEngines?.['6,9']);
-  assert.equal(resizedSnap.world?.worldLock?.x, 14);
+  assert.equal(resizedSnap.world?.worldLock?.x, 15);
 });
+
+test('Server-side handlers enforce 9x3 Homeworld system protection while allowing terrain edits directly beneath platform', async () => {
+  const kv = new MemoryOfflineKvStore();
+  const srv = new LocalVirtualServer(kv);
+  await srv.createInitialProfileAndWorld('Warden', 'SANCTUM');
+
+  const snap = await srv.getSnapshot();
+  assert.ok(snap.profile && snap.world);
+  snap.profile.inventory.push(
+    { itemId: ITEM_IDS.GP_DIRT, qty: 10 },
+    { itemId: ITEM_IDS.FERTILIZER_RAPID_BLOOM, qty: 2 }
+  );
+  await kv.set('solo_profile_v1', snap.profile);
+
+  const live = new LocalVirtualServer(kv);
+  const acks: Array<{ ackId?: string; ok?: boolean }> = [];
+  live.connectSocket((msg) => {
+    if (msg.type === 'action_ack') acks.push({ ackId: msg.ackId, ok: msg.ok });
+  });
+  await live.handleClientMessage({ type: 'hello', token: 'solo_local_profile' });
+  await live.handleClientMessage({ type: 'join_world', worldName: 'SANCTUM' });
+
+  // Place player directly above WorldCore platform (14, 9) so reach covers 10..18, y=8..11
+  await live.handleClientMessage({
+    type: 'move',
+    x: 14 * 60,
+    y: 9 * 60,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    grounded: true,
+    punching: false,
+  });
+
+  // Protected platform & 2-row reserved system area must reject break, place, plow, consumable, sign, and door config
+  await live.handleClientMessage({ type: 'punch_tile', tx: 10, ty: 10, ackId: 'prot_break_plat' });
+  await live.handleClientMessage({
+    type: 'place_tile',
+    tx: 11,
+    ty: 8,
+    itemId: ITEM_IDS.GP_DIRT,
+    ackId: 'prot_place_toprow',
+  });
+  await live.handleClientMessage({ type: 'plow_tile', tx: 18, ty: 10, ackId: 'prot_plow_plat' });
+  await live.handleClientMessage({
+    type: 'use_consumable',
+    itemId: ITEM_IDS.FERTILIZER_RAPID_BLOOM,
+    tx: 12,
+    ty: 9,
+    ackId: 'prot_fert',
+  });
+  await live.handleClientMessage({
+    type: 'tile_action',
+    kind: 'sign',
+    tx: 12,
+    ty: 9,
+    payload: { text: 'Blocked' },
+    ackId: 'prot_sign',
+  });
+  await live.handleClientMessage({
+    type: 'tile_action',
+    kind: 'configure_door',
+    tx: 14,
+    ty: 9,
+    payload: { targetX: 5, targetY: 9 },
+    ackId: 'prot_door',
+  });
+
+  assert.equal(acks.find((a) => a.ackId === 'prot_break_plat')?.ok, false);
+  assert.equal(acks.find((a) => a.ackId === 'prot_place_toprow')?.ok, false);
+  assert.equal(acks.find((a) => a.ackId === 'prot_plow_plat')?.ok, false);
+  assert.equal(acks.find((a) => a.ackId === 'prot_fert')?.ok, false);
+  assert.equal(acks.find((a) => a.ackId === 'prot_sign')?.ok, false);
+  assert.equal(acks.find((a) => a.ackId === 'prot_door')?.ok, false);
+
+  // Terrain directly underneath the platform (14, 11) is normal editable dirt (not protected!)
+  await live.handleClientMessage({ type: 'punch_tile', tx: 14, ty: 11, ackId: 'below_break_1' });
+  assert.equal(acks.find((a) => a.ackId === 'below_break_1')?.ok, true);
+});
+
+test('Marketplace atomic checkout across all 3 storefronts validates currency, qty, capacity, duplicate txId, and persists across reload', async () => {
+  const kv = new MemoryOfflineKvStore();
+  const srv = new LocalVirtualServer(kv);
+  await srv.createInitialProfileAndWorld('Merchant', 'BAZAAR');
+
+  // Seed starting Gems & Digibits
+  const initSnap = await srv.getSnapshot();
+  assert.ok(initSnap.profile);
+  initSnap.profile.gems = 12_000;
+  initSnap.profile.alterbits = 1_500;
+  await kv.set('solo_profile_v1', initSnap.profile);
+
+  const live = new LocalVirtualServer(kv);
+  const acks: Array<{ ackId?: string; ok?: boolean; errorMessage?: string }> = [];
+  live.connectSocket((msg) => {
+    if (msg.type === 'action_ack') {
+      acks.push({ ackId: msg.ackId, ok: msg.ok, errorMessage: msg.errorMessage });
+    }
+  });
+  await live.handleClientMessage({ type: 'hello', token: 'solo_local_profile' });
+
+  // 1. Farmer's Market (Digibits): custom qty buy + duplicate txId prevention
+  await live.handleClientMessage({
+    type: 'vendor_action',
+    action: 'buy_seed',
+    itemId: ITEM_IDS.CROP_SEED_TURNIP,
+    qty: 10,
+    txId: 'tx_farm_seed_1',
+    ackId: 'ack_1',
+  });
+  // Replay exact same txId -> rejected with zero double-spend
+  await live.handleClientMessage({
+    type: 'vendor_action',
+    action: 'buy_seed',
+    itemId: ITEM_IDS.CROP_SEED_TURNIP,
+    qty: 10,
+    txId: 'tx_farm_seed_1',
+    ackId: 'ack_dup_1',
+  });
+  // Invalid quantities rejected cleanly (zero mutation)
+  await live.handleClientMessage({
+    type: 'vendor_action',
+    action: 'buy_seed',
+    itemId: ITEM_IDS.CROP_SEED_TURNIP,
+    qty: 0,
+    txId: 'tx_bad_qty_0',
+    ackId: 'ack_bad_0',
+  });
+  await live.handleClientMessage({
+    type: 'vendor_action',
+    action: 'buy_seed',
+    itemId: ITEM_IDS.CROP_SEED_TURNIP,
+    qty: -3,
+    txId: 'tx_bad_qty_neg',
+    ackId: 'ack_bad_neg',
+  });
+
+  assert.equal(acks.find((a) => a.ackId === 'ack_1')?.ok, true);
+  assert.equal(acks.find((a) => a.ackId === 'ack_dup_1')?.ok, false);
+  assert.equal(acks.find((a) => a.ackId === 'ack_bad_0')?.ok, false);
+  assert.equal(acks.find((a) => a.ackId === 'ack_bad_neg')?.ok, false);
+
+  let snap = await live.getSnapshot();
+  const turnipUnitPrice = getCropSpec(ITEM_IDS.CROP_SEED_TURNIP)!.seedAlterbitPrice;
+  assert.equal(snap.profile?.alterbits, 1_500 - 10 * turnipUnitPrice);
+  assert.equal(
+    snap.profile?.inventory.find((s) => s.itemId === ITEM_IDS.CROP_SEED_TURNIP)?.qty,
+    10
+  );
+
+  // 2. Farmer's Market (Gems): Seed Pot multi-qty purchase (2x 500 Gems = 1,000 Gems)
+  await live.handleClientMessage({
+    type: 'buy_gem_store',
+    listingId: 'store_seed_pot',
+    qty: 2,
+    txId: 'tx_seed_pot_2',
+    ackId: 'ack_seed_pot',
+  });
+  assert.equal(acks.find((a) => a.ackId === 'ack_seed_pot')?.ok, true);
+  snap = await live.getSnapshot();
+  assert.equal(snap.profile?.gems, 11_000);
+  assert.equal(snap.profile?.inventory.find((s) => s.itemId === ITEM_IDS.SEED_POT)?.qty, 2);
+
+  // 3. World & Construction (Gems): Matteragen Botanical qty 2
+  const mgListing = GEM_STORE_LISTINGS.find((l) => l.id === 'store_matteragen_botanical')!;
+  await live.handleClientMessage({
+    type: 'buy_gem_store',
+    listingId: 'store_matteragen_botanical',
+    qty: 2,
+    txId: 'tx_mg_t1',
+    ackId: 'ack_mg_t1',
+  });
+  assert.equal(acks.find((a) => a.ackId === 'ack_mg_t1')?.ok, true);
+  snap = await live.getSnapshot();
+  assert.equal(snap.profile?.gems, 11_000 - mgListing.gemPrice * 2);
+  assert.equal(
+    snap.profile?.inventory.find((s) => s.itemId === ITEM_IDS.MATTERAGEN_BOTANICAL)?.qty,
+    2
+  );
+
+  // 4. Equipment & Adventure (Gems): Explorer Set + Orbital Pioneer Supply (randomPool) + Backpack Upgrade
+  await live.handleClientMessage({
+    type: 'buy_gem_store',
+    listingId: 'store_explorer_set',
+    qty: 1,
+    txId: 'tx_explorer_1',
+    ackId: 'ack_explorer',
+  });
+  await live.handleClientMessage({
+    type: 'buy_gem_store',
+    listingId: 'store_orbital_pioneer_supply',
+    qty: 1,
+    txId: 'tx_orbital_1',
+    ackId: 'ack_orbital',
+  });
+  await live.handleClientMessage({
+    type: 'upgrade_inventory_slots',
+    txId: 'tx_bag_1',
+    ackId: 'ack_bag_1',
+  });
+  // Duplicate backpack upgrade txId rejected
+  await live.handleClientMessage({
+    type: 'upgrade_inventory_slots',
+    txId: 'tx_bag_1',
+    ackId: 'ack_bag_dup',
+  });
+
+  assert.equal(acks.find((a) => a.ackId === 'ack_explorer')?.ok, true);
+  assert.equal(acks.find((a) => a.ackId === 'ack_orbital')?.ok, true);
+  assert.equal(acks.find((a) => a.ackId === 'ack_bag_1')?.ok, true);
+  assert.equal(acks.find((a) => a.ackId === 'ack_bag_dup')?.ok, false);
+
+  // 5. Atomic capacity rejection: fill Backpack slots to exact cap and verify multi-item pack fails with 0 Gem loss
+  snap = await live.getSnapshot();
+  assert.ok(snap.profile);
+  const maxSlots = snap.profile.maxInventorySlots; // 24 + 4 = 28
+  assert.equal(maxSlots, 28);
+  const existingIds = new Set(snap.profile.inventory.map((s) => s.itemId));
+  const buildersGrantIds = new Set(
+    GEM_STORE_LISTINGS.find((l) => l.id === 'store_builders_mix')!.grants.map((g) => g.itemId)
+  );
+  // Fill remaining standard backpack slots with valid retained blocks not in store_builders_mix
+  const fillerIds = Object.values(CATALOG)
+    .filter(
+      (d) =>
+        d.category === 'foreground' &&
+        d.id !== ITEM_IDS.AIR &&
+        !existingIds.has(d.id) &&
+        !buildersGrantIds.has(d.id)
+    )
+    .map((d) => d.id);
+  let filled = 0;
+  for (const id of fillerIds) {
+    const standardUsed = snap.profile.inventory.filter(
+      (s) => s.qty > 0 && s.itemId !== ITEM_IDS.FIST && s.itemId !== ITEM_IDS.WRENCH && CATALOG[s.itemId]?.category !== 'wearable' && CATALOG[s.itemId]?.category !== 'tool'
+    ).length;
+    if (standardUsed >= maxSlots) break;
+    snap.profile.inventory.push({ itemId: id, qty: 1 });
+    filled += 1;
+  }
+  assert.ok(filled > 0);
+  const gemsBeforeFull = snap.profile.gems;
+  const invLenBeforeFull = snap.profile.inventory.length;
+  await kv.set('solo_profile_v1', snap.profile);
+
+  const fullSrv = new LocalVirtualServer(kv);
+  const fullAcks: Array<{ ackId?: string; ok?: boolean; errorMessage?: string }> = [];
+  fullSrv.connectSocket((msg) => {
+    if (msg.type === 'action_ack') fullAcks.push({ ackId: msg.ackId, ok: msg.ok, errorMessage: msg.errorMessage });
+  });
+  await fullSrv.handleClientMessage({ type: 'hello', token: 'solo_local_profile' });
+
+  // Attempt buying Builder's Mix (needs new backpack slots) -> MUST fail atomically with 0 gem deduction and 0 partial grants
+  await fullSrv.handleClientMessage({
+    type: 'buy_gem_store',
+    listingId: 'store_builders_mix',
+    qty: 1,
+    txId: 'tx_full_bag',
+    ackId: 'ack_full_bag',
+  });
+  assert.equal(fullAcks.find((a) => a.ackId === 'ack_full_bag')?.ok, false);
+  const afterFull = await fullSrv.getSnapshot();
+  assert.equal(afterFull.profile?.gems, gemsBeforeFull);
+  assert.equal(afterFull.profile?.inventory.length, invLenBeforeFull);
+
+  // 6. Reload persistence verification
+  const reloaded = new LocalVirtualServer(kv);
+  const reloadedSnap = await reloaded.getSnapshot();
+  assert.equal(reloadedSnap.profile?.gems, gemsBeforeFull);
+  assert.equal(reloadedSnap.profile?.maxInventorySlots, 28);
+  assert.equal(reloadedSnap.profile?.inventory.find((s) => s.itemId === ITEM_IDS.SEED_POT)?.qty, 2);
+  assert.equal(
+    reloadedSnap.profile?.inventory.find((s) => s.itemId === ITEM_IDS.MATTERAGEN_BOTANICAL)?.qty,
+    2
+  );
+});
+
 

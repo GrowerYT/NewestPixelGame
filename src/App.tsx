@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud.tsx';
+import {
+  DeveloperToolPanelModal,
+  type AdminActionPayload,
+} from './components/hud/DeveloperToolPanelModal.tsx';
 import { ModeSelection } from './components/ModeSelection.tsx';
 import { TitleScreen } from './components/TitleScreen.tsx';
+import type { HubPageId } from './components/hub/hubLogic.ts';
 import {
   applyDirectHotbarAssignment,
   DEFAULT_HOTBAR_LENGTH,
@@ -21,12 +26,14 @@ import {
   type TileInspectInfo,
 } from './game/engine.ts';
 import { HapticFeedbackService } from './game/haptics.ts';
+import type { FrameMetrics } from './game/motionSmoothing.ts';
 import {
   GameSocketClient,
   type ClientMessage,
   type ExchangeSnapshot,
   type InventorySlot,
   type ServerMessage,
+  type UserRole,
   type WorldSummary,
 } from './game/network.ts';
 import {
@@ -82,6 +89,7 @@ const STORAGE_KEYS = {
   zoom: 'alteria_solo_zoom_v1',
   ghostPreview: 'alteria_solo_ghost_preview',
   reachRing: 'alteria_solo_reach_ring',
+  showFpsHz: 'alteria_solo_show_fps_hz',
 } as const;
 
 function readBoolPref(key: string, fallback: boolean): boolean {
@@ -172,6 +180,7 @@ export function App() {
   }
 
   const [stage, setStage] = useState<AppStage>('booting');
+  const [hubInitialTab, setHubInitialTab] = useState<HubPageId>('overview');
   const [setupError, setSetupError] = useState<string | null>(null);
   const [setupSubmitting, setSetupSubmitting] = useState(false);
 
@@ -208,6 +217,12 @@ export function App() {
   const [showReachRing, setShowReachRing] = useState<boolean>(() =>
     readBoolPref(STORAGE_KEYS.reachRing, true)
   );
+  const [showFpsHz, setShowFpsHz] = useState<boolean>(() =>
+    readBoolPref(STORAGE_KEYS.showFpsHz, true)
+  );
+  const [adminWorldEdit, setAdminWorldEdit] = useState<boolean>(false);
+  const [devPanelOpen, setDevPanelOpen] = useState<boolean>(false);
+  const [frameMetrics, setFrameMetrics] = useState<FrameMetrics | null>(null);
 
   // Refs to avoid stale closures inside engine/socket callbacks
   const stageRef = useRef<AppStage>(stage);
@@ -218,6 +233,9 @@ export function App() {
   worldRef.current = currentWorld;
   const selectedItemIdRef = useRef<number>(selectedItemId);
   selectedItemIdRef.current = selectedItemId;
+  const fpsHzDisplayRef = useRef<HTMLSpanElement | null>(null);
+  const devPanelOpenRef = useRef<boolean>(devPanelOpen);
+  devPanelOpenRef.current = devPanelOpen;
 
   const showToast = useCallback((text: string, durationMs = 2800) => {
     setToastMessage(text);
@@ -256,7 +274,9 @@ export function App() {
     setCurrentWorld(snap.world);
     setWorldSummaries(localVirtualServer.listWorldSummaries());
     if (snap.profile) {
-      engineRef.current?.setLocalIdentity(snap.profile.id, snap.profile.username, 'player');
+      const role: UserRole =
+        snap.profile.developerModeEnabled || snap.profile.role === 'admin' ? 'admin' : 'player';
+      engineRef.current?.setLocalIdentity(snap.profile.id, snap.profile.username, role);
       engineRef.current?.setLocalEquipped(snap.profile.equipped);
     }
     engineRef.current?.applyGameConfig(snap.gameConfig);
@@ -313,6 +333,17 @@ export function App() {
     engineRef.current?.setSelectedItem(selectedItemId);
   }, [selectedItemId]);
 
+  // Persist FPS/Hz HUD preference and immediately sync live metrics text when shown
+  useEffect(() => {
+    writeBoolPref(STORAGE_KEYS.showFpsHz, showFpsHz);
+    if (showFpsHz && fpsHzDisplayRef.current) {
+      const m = engineRef.current?.getFrameMetrics();
+      if (m && m.sampleCount > 0) {
+        fpsHzDisplayRef.current.textContent = `${m.fps} FPS · ${m.displayHz}Hz`;
+      }
+    }
+  }, [showFpsHz, stage]);
+
   // Flush local IndexedDB save when app/tab hides
   useEffect(() => {
     const onVisChange = () => {
@@ -347,27 +378,30 @@ export function App() {
           placing: pose.placing,
         });
       },
-      onPunchTile: (tx, ty, toolItemId) => {
+      onPunchTile: (tx, ty, toolItemId, adminEdit) => {
         socketRef.current?.send({
           type: 'punch_tile',
           tx,
           ty,
           toolItemId,
+          adminEdit,
         });
       },
-      onPlaceTile: (tx, ty, itemId) => {
+      onPlaceTile: (tx, ty, itemId, adminEdit) => {
         socketRef.current?.send({
           type: 'place_tile',
           tx,
           ty,
           itemId,
+          adminEdit,
         });
       },
-      onPlowTile: (tx, ty) => {
+      onPlowTile: (tx, ty, adminEdit) => {
         socketRef.current?.send({
           type: 'plow_tile',
           tx,
           ty,
+          adminEdit,
         });
       },
       onPickupDrop: (dropId, x, y) => {
@@ -427,6 +461,14 @@ export function App() {
       onContextActionChange: (action) => {
         setContextAction(action);
       },
+      onFrameMetrics: (metrics) => {
+        if (fpsHzDisplayRef.current) {
+          fpsHzDisplayRef.current.textContent = `${metrics.fps} FPS · ${metrics.displayHz}Hz`;
+        }
+        if (devPanelOpenRef.current) {
+          setFrameMetrics(metrics);
+        }
+      },
     });
     engine.setCanvasHelpers({ showGhostPreview, showReachRing });
     engine.setZoomMultiplier(zoomMultiplier);
@@ -455,10 +497,12 @@ export function App() {
         case 'welcome': {
           setGameConfig(msg.gameConfig);
           engineRef.current?.applyGameConfig(msg.gameConfig);
+          const welcomeRole: UserRole = msg.role === 'admin' ? 'admin' : 'player';
           setProfile((prev) => ({
             id: msg.playerId,
             username: msg.playerName,
-            role: 'player',
+            role: welcomeRole,
+            developerModeEnabled: welcomeRole === 'admin',
             gems: msg.gems,
             alterbits: msg.alterbits ?? 0,
             pixobytes: msg.pixobytes ?? 0,
@@ -480,7 +524,7 @@ export function App() {
             createdAt: prev?.createdAt ?? Date.now(),
             updatedAt: Date.now(),
           }));
-          engineRef.current?.setLocalIdentity(msg.playerId, msg.playerName, 'player');
+          engineRef.current?.setLocalIdentity(msg.playerId, msg.playerName, welcomeRole);
           engineRef.current?.setLocalEquipped(msg.equipped);
           break;
         }
@@ -489,10 +533,20 @@ export function App() {
           break;
         }
         case 'profile_updated': {
+          const prevProfile = profileRef.current;
+          const prevEquippedHand = prevProfile?.equipped.hand;
+          const nextEquippedHand = msg.equipped.hand;
+          const nextRole: UserRole =
+            msg.role ??
+            (prevProfile?.developerModeEnabled || prevProfile?.role === 'admin'
+              ? 'admin'
+              : 'player');
           setProfile((prev) => {
             if (!prev) return prev;
             const next: SoloProfileRecord = {
               ...prev,
+              role: nextRole,
+              developerModeEnabled: nextRole === 'admin',
               gems: msg.gems,
               alterbits: msg.alterbits ?? prev.alterbits,
               pixobytes: msg.pixobytes ?? prev.pixobytes,
@@ -515,7 +569,28 @@ export function App() {
             };
             return next;
           });
+          if (prevProfile) {
+            engineRef.current?.setLocalIdentity(prevProfile.id, prevProfile.username, nextRole);
+          }
           engineRef.current?.setLocalEquipped(msg.equipped);
+          if (nextEquippedHand !== prevEquippedHand) {
+            if (
+              typeof nextEquippedHand === 'number' &&
+              isWearableHandTool(nextEquippedHand) &&
+              (selectedItemIdRef.current === ITEM_IDS.FIST ||
+                isWearableHandTool(selectedItemIdRef.current))
+            ) {
+              setSelectedItemId(nextEquippedHand);
+              engineRef.current?.setSelectedItem(nextEquippedHand);
+            } else if (
+              !nextEquippedHand &&
+              prevEquippedHand &&
+              selectedItemIdRef.current === prevEquippedHand
+            ) {
+              setSelectedItemId(ITEM_IDS.FIST);
+              engineRef.current?.setSelectedItem(ITEM_IDS.FIST);
+            }
+          }
           if (msg.notice) {
             showToast(msg.notice);
             pushSystemLog(msg.notice, 'info');
@@ -530,7 +605,9 @@ export function App() {
           const curProfile = profileRef.current;
           engineRef.current?.loadWorld(msg.world, msg.players, msg.drops);
           if (curProfile) {
-            engineRef.current?.setLocalIdentity(curProfile.id, curProfile.username, 'player');
+            const curRole: UserRole =
+              curProfile.developerModeEnabled || curProfile.role === 'admin' ? 'admin' : 'player';
+            engineRef.current?.setLocalIdentity(curProfile.id, curProfile.username, curRole);
             engineRef.current?.setLocalEquipped(curProfile.equipped);
           }
           engineRef.current?.setMode('playing');
@@ -715,24 +792,36 @@ export function App() {
     [currentWorld?.name, profile?.ownedWorldName]
   );
 
-  const handleReturnToHub = useCallback(() => {
-    soundEngine.uiClick();
-    setInspectInfo(null);
-    setVaultboxPlacementActive(false);
-    setMatteragenRelocateActive(false);
-    engineRef.current?.setVaultboxPlacementMode(false);
-    engineRef.current?.setMatteragenRelocateMode(null);
-    engineRef.current?.setMode('title');
-    socketRef.current?.leaveWorld();
-    void localVirtualServer.flush().then(() => hydrateFromSnapshot());
-    setStage('hub');
-  }, [hydrateFromSnapshot]);
+  const returnToHubTab = useCallback(
+    (tab: HubPageId) => {
+      soundEngine.uiClick();
+      setHubInitialTab(tab);
+      setInspectInfo(null);
+      setVaultboxPlacementActive(false);
+      setMatteragenRelocateActive(false);
+      engineRef.current?.setVaultboxPlacementMode(false);
+      engineRef.current?.setMatteragenRelocateMode(null);
+      engineRef.current?.setMode('title');
+      socketRef.current?.leaveWorld();
+      void localVirtualServer.flush().then(() => hydrateFromSnapshot());
+      setStage('hub');
+    },
+    [hydrateFromSnapshot]
+  );
+
+  const handleReturnToHub = useCallback(() => returnToHubTab('overview'), [returnToHubTab]);
+  const handleOpenHubMarketplace = useCallback(
+    () => returnToHubTab('marketplace'),
+    [returnToHubTab]
+  );
 
   const handleRenameProfile = useCallback(async (nextName: string) => {
     const res = await localVirtualServer.renameProfile(nextName);
     if (!res.ok) return { ok: false, error: res.error };
     setProfile(res.profile);
-    engineRef.current?.setLocalIdentity(res.profile.id, res.profile.username, 'player');
+    const nextRole: UserRole =
+      res.profile.developerModeEnabled || res.profile.role === 'admin' ? 'admin' : 'player';
+    engineRef.current?.setLocalIdentity(res.profile.id, res.profile.username, nextRole);
     setWorldSummaries(localVirtualServer.listWorldSummaries());
     return { ok: true };
   }, []);
@@ -805,6 +894,9 @@ export function App() {
     setInspectInfo(null);
     setVaultboxPlacementActive(false);
     setMatteragenRelocateActive(false);
+    setAdminWorldEdit(false);
+    setDevPanelOpen(false);
+    engineRef.current?.setAdminWorldEdit(false);
     setSelectedItemId(ITEM_IDS.FIST);
     setSetupError(null);
     setStage('setup');
@@ -835,8 +927,8 @@ export function App() {
   }, []);
 
   const handleBuyGemStore = useCallback(
-    (listingId: string) =>
-      sendMessage({ type: 'buy_gem_store', listingId, txId: createTransactionId() }),
+    (listingId: string, qty = 1) =>
+      sendMessage({ type: 'buy_gem_store', listingId, qty, txId: createTransactionId() }),
     [sendMessage]
   );
 
@@ -857,7 +949,7 @@ export function App() {
   );
 
   const handleUpgradeInventorySlots = useCallback(
-    () => sendMessage({ type: 'upgrade_inventory_slots' }),
+    () => sendMessage({ type: 'upgrade_inventory_slots', txId: createTransactionId() }),
     [sendMessage]
   );
 
@@ -878,6 +970,7 @@ export function App() {
         action: payload.action,
         itemId: payload.itemId,
         qty: payload.qty,
+        txId: createTransactionId(),
       }),
     [sendMessage]
   );
@@ -904,10 +997,6 @@ export function App() {
     engineRef.current?.setMatteragenRelocateMode(null);
   }, []);
 
-  const handleOpenHomeworldOverview = useCallback(() => {
-    engineRef.current?.openHomeworldOverview();
-  }, []);
-
   const handleInspectTileCoords = useCallback((tx: number, ty: number) => {
     engineRef.current?.emitInspectAt(tx, ty, false, 'edit');
   }, []);
@@ -925,6 +1014,45 @@ export function App() {
   const handleRespawn = useCallback(() => {
     engineRef.current?.respawnToEntryGate();
   }, []);
+
+  const developerModeEnabled = Boolean(
+    profile?.developerModeEnabled || profile?.role === 'admin'
+  );
+  const activeRole: UserRole = developerModeEnabled ? 'admin' : 'player';
+
+  const handleToggleDeveloperMode = useCallback(async () => {
+    const nextEnabled = !developerModeEnabled;
+    const res = await localVirtualServer.setDeveloperMode(nextEnabled);
+    if (!res.ok) return;
+    setProfile(res.profile);
+    const nextRole: UserRole = nextEnabled ? 'admin' : 'player';
+    engineRef.current?.setLocalIdentity(res.profile.id, res.profile.username, nextRole);
+    if (!nextEnabled) {
+      setAdminWorldEdit(false);
+      setDevPanelOpen(false);
+      engineRef.current?.setAdminWorldEdit(false);
+    }
+  }, [developerModeEnabled]);
+
+  const handleToggleAdminWorldEdit = useCallback((enabled: boolean) => {
+    setAdminWorldEdit(enabled);
+    engineRef.current?.setAdminWorldEdit(enabled);
+    showToast(enabled ? 'SysEdit God-Build Mode enabled.' : 'SysEdit God-Build Mode disabled.');
+  }, [showToast]);
+
+  const handleAdminAction = useCallback(
+    (payload: AdminActionPayload) => {
+      sendMessage({ type: 'admin_action', ...payload });
+    },
+    [sendMessage]
+  );
+
+  const handleOpenDeveloperTools = useCallback(() => {
+    if (!developerModeEnabled) return;
+    const snap = engineRef.current?.getFrameMetrics();
+    if (snap) setFrameMetrics(snap);
+    setDevPanelOpen(true);
+  }, [developerModeEnabled]);
 
   const inventory: InventorySlot[] = profile?.inventory ?? [];
   const equipped: EquippedWearables = profile?.equipped ?? {};
@@ -959,7 +1087,7 @@ export function App() {
       {stage === 'hub' && profile && (
         <ModeSelection
           playerName={profile.username}
-          role="player"
+          role={activeRole}
           level={profile.level}
           xp={profile.xp}
           gems={profile.gems}
@@ -979,6 +1107,8 @@ export function App() {
           muted={muted}
           hapticsEnabled={hapticsEnabled}
           touchEnabled={touchEnabled}
+          developerModeEnabled={developerModeEnabled}
+          showFpsHz={showFpsHz}
           toastMessage={toastMessage}
           onEnterWorld={handleEnterWorld}
           onRenameProfile={handleRenameProfile}
@@ -988,6 +1118,7 @@ export function App() {
           onPreviewBackup={handlePreviewBackup}
           onImportBackup={handleImportBackup}
           onResetEverything={handleResetEverything}
+          initialTab={hubInitialTab}
           onEquipWearable={handleEquipWearable}
           onClaimAchievement={handleClaimAchievement}
           onVendorAction={handleVendorAction}
@@ -996,6 +1127,9 @@ export function App() {
           onToggleMute={() => setMuted((v) => !v)}
           onToggleHaptics={handleToggleHaptics}
           onToggleTouch={() => setTouchEnabled((v) => !v)}
+          onToggleDeveloperMode={() => void handleToggleDeveloperMode()}
+          onToggleShowFpsHz={() => setShowFpsHz((v) => !v)}
+          onOpenDeveloperTools={handleOpenDeveloperTools}
         />
       )}
 
@@ -1005,10 +1139,12 @@ export function App() {
             mode={stage === 'paused' ? 'paused' : 'playing'}
             playerId={profile.id}
             playerName={profile.username}
-            role="player"
+            role={activeRole}
             gameConfig={gameConfig}
             onUpdateGameConfig={(cfg) => setGameConfig(cfg)}
-            onAdminAction={() => {}}
+            onAdminAction={(payload) => handleAdminAction(payload as AdminActionPayload)}
+            adminWorldEdit={adminWorldEdit}
+            onToggleAdminWorldEdit={(enabled) => handleToggleAdminWorldEdit(enabled)}
             worldName={currentWorld?.name ?? profile.ownedWorldName}
             ownedWorldName={profile.ownedWorldName}
             worldOwner={profile.username}
@@ -1071,7 +1207,7 @@ export function App() {
             onSendChat={() => {}}
             systemLogs={systemLogs}
             onClearSystemLogs={() => setSystemLogs([])}
-            onBuyGemStore={handleBuyGemStore}
+            onOpenMarketplace={handleOpenHubMarketplace}
             onEquipWearable={handleEquipWearable}
             onClaimAchievement={handleClaimAchievement}
             onFriendAction={() => {}}
@@ -1089,7 +1225,6 @@ export function App() {
             onExchangeAction={() => {}}
             onStartWorldCoreVaultboxPlacement={handleStartVaultboxPlacement}
             onCancelWorldCoreVaultboxPlacement={handleCancelVaultboxPlacement}
-            onOpenHomeworldOverview={handleOpenHomeworldOverview}
             onInspectTileCoords={handleInspectTileCoords}
             onStartMatteragenRelocatePick={handleStartMatteragenRelocate}
             onCancelMatteragenRelocate={handleCancelMatteragenRelocate}
@@ -1106,8 +1241,34 @@ export function App() {
             showReachRing={showReachRing}
             onToggleGhostPreview={() => setShowGhostPreview((v) => !v)}
             onToggleReachRing={() => setShowReachRing((v) => !v)}
+            showFpsHz={showFpsHz}
+            fpsHzDisplayRef={fpsHzDisplayRef}
+            onOpenDeveloperTools={handleOpenDeveloperTools}
           />
         </GameActionsProvider>
+      )}
+
+      {developerModeEnabled && devPanelOpen && profile && (
+        <DeveloperToolPanelModal
+          open={devPanelOpen}
+          inWorld={stage === 'playing' || stage === 'paused'}
+          gems={profile.gems}
+          alterbits={profile.alterbits}
+          pixobytes={profile.pixobytes}
+          level={profile.level}
+          cropMasteryLevel={profile.cropMasteryLevel}
+          farmablockMasteryLevel={profile.farmablockMasteryLevel}
+          maxInventorySlots={profile.maxInventorySlots}
+          world={currentWorld}
+          adminWorldEdit={adminWorldEdit}
+          showFpsHz={showFpsHz}
+          frameMetrics={frameMetrics}
+          onClose={() => setDevPanelOpen(false)}
+          onAdminAction={handleAdminAction}
+          onToggleAdminWorldEdit={handleToggleAdminWorldEdit}
+          onToggleShowFpsHz={() => setShowFpsHz((v) => !v)}
+          onRespawn={stage === 'playing' || stage === 'paused' ? handleRespawn : undefined}
+        />
       )}
     </div>
   );

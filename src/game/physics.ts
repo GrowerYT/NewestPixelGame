@@ -29,6 +29,7 @@ import {
   ITEM_IDS,
 } from './catalog.ts';
 import type { GameMechanicsConfig } from './config.ts';
+import { expDamp } from './motionSmoothing.ts';
 import type { WorldState } from './worldGen.ts';
 
 export interface PlayerBody {
@@ -60,6 +61,7 @@ export interface PhysicsStepResult {
   doubleJumped: boolean;
   propulsionBoosted: boolean;
   landed: boolean;
+  impactVy: number;
   bounced: boolean;
   onIce: boolean;
   inFluid: 0 | 1 | 2;
@@ -230,6 +232,7 @@ export function stepPlayerPhysics(
   let doubleJumped = false;
   let propulsionBoosted = false;
   let landed = false;
+  let impactVy = 0;
   let bounced = false;
   let onIce = false;
   let hazardHit: 'acid' | 'spikes' | null = null;
@@ -269,23 +272,46 @@ export function stepPlayerPhysics(
     }
   }
 
-  // Horizontal velocity (ice keeps momentum with low friction; water dampens speed slightly)
+  // Smooth frame-rate-independent horizontal velocity (natural ease-in/out & turn momentum)
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const effectiveMaxRun = inFluid === 1 ? maxRun * 0.68 : onIce ? maxRun * 1.18 : maxRun;
-  const accel = onIce ? MOVE_ACCEL * 0.52 : inFluid === 1 ? MOVE_ACCEL * 0.72 : MOVE_ACCEL;
-  const decelRate = onIce ? MOVE_DECEL * 0.16 : inFluid === 1 ? MOVE_DECEL * 0.55 : MOVE_DECEL;
+  const accelRatio = Math.max(0.5, MOVE_ACCEL / 1280);
+  const decelRatio = Math.max(0.5, MOVE_DECEL / 1480);
 
   if (dir !== 0) {
     body.facing = dir > 0 ? 1 : -1;
-    body.vx += dir * accel * clampedDt;
-    if (body.vx > effectiveMaxRun) body.vx = effectiveMaxRun;
-    if (body.vx < -effectiveMaxRun) body.vx = -effectiveMaxRun;
+    const targetVx = dir * effectiveMaxRun;
+    const reversing = body.vx !== 0 && Math.sign(body.vx) !== dir;
+    const baseLambda = onIce
+      ? reversing
+        ? 5.8
+        : 4.4
+      : inFluid === 1
+        ? reversing
+          ? 10.5
+          : 8.2
+        : body.grounded
+          ? reversing
+            ? 18.0
+            : 13.5
+          : reversing
+            ? 11.5
+            : 9.2;
+    body.vx = expDamp(body.vx, targetVx, baseLambda * accelRatio, clampedDt);
+    if (Math.abs(body.vx - targetVx) < 0.8) {
+      body.vx = targetVx;
+    }
   } else {
-    const decel = decelRate * clampedDt;
-    if (Math.abs(body.vx) <= decel) {
+    const stopLambda = onIce
+      ? 2.2
+      : inFluid === 1
+        ? 6.8
+        : body.grounded
+          ? 14.2
+          : 3.2;
+    body.vx = expDamp(body.vx, 0, stopLambda * decelRatio, clampedDt);
+    if (Math.abs(body.vx) < 1.5) {
       body.vx = 0;
-    } else {
-      body.vx -= Math.sign(body.vx) * decel;
     }
   }
 
@@ -343,13 +369,15 @@ export function stepPlayerPhysics(
       }
     }
 
-    // Variable jump height cut when releasing jump early
+    // Smooth frame-rate-independent variable jump height when releasing jump early
     if (!input.jumpHeld && body.vy < -140) {
-      body.vy *= 0.65;
+      body.vy = expDamp(body.vy, -140, 15.5, clampedDt);
     }
 
-    // Gravity
-    body.vy = Math.min(MAX_FALL_SPEED, body.vy + grav * clampedDt);
+    // Gravity with subtle apex hang-time smoothing for natural jump arcs
+    const apexFactor = !body.grounded && Math.abs(body.vy) < 92 ? 0.86 : 1.0;
+    const fallFactor = !input.jumpHeld && body.vy < 0 ? 1.35 : 1.0;
+    body.vy = Math.min(MAX_FALL_SPEED, body.vy + grav * apexFactor * fallFactor * clampedDt);
   }
 
   // Move X & resolve solid foreground horizontal collisions strictly against the contoured Visual Player Model outline
@@ -433,6 +461,7 @@ export function stepPlayerPhysics(
   }
 
   const centerX = body.x + PLAYER_WIDTH * 0.5;
+  const preResolveVy = body.vy;
 
   if (body.vy >= 0) {
     const leftFeetTile = Math.floor((centerX - PLAYER_VISUAL_FEET_HALF_W + 1) / TILE_SIZE);
@@ -492,6 +521,7 @@ export function stepPlayerPhysics(
 
   if (!wasGrounded && body.grounded) {
     landed = true;
+    impactVy = Math.max(0, preResolveVy);
   }
 
   // Restore air-jump charges only when solidly grounded out of fluid (never on Bounce Pad)
@@ -510,6 +540,7 @@ export function stepPlayerPhysics(
     doubleJumped,
     propulsionBoosted,
     landed,
+    impactVy,
     bounced,
     onIce,
     inFluid,

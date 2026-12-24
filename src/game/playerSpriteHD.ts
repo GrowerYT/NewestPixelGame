@@ -931,6 +931,13 @@ export interface CharacterAnimParams {
   aimX?: number;
   aimY?: number;
   landing?: boolean;
+  /** Continuous 0..1 walk gait blend (prevents hard idle<->walk snapping) */
+  walkBlend?: number;
+  /** Damped spring horizontal/vertical squash-and-stretch multipliers */
+  squashX?: number;
+  squashY?: number;
+  /** Subtle velocity-driven forward body lean in radians */
+  leanRad?: number;
   fishingState?: 'none' | 'hold' | 'reel' | 'yank';
   fishingYankProgress?: number;
   equipped?: EquippedWearables;
@@ -1584,13 +1591,20 @@ export function computeModularPlayerRig(
     fishingYankProgress = 0.35,
   } = params;
 
-  const isWalking = grounded && Math.abs(vx) > 15 && !punching && !placing;
-  const speedRatio = isWalking ? Math.min(1, Math.abs(vx) / 225) : 0;
+  const rawSpeedRatio = Math.max(0, Math.min(1, Math.abs(vx) / 210));
+  const smoothWalkRatio =
+    typeof params.walkBlend === 'number'
+      ? Math.max(0, Math.min(1, params.walkBlend))
+      : grounded
+        ? rawSpeedRatio * rawSpeedRatio * (3 - 2 * rawSpeedRatio)
+        : 0;
+  const isWalking = grounded && smoothWalkRatio > 0.04 && !punching && !placing;
+  const speedRatio = isWalking ? smoothWalkRatio : 0;
   const walkTheta = (walkPhase / 8) * Math.PI * 2;
 
   const isStatic = Boolean(params.staticPose);
   const blinkMod = nowMs % 3600;
-  const isBlinking = !isStatic && !punching && !placing && grounded && !isWalking && blinkMod > 3450;
+  const isBlinking = !isStatic && !punching && !placing && grounded && speedRatio < 0.15 && blinkMod > 3450;
 
   let faceExpr: FaceExpression = 'neutral';
   if (punching || fishingState === 'reel' || (fishingState === 'yank' && fishingYankProgress < 0.45)) {
@@ -1598,7 +1612,7 @@ export function computeModularPlayerRig(
   } else if (placing || fishingState === 'hold' || fishingState === 'yank') faceExpr = 'focus';
   else if (!grounded) faceExpr = vy < 0 ? 'jump' : 'fall';
   else if (landing) faceExpr = 'land';
-  else if (isWalking) faceExpr = 'walk';
+  else if (speedRatio > 0.2) faceExpr = 'walk';
   else if (isBlinking) faceExpr = 'blink';
 
   let torsoVariant: TorsoVariant = 'neutral';
@@ -1607,12 +1621,13 @@ export function computeModularPlayerRig(
   let frontFootVariant: FootVariant = 'stand';
   let backFootVariant: FootVariant = 'stand';
 
-  let scaleX = 1;
-  let scaleY = 1;
+  let scaleX = typeof params.squashX === 'number' ? params.squashX : 1;
+  let scaleY = typeof params.squashY === 'number' ? params.squashY : 1;
 
-  const breath = isStatic ? 0 : Math.sin(nowMs * 0.0036);
-  let torsoBobY = !isStatic && grounded && !isWalking && !landing ? breath * 0.8 : 0;
-  let torsoAngle = 0;
+  const breath = isStatic ? 0 : Math.sin(nowMs * 0.0034);
+  const idleWeight = isStatic ? 0 : Math.max(0, 1 - speedRatio);
+  let torsoBobY = !isStatic && grounded ? breath * 0.85 * idleWeight : 0;
+  let torsoAngle = typeof params.leanRad === 'number' ? params.leanRad * facing * 0.55 : 0;
   let headAngle = 0;
   let headLagX = 0;
   // At idle rest, headBobY = 0 relative to torsoBobY so the head sits flush on top of the Torso with neck tucked inside!
@@ -1622,14 +1637,13 @@ export function computeModularPlayerRig(
   const baseShoulderY = -44 + torsoBobY * 0.9;
   let frontHandX = -10.5;
   let frontHandY = baseShoulderY;
-  let frontHandAngle = -0.04 - breath * 0.03;
+  let frontHandAngle = (-0.04 - breath * 0.03) * idleWeight;
 
   let backHandX = 10.5;
   let backHandY = baseShoulderY;
-  let backHandAngle = 0.04 + breath * 0.03;
+  let backHandAngle = (0.04 + breath * 0.03) * idleWeight;
 
   // Compact hip sockets nested neatly into the arched pelvic cutouts (y = -15).
-  // With Foot height = 18px (9 texels) and pivotY = 3, y = -15 places the top cuff at -18 and sole flush at 0!
   let frontFootX = -5;
   let frontFootY = -15;
   let frontFootAngle = 0;
@@ -1640,108 +1654,89 @@ export function computeModularPlayerRig(
 
   if (isWalking) {
     const stride = Math.sin(walkTheta);
-    const liftFront = Math.max(0, Math.cos(walkTheta));
-    const liftBack = Math.max(0, -Math.cos(walkTheta));
+    const liftFront = Math.pow(Math.max(0, Math.cos(walkTheta)), 1.3);
+    const liftBack = Math.pow(Math.max(0, -Math.cos(walkTheta)), 1.3);
 
-    torsoBobY = -Math.abs(Math.cos(walkTheta)) * 2.2 * speedRatio;
-    torsoAngle = 0.06 * speedRatio;
-    torsoVariant = Math.abs(stride) > 0.55 ? 'twist' : 'neutral';
+    torsoBobY += -Math.abs(Math.cos(walkTheta)) * 2.1 * speedRatio;
+    torsoAngle += 0.055 * speedRatio;
+    torsoVariant = Math.abs(stride) * speedRatio > 0.55 ? 'twist' : 'neutral';
 
-    // Movement lifts and tilts the head slightly, revealing the tucked neck column above the torso collar
-    headAngle = -0.05 * speedRatio;
-    headLagX = -1.2 * speedRatio;
-    headBobY = (-2.2 + Math.sin(walkTheta * 2 - 0.4) * 1.1) * speedRatio;
+    // Movement lifts and tilts the head smoothly, revealing the tucked neck column above the torso collar
+    headAngle = -0.045 * speedRatio;
+    headLagX = -1.1 * speedRatio;
+    headBobY = (-2.0 + Math.sin(walkTheta * 2 - 0.35) * 1.0) * speedRatio;
 
     // Compact feet elliptical stride connected at hip sockets
-    frontFootX = -5 + stride * 7.5 * speedRatio;
-    frontFootY = -15 - liftFront * 3.5 * speedRatio;
-    frontFootAngle = -stride * 0.26 * speedRatio;
+    frontFootX = -5 + stride * 7.4 * speedRatio;
+    frontFootY = -15 - liftFront * 3.4 * speedRatio;
+    frontFootAngle = -stride * 0.24 * speedRatio;
     frontFootVariant =
-      stride > 0.3 ? 'stride_fwd' : stride < -0.3 ? 'stride_back' : 'stand';
+      stride * speedRatio > 0.28 ? 'stride_fwd' : stride * speedRatio < -0.28 ? 'stride_back' : 'stand';
 
-    backFootX = 5 - stride * 7.5 * speedRatio;
-    backFootY = -15 - liftBack * 3.5 * speedRatio;
-    backFootAngle = stride * 0.26 * speedRatio;
+    backFootX = 5 - stride * 7.4 * speedRatio;
+    backFootY = -15 - liftBack * 3.4 * speedRatio;
+    backFootAngle = stride * 0.24 * speedRatio;
     backFootVariant =
-      -stride > 0.3 ? 'stride_fwd' : -stride < -0.3 ? 'stride_back' : 'stand';
+      -stride * speedRatio > 0.28 ? 'stride_fwd' : -stride * speedRatio < -0.28 ? 'stride_back' : 'stand';
 
-    // Opposing arm pendulums rotating from the tightened shoulder sockets
-    frontHandX = -10 - stride * 2.2 * speedRatio;
+    // Opposing arm pendulums rotating smoothly from the shoulder sockets
+    frontHandX = -10.5 + (0.5 - stride * 2.2) * speedRatio;
     frontHandY = -44 + torsoBobY;
-    frontHandAngle = stride * 0.52 * speedRatio;
+    frontHandAngle += stride * 0.48 * speedRatio;
     frontHandVariant =
-      stride < -0.25 ? 'swing_fwd' : stride > 0.25 ? 'swing_back' : 'rest';
+      stride * speedRatio < -0.25 ? 'swing_fwd' : stride * speedRatio > 0.25 ? 'swing_back' : 'rest';
 
-    backHandX = 10 + stride * 2.2 * speedRatio;
+    backHandX = 10.5 + (-0.5 + stride * 2.2) * speedRatio;
     backHandY = -44 + torsoBobY;
-    backHandAngle = -stride * 0.48 * speedRatio;
+    backHandAngle += -stride * 0.44 * speedRatio;
     backHandVariant =
-      stride > 0.25 ? 'swing_fwd' : stride < -0.25 ? 'swing_back' : 'rest';
+      stride * speedRatio > 0.25 ? 'swing_fwd' : stride * speedRatio < -0.25 ? 'swing_back' : 'rest';
   } else if (!grounded) {
-    if (vy < 0) {
-      torsoVariant = 'stretch';
-      frontHandVariant = 'raise';
-      backHandVariant = 'raise';
-      frontFootVariant = 'jump_tuck';
-      backFootVariant = 'stride_back';
+    // Continuous rise -> apex -> fall interpolation (eliminates abrupt pose snap at vy === 0)
+    const fallT = Math.max(0, Math.min(1, (vy + 260) / 520));
+    const smoothFall = fallT * fallT * (3 - 2 * fallT);
 
-      torsoBobY = -2;
-      torsoAngle = -0.04;
-      headAngle = -0.07;
-      headBobY = -2.8; // Upward jump stretch reveals the neck column cleanly
-      frontHandX = -10.5;
-      backHandX = 10.5;
-      frontHandY = -45;
-      backHandY = -45;
-      frontHandAngle = -0.82;
-      backHandAngle = -0.92;
-      frontFootX = -5;
-      backFootX = 5;
-      frontFootY = -17;
-      backFootY = -16;
-      frontFootAngle = 0.16;
-      backFootAngle = -0.14;
-    } else {
-      torsoVariant = 'neutral';
-      frontHandVariant = 'raise';
-      backHandVariant = 'swing_back';
-      frontFootVariant = 'stride_fwd';
-      backFootVariant = 'jump_tuck';
+    torsoVariant = vy < -120 ? 'stretch' : 'neutral';
+    frontHandVariant = 'raise';
+    backHandVariant = smoothFall > 0.62 ? 'swing_back' : 'raise';
+    frontFootVariant = smoothFall > 0.55 ? 'stride_fwd' : 'jump_tuck';
+    backFootVariant = smoothFall > 0.55 ? 'jump_tuck' : 'stride_back';
 
-      torsoBobY = -1;
-      torsoAngle = 0.05;
-      headAngle = 0.07;
-      headBobY = -2.2; // Airborne fall extension reveals subtle neck articulation
-      frontHandX = -10.5;
-      backHandX = 10.5;
-      frontHandY = -44;
-      backHandY = -44;
-      frontHandAngle = -1.08;
-      backHandAngle = 0.65;
-      frontFootX = -5.5;
-      backFootX = 5.5;
-      frontFootY = -16;
-      backFootY = -17;
-      frontFootAngle = -0.14;
-      backFootAngle = 0.18;
-    }
+    torsoBobY = -2.0 + smoothFall * 1.0;
+    torsoAngle += -0.04 + smoothFall * 0.085;
+    headAngle = -0.065 + smoothFall * 0.13;
+    headBobY = -2.7 + smoothFall * 0.55;
+    frontHandX = -10.5;
+    backHandX = 10.5;
+    frontHandY = -45 + smoothFall * 1.0;
+    backHandY = -45 + smoothFall * 1.0;
+    frontHandAngle = -0.78 - smoothFall * 0.26;
+    backHandAngle = -0.88 + smoothFall * 1.48;
+    frontFootX = -5 - smoothFall * 0.5;
+    backFootX = 5 + smoothFall * 0.5;
+    frontFootY = -17 + smoothFall * 1.0;
+    backFootY = -16 - smoothFall * 1.0;
+    frontFootAngle = 0.15 - smoothFall * 0.28;
+    backFootAngle = -0.13 + smoothFall * 0.30;
   } else if (landing) {
-    scaleX = 1.04;
-    scaleY = 0.95;
+    if (typeof params.squashX !== 'number') {
+      scaleX *= 1.035;
+      scaleY *= 0.96;
+    }
     torsoVariant = 'twist';
     frontFootVariant = 'land_crouch';
     backFootVariant = 'land_crouch';
     frontHandVariant = 'swing_fwd';
     backHandVariant = 'swing_back';
 
-    torsoBobY = 2.5;
-    headBobY = 0.5;
-    frontFootX = -7;
-    backFootX = 7;
-    frontHandY = -42;
-    backHandY = -42;
-    frontHandAngle = 0.3;
-    backHandAngle = -0.3;
+    torsoBobY = 2.0;
+    headBobY = 0.4;
+    frontFootX = -6.5;
+    backFootX = 6.5;
+    frontHandY = -42.5;
+    backHandY = -42.5;
+    frontHandAngle = 0.24;
+    backHandAngle = -0.24;
   }
 
   // Directional pitch in local rig space (+X is forward toward facing, +Y is downward)
@@ -1775,7 +1770,8 @@ export function computeModularPlayerRig(
     }
 
     if (p < 0.22) {
-      const t = p / 0.22;
+      const rawT = p / 0.22;
+      const t = rawT * rawT * (3 - 2 * rawT);
       torsoAngle = (-0.12 + aimPitch * 0.12) * t;
       headAngle = (-0.04 + aimPitch * 0.24) * t;
       headBobY = -1.8 * t;
@@ -1787,7 +1783,7 @@ export function computeModularPlayerRig(
       backHandAngle = (0.42 - aimPitch * 0.2) * t;
     } else if (p < 0.68) {
       const t = (p - 0.22) / 0.46;
-      const drive = Math.sin(t * Math.PI * 0.5);
+      const drive = 1 - Math.pow(1 - t, 2.3);
       torsoAngle = -0.12 + (0.24 + aimPitch * 0.18) * drive;
       headAngle = aimPitch * 0.26 * drive;
       headBobY = -2.2 * drive;
@@ -1804,7 +1800,7 @@ export function computeModularPlayerRig(
       backHandAngle = 0.48 * drive - aimPitch * 0.18;
     } else {
       const t = (p - 0.68) / 0.32;
-      const relax = 1 - t;
+      const relax = Math.pow(1 - t, 1.8);
       torsoAngle = (0.12 + aimPitch * 0.15) * relax;
       headAngle = aimPitch * 0.22 * relax;
       headBobY = -1.8 * relax;

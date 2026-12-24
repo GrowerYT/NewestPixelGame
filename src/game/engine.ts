@@ -67,6 +67,19 @@ import {
   type PlayerBody,
 } from './physics.ts';
 import {
+  applySquashImpulse,
+  clamp,
+  createSmoothCameraState,
+  createSmoothPlayerVisualState,
+  FIXED_PHYSICS_DT,
+  FramePacingMonitor,
+  lerp,
+  MAX_PHYSICS_SUBSTEPS,
+  stepSmoothCamera,
+  stepSmoothPlayerVisual,
+  type FrameMetrics,
+} from './motionSmoothing.ts';
+import {
   CRACK_STAGE_COUNT,
   getCrackOverlay,
   getPixobyteDigichangeSprite,
@@ -308,6 +321,7 @@ export interface EngineCallbacks {
   onInspectPlayer?: (playerId: string) => void;
   onSystemNotice?: (text: string, tone: 'info' | 'gold' | 'emerald' | 'ruby') => void;
   onContextActionChange?: (action: SmartContextAction | null) => void;
+  onFrameMetrics?: (metrics: FrameMetrics) => void;
 }
 
 const MAX_PARTICLES = 280;
@@ -404,6 +418,13 @@ export class BlockgroveEngine {
   private punchAnimTimer = 0;
   private placeAnimTimer = 0;
   private landAnimTimer = 0;
+  private frameMonitor = new FramePacingMonitor();
+  private lastMetricsEmitMs = 0;
+  private physicsAccum = 0;
+  private physicsAlpha = 1;
+  private smoothCamera = createSmoothCameraState();
+  private smoothPlayer = createSmoothPlayerVisualState(0, 0);
+  private smoothVisualScale = { scaleX: 1, scaleY: 1, leanRad: 0 };
   private actionFacing: 1 | -1 = 1;
   private actionAimX = 48;
   private actionAimY = 0;
@@ -1007,27 +1028,6 @@ export class BlockgroveEngine {
     return this.matteragenRelocateSource;
   }
 
-  public openHomeworldOverview() {
-    let coreX = this.world.worldLock?.x ?? -1;
-    let coreY = this.world.worldLock?.y ?? -1;
-    if (
-      !inBoundsWorld(this.world, coreX, coreY) ||
-      this.world.fg[tileIndexIn(this.world, coreX, coreY)] !== ITEM_IDS.WORLD_CORE
-    ) {
-      const idx = this.world.fg.indexOf(ITEM_IDS.WORLD_CORE);
-      if (idx >= 0) {
-        const ww = worldWidth(this.world);
-        coreX = idx % ww;
-        coreY = Math.floor(idx / ww);
-      } else {
-        const layout = getHomeworldLayoutForWorld(this.world);
-        coreX = layout.coreX;
-        coreY = layout.coreY;
-      }
-    }
-    this.emitInspectAt(coreX, coreY, false, 'edit');
-  }
-
   public applyWorldResized(newWorld: WorldState, resizeDeltaX = 0) {
     this.world = newWorld;
     this.world.areaLocks = this.world.areaLocks ?? {};
@@ -1051,6 +1051,7 @@ export class BlockgroveEngine {
     if (resizeDeltaX !== 0) {
       const dxPx = resizeDeltaX * TILE_SIZE;
       this.body.x += dxPx;
+      this.smoothPlayer.prevX += dxPx;
       this.camX += dxPx;
       for (const drop of this.drops.values()) {
         drop.x += dxPx;
@@ -3502,13 +3503,21 @@ export class BlockgroveEngine {
     const targetY = this.body.y + PLAYER_HEIGHT * 0.5 - viewH * 0.54;
     this.camX = Math.max(0, Math.min(Math.max(0, wPx - viewW), targetX));
     this.camY = Math.max(0, Math.min(Math.max(0, hPx - viewH), targetY));
+    this.smoothCamera.lookAheadX = 0;
+    this.smoothCamera.lookAheadY = 0;
+    this.smoothPlayer.prevX = this.body.x;
+    this.smoothPlayer.prevY = this.body.y;
+    this.physicsAccum = 0;
+    this.physicsAlpha = 1;
+  }
+
+  public getFrameMetrics(): FrameMetrics {
+    return this.frameMonitor.getMetrics();
   }
 
   private loop = (nowMs: number) => {
-    const frameStart = performance.now();
-    const rawDt = (nowMs - this.lastFrameMs) / 1000;
+    const dt = this.frameMonitor.recordFrame(nowMs);
     this.lastFrameMs = nowMs;
-    const dt = Math.min(Math.max(rawDt, 0), 0.05);
 
     this.update(dt, nowMs);
     this.isRendering = true;
@@ -3518,15 +3527,14 @@ export class BlockgroveEngine {
       this.isRendering = false;
     }
 
-    const frameWorkMs = performance.now() - frameStart;
-    const isWebDriver = typeof navigator !== 'undefined' && navigator.webdriver;
-    if (frameWorkMs > 2 || isWebDriver) {
-      this.throttleTimerId = window.setTimeout(() => {
-        this.rafId = requestAnimationFrame(this.loop);
-      }, isWebDriver ? 110 : 24);
-    } else {
-      this.rafId = requestAnimationFrame(this.loop);
+    // Emit live FPS / Display Hz telemetry at ~4Hz (zero 60Hz React churn)
+    if (this.callbacks.onFrameMetrics && nowMs - this.lastMetricsEmitMs >= 250) {
+      this.lastMetricsEmitMs = nowMs;
+      this.callbacks.onFrameMetrics(this.frameMonitor.getMetrics());
     }
+
+    // Unlocked native requestAnimationFrame cadence (60Hz / 90Hz / 120Hz / 144Hz / 240Hz)
+    this.rafId = requestAnimationFrame(this.loop);
   };
 
   private update(dt: number, nowMs: number) {
@@ -3729,21 +3737,73 @@ export class BlockgroveEngine {
           }
         : this.gameConfig.mechanics;
 
-    const result = stepPlayerPhysics(
-      this.body,
-      this.world,
-      {
-        left,
-        right,
-        down,
-        jumpHeld,
-        jumpJustPressed: !isLeavingViaPortal && !isFishingLocked && this.jumpJustPressed,
-        equippedBackItemId: this.localEquipped?.back,
-      },
-      dt,
-      effMechanics
-    );
+    // 120Hz fixed-timestep physics accumulator with sub-frame render interpolation
+    // Guarantees identical jump arcs and silky motion across 60Hz, 120Hz, 144Hz, and 240Hz displays
+    const jumpPressedThisFrame = !isLeavingViaPortal && !isFishingLocked && this.jumpJustPressed;
     this.jumpJustPressed = false;
+    let pendingJumpPress = jumpPressedThisFrame;
+
+    const aggResult = {
+      jumped: false,
+      doubleJumped: false,
+      propulsionBoosted: false,
+      landed: false,
+      impactVy: 0,
+      bounced: false,
+      onIce: false,
+      inFluid: 0 as 0 | 1 | 2,
+      hazardHit: null as 'acid' | 'spikes' | null,
+    };
+
+    if (isLeavingViaPortal) {
+      this.smoothPlayer.prevX = this.body.x;
+      this.smoothPlayer.prevY = this.body.y;
+      this.physicsAccum = 0;
+      this.physicsAlpha = 1;
+    } else {
+      this.physicsAccum = Math.min(this.physicsAccum + dt, FIXED_PHYSICS_DT * MAX_PHYSICS_SUBSTEPS);
+      let stepsRun = 0;
+      while (this.physicsAccum >= FIXED_PHYSICS_DT && stepsRun < MAX_PHYSICS_SUBSTEPS) {
+        this.smoothPlayer.prevX = this.body.x;
+        this.smoothPlayer.prevY = this.body.y;
+        const stepRes = stepPlayerPhysics(
+          this.body,
+          this.world,
+          {
+            left,
+            right,
+            down,
+            jumpHeld,
+            jumpJustPressed: pendingJumpPress,
+            equippedBackItemId: this.localEquipped?.back,
+          },
+          FIXED_PHYSICS_DT,
+          effMechanics
+        );
+        pendingJumpPress = false;
+        if (stepRes.jumped) aggResult.jumped = true;
+        if (stepRes.doubleJumped) aggResult.doubleJumped = true;
+        if (stepRes.propulsionBoosted) aggResult.propulsionBoosted = true;
+        if (stepRes.landed) {
+          aggResult.landed = true;
+          aggResult.impactVy = Math.max(aggResult.impactVy, stepRes.impactVy);
+        }
+        if (stepRes.bounced) aggResult.bounced = true;
+        aggResult.onIce = stepRes.onIce;
+        aggResult.inFluid = stepRes.inFluid;
+        if (stepRes.hazardHit) aggResult.hazardHit = stepRes.hazardHit;
+
+        this.physicsAccum -= FIXED_PHYSICS_DT;
+        stepsRun += 1;
+      }
+      // If monitor refresh rate exceeds 120Hz (e.g. 144Hz/240Hz) and a jump was pressed between substeps,
+      // preserve jump press for the very next substep so inputs never drop on high-Hz panels.
+      if (pendingJumpPress) {
+        this.jumpJustPressed = true;
+      }
+      this.physicsAlpha = clamp(this.physicsAccum / FIXED_PHYSICS_DT, 0, 1);
+    }
+    const result = aggResult;
 
     if (isFishingLocked) {
       const localCast = this.activeCasts.get(this.localPlayerId);
@@ -3782,12 +3842,14 @@ export class BlockgroveEngine {
       soundEngine.jump(true);
       this.stepDistanceAccum = 0;
       this.landAnimTimer = 0;
+      applySquashImpulse(this.smoothPlayer, 1.11);
       this.spawnDust(this.body.x + PLAYER_WIDTH * 0.5, this.body.y + PLAYER_HEIGHT - 2, 6, '#a8f794');
       this.spawnRing(this.body.x + PLAYER_WIDTH * 0.5, this.body.y + PLAYER_HEIGHT, 24, '#a8f794', 0.24);
     } else if (result.propulsionBoosted) {
       soundEngine.jump(false);
       this.stepDistanceAccum = 0;
       this.landAnimTimer = 0;
+      applySquashImpulse(this.smoothPlayer, 1.09);
       const packX = this.body.x + PLAYER_WIDTH * 0.5 - this.body.facing * 9;
       const packY = this.body.y + PLAYER_HEIGHT * 0.58;
       this.spawnDust(packX, packY + 6, 7, '#38bdf8');
@@ -3797,6 +3859,7 @@ export class BlockgroveEngine {
       soundEngine.jump(false);
       this.stepDistanceAccum = 0;
       this.landAnimTimer = 0;
+      applySquashImpulse(this.smoothPlayer, 1.07);
       const wingCenterX = this.body.x + PLAYER_WIDTH * 0.5;
       const wingCenterY = this.body.y + PLAYER_HEIGHT * 0.55;
       this.spawnDust(wingCenterX - 10, wingCenterY, 4, '#e0f2fe');
@@ -3806,11 +3869,14 @@ export class BlockgroveEngine {
       soundEngine.jump(false);
       this.stepDistanceAccum = 0;
       this.landAnimTimer = 0;
+      applySquashImpulse(this.smoothPlayer, 1.075);
       this.spawnDust(this.body.x + PLAYER_WIDTH * 0.5, this.body.y + PLAYER_HEIGHT - 2, 4, inFluid ? '#7ce2ff' : '#d6c6a8');
     } else if (result.landed) {
       soundEngine.land(groundFgId, inFluid);
       this.stepDistanceAccum = 0;
-      this.landAnimTimer = 0.13;
+      const impactIntensity = clamp(result.impactVy / 720, 0.28, 1.0);
+      this.landAnimTimer = 0.08 + impactIntensity * 0.06;
+      applySquashImpulse(this.smoothPlayer, 1 - impactIntensity * 0.085);
       this.spawnDust(
         this.body.x + PLAYER_WIDTH * 0.5,
         this.body.y + PLAYER_HEIGHT - 2,
@@ -3848,6 +3914,8 @@ export class BlockgroveEngine {
       this.body.y = (this.world.spawnY + 1) * TILE_SIZE - PLAYER_HEIGHT;
       this.body.vx = 0;
       this.body.vy = 0;
+      this.smoothPlayer.prevX = this.body.x;
+      this.smoothPlayer.prevY = this.body.y;
       this.shakeTrauma = 0.45;
       this.callbacks.onHazardHit?.(result.hazardHit);
     }
@@ -3861,6 +3929,8 @@ export class BlockgroveEngine {
       this.body.y = (this.world.spawnY + 1) * TILE_SIZE - PLAYER_HEIGHT;
       this.body.vx = 0;
       this.body.vy = 0;
+      this.smoothPlayer.prevX = this.body.x;
+      this.smoothPlayer.prevY = this.body.y;
       this.spawnRing(
         this.body.x + PLAYER_WIDTH * 0.5,
         this.body.y + PLAYER_HEIGHT * 0.5,
@@ -3871,12 +3941,23 @@ export class BlockgroveEngine {
       this.queuePlayerAnnouncement('Returned to NEXUS Deck', 'info');
     }
 
+    // Update continuous visual motion state (damped spring squash, walk blend, lean)
+    this.smoothVisualScale = stepSmoothPlayerVisual(
+      this.smoothPlayer,
+      this.body.vx,
+      this.body.vy,
+      this.body.grounded,
+      dt
+    );
+
     const macroBlend = Math.max(
       0,
       Math.min(1, (this.fishingMacroZoomMultiplier - 1.0) / 1.4)
     );
-    const playerFocusX = this.body.x + PLAYER_WIDTH * 0.5;
-    const playerFocusY = this.body.y + PLAYER_HEIGHT * 0.5;
+    const interpPlayerX = lerp(this.smoothPlayer.prevX, this.body.x, this.physicsAlpha);
+    const interpPlayerY = lerp(this.smoothPlayer.prevY, this.body.y, this.physicsAlpha);
+    const playerFocusX = interpPlayerX + PLAYER_WIDTH * 0.5;
+    const playerFocusY = interpPlayerY + PLAYER_HEIGHT * 0.5;
     const focusX =
       macroBlend > 0.002
         ? playerFocusX + (this.macroAnchorWorldX - playerFocusX) * macroBlend
@@ -3885,13 +3966,23 @@ export class BlockgroveEngine {
       macroBlend > 0.002
         ? playerFocusY + (this.macroAnchorWorldY - playerFocusY) * macroBlend
         : playerFocusY;
-    const focusAnchorY = 0.54 + (0.44 - 0.54) * macroBlend;
-    const targetCamX = Math.max(0, Math.min(maxCamX, focusX - viewW * 0.5));
-    const targetCamY = Math.max(0, Math.min(maxCamY, focusY - viewH * focusAnchorY));
-    const camRate = macroBlend > 0.01 ? 12.0 : 7.5;
-    const damp = 1 - Math.exp(-camRate * dt);
-    this.camX += (targetCamX - this.camX) * damp;
-    this.camY += (targetCamY - this.camY) * damp;
+
+    const nextCam = stepSmoothCamera(this.smoothCamera, {
+      camX: this.camX,
+      camY: this.camY,
+      focusX,
+      focusY,
+      vx: this.smoothPlayer.smoothVx,
+      vy: this.smoothPlayer.smoothVy,
+      viewW,
+      viewH,
+      maxCamX,
+      maxCamY,
+      macroBlend,
+      dt,
+    });
+    this.camX = nextCam.camX;
+    this.camY = nextCam.camY;
 
     const ptx = Math.floor((this.body.x + PLAYER_WIDTH * 0.5) / TILE_SIZE);
     const pty = Math.floor((this.body.y + PLAYER_HEIGHT * 0.5) / TILE_SIZE);
@@ -4037,9 +4128,9 @@ export class BlockgroveEngine {
     const shakeX = shakeAmp > 0.1 ? (Math.random() * 2 - 1) * shakeAmp : 0;
     const shakeY = shakeAmp > 0.1 ? (Math.random() * 2 - 1) * shakeAmp : 0;
 
-    const snapScale = this.dpr * viewScale;
-    const cx = Math.round((this.camX + shakeX) * snapScale) / snapScale;
-    const cy = Math.round((this.camY + shakeY) * snapScale) / snapScale;
+    // Smooth sub-pixel camera coordinates for jitter-free high-Hz scrolling
+    const cx = this.camX + shakeX;
+    const cy = this.camY + shakeY;
 
     const wallNowMs = Date.now();
     this.wrenchIconTargets = [];
@@ -4416,26 +4507,6 @@ export class BlockgroveEngine {
             });
           }
         }
-      }
-    }
-    if (this.world.worldLock && this.world.worldLock.lockItemId === ITEM_IDS.WORLD_CORE) {
-      const wcx = this.world.worldLock.x;
-      const wcy = this.world.worldLock.y;
-      const csx = wcx * TILE_SIZE - cx;
-      const csy = wcy * TILE_SIZE - cy;
-      // Solid block: show WorldCore nameplate ONLY when player is directly on top of or orthogonally adjacent (distance <= 1 tile)
-      const coreDist = Math.min(
-        Math.abs(pTileX - wcx) + Math.abs(pTileY - wcy),
-        Math.abs(pTileX - wcx) + Math.abs(pFeetY - wcy)
-      );
-      if (coreDist <= 1) {
-        queuedEntityTags.push({
-          name: isHomeworldV2(this.world)
-            ? `HOMEWORLD CORE · LV.${this.world.worldLevel ?? 1} (TAP)`
-            : `WORLD CORE · LV.${this.world.worldLevel ?? 1} (TAP)`,
-          screenX: (csx + TILE_SIZE * 0.5) * viewScale,
-          screenY: (csy - 2) * viewScale,
-        });
       }
     }
 
@@ -5015,10 +5086,13 @@ export class BlockgroveEngine {
     // 7. Local player, nearby Sign banner & targeting reticle (3-block reach check)
     const queuedSignBanners: Array<{ text: string; screenX: number; screenY: number }> = [];
     if ((this.mode as string) !== 'title') {
+      const renderBodyX = lerp(this.smoothPlayer.prevX, this.body.x, this.physicsAlpha);
+      const renderBodyY = lerp(this.smoothPlayer.prevY, this.body.y, this.physicsAlpha);
+
       ctx.fillStyle = 'rgba(6, 12, 20, 0.36)';
       ctx.fillRect(
-        Math.round(this.body.x - cx + 6),
-        Math.round(this.body.y - cy + PLAYER_HEIGHT - 3),
+        renderBodyX - cx + 6,
+        renderBodyY - cy + PLAYER_HEIGHT - 3,
         PLAYER_WIDTH - 12,
         5
       );
@@ -5070,8 +5144,8 @@ export class BlockgroveEngine {
 
       ctx.save();
       if (portalVisualAlpha < 0.99 || Math.abs(portalVisualScale - 1) > 0.005) {
-        const pCenterX = this.body.x + portalVisualOffsetX - cx + PLAYER_WIDTH * 0.5;
-        const pCenterY = this.body.y - cy + PLAYER_HEIGHT * 0.5;
+        const pCenterX = renderBodyX + portalVisualOffsetX - cx + PLAYER_WIDTH * 0.5;
+        const pCenterY = renderBodyY - cy + PLAYER_HEIGHT * 0.5;
         ctx.globalAlpha = portalVisualAlpha;
         ctx.translate(pCenterX, pCenterY);
         ctx.scale(portalVisualScale, portalVisualScale);
@@ -5079,11 +5153,11 @@ export class BlockgroveEngine {
       }
       const localTopY = this.drawCharacter(
         ctx,
-        this.body.x + portalVisualOffsetX - cx,
-        this.body.y - cy,
+        renderBodyX + portalVisualOffsetX - cx,
+        renderBodyY - cy,
         this.body.facing,
-        this.body.vx,
-        this.body.vy,
+        this.smoothPlayer.smoothVx,
+        this.smoothPlayer.smoothVy,
         this.body.grounded,
         this.punchAnimTimer > 0,
         this.placeAnimTimer > 0,
@@ -5098,7 +5172,11 @@ export class BlockgroveEngine {
         placeProgress,
         this.actionAimX,
         this.actionAimY,
-        localReveal ? Math.min(1, localReveal.elapsedSec / 0.56) : 0
+        localReveal ? Math.min(1, localReveal.elapsedSec / 0.56) : 0,
+        this.smoothPlayer.walkBlend,
+        this.smoothVisualScale.scaleX,
+        this.smoothVisualScale.scaleY,
+        this.smoothVisualScale.leanRad
       );
       ctx.restore();
 
@@ -6332,10 +6410,14 @@ export class BlockgroveEngine {
     placeProgress = 0.5,
     aimX?: number,
     aimY?: number,
-    fishingYankProgress = 0.35
+    fishingYankProgress = 0.35,
+    walkBlend?: number,
+    squashX?: number,
+    squashY?: number,
+    leanRad?: number
   ): number {
-    const drawX = Math.round(screenX + (PLAYER_WIDTH - PLAYER_LOGICAL_W) * 0.5);
-    const drawY = Math.round(screenY + PLAYER_HEIGHT - PLAYER_LOGICAL_H);
+    const drawX = screenX + (PLAYER_WIDTH - PLAYER_LOGICAL_W) * 0.5;
+    const drawY = screenY + PLAYER_HEIGHT - PLAYER_LOGICAL_H;
 
     return drawModularCharacter(ctx, drawX, drawY, {
       facing,
@@ -6353,6 +6435,10 @@ export class BlockgroveEngine {
       aimX,
       aimY,
       landing,
+      walkBlend,
+      squashX,
+      squashY,
+      leanRad,
       fishingState,
       fishingYankProgress,
       equipped,

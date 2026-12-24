@@ -448,7 +448,7 @@ export type ClientMessagePayload =
   | { type: 'place_tile'; tx: number; ty: number; itemId: number; adminEdit?: boolean }
   | { type: 'pickup_drop'; dropId: string; x?: number; y?: number }
   | { type: 'splice_seeds'; seedA: number; seedB: number }
-  | { type: 'buy_gem_store'; listingId: string; txId: string }
+  | { type: 'buy_gem_store'; listingId: string; qty?: number; txId: string }
   | {
       type: 'configure_lock';
       tx: number;
@@ -501,6 +501,9 @@ export type ClientMessagePayload =
         | 'clear_inventory'
         | 'delete_inventory_slot'
         | 'grow_all_trees'
+        | 'charge_all_providers'
+        | 'grant_world_upgrade'
+        | 'unlock_max_backpack'
         | 'reset_config'
         | 'rebuild_nexus'
         | 'sys_paint_tile'
@@ -518,6 +521,9 @@ export type ClientMessagePayload =
       valueMode?: 'add' | 'set';
       alterbits?: number;
       pixobytes?: number;
+      coreTokens?: number;
+      worldXp?: number;
+      upgradeKind?: 'size' | 'fertility' | 'power' | 'world_level';
       xp?: number;
       level?: number;
       cropMasteryLevel?: number;
@@ -593,7 +599,7 @@ export type ClientMessagePayload =
       rodInstanceId?: string;
       fishInstanceId?: string;
     }
-  | { type: 'upgrade_inventory_slots' }
+  | { type: 'upgrade_inventory_slots'; txId?: string }
   | {
       type: 'configure_vaultbox';
       tx: number;
@@ -662,6 +668,7 @@ export type ClientMessagePayload =
       qty?: number;
       currency?: 'gems' | 'alterbits' | 'digibits';
       cart?: Array<{ itemId: number; qty: number }>;
+      txId?: string;
     }
   | {
       type: 'configure_door';

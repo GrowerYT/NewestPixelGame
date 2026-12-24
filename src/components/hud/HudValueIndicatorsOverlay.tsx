@@ -112,7 +112,7 @@ const TreasuryBalanceChip: React.FC<{
       }`}
     >
       <div
-        className={`hud-balance-chip-inner w-auto inline-flex items-center gap-1.5 rounded-[8px] border backdrop-blur-md px-2.5 py-1 ${getBalanceChipFrameClass(
+        className={`hud-balance-chip-inner alteria-wallet-frame w-auto inline-flex items-center gap-1.5 px-2.5 py-1 ${getBalanceChipFrameClass(
           ind.kind
         )}`}
       >

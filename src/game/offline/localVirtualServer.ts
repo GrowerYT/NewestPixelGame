@@ -32,7 +32,7 @@ import {
   sanitizeGameConfig,
   type GameConfig,
 } from '../config.ts';
-import { TILE_SIZE } from '../constants.ts';
+import { MAX_UPGRADED_INVENTORY_SLOTS, MAX_WARDROBE_SLOTS, TILE_SIZE } from '../constants.ts';
 import {
   ATM_POWER_MILLI_UNITS,
   FERTILITY_LEVELS,
@@ -56,10 +56,11 @@ import {
   getPowerCapacitySpec,
   getProviderStatus,
   getWorldSizeTierSpec,
-  isHomeworldSanctuaryHeadroom,
+  isHomeworldProtectedSystemTile,
   isHomeworldV2,
   isInHomeworldBuildArea,
   isMatteragenItemId,
+  migrateHomeworldV2ToV3,
   normalizeAtmRecord,
   normalizeMatteragenRecord,
   rollMatteragenYieldV2,
@@ -84,16 +85,21 @@ import {
   canPlaceTile,
   canPlaceWorldCoreVaultbox,
   canPlowTile,
+  countStandardBackpackSlots,
+  countWardrobeSlots,
   getCropMasteryRequiredLevel,
   getEntrancePortalAt,
   getPlantGrowthState,
+  getWardrobeSlotForItem,
   hasEditPermission,
   hasPlacementSupport,
   inBoundsWorld,
   isBedrockRowWorld,
   isDoorBlock,
   isIndestructiblePregenTile,
+  isStandardBackpackItem,
   isSystemWorld,
+  isWardrobeItem,
   tileIndexIn,
   worldXpForNextLevel,
 } from '../rules.ts';
@@ -125,6 +131,7 @@ export interface SoloProfileRecord {
   id: string;
   username: string;
   role: UserRole;
+  developerModeEnabled?: boolean;
   gems: number;
   alterbits: number;
   pixobytes: number;
@@ -279,11 +286,12 @@ function sanitizeInventorySlots(slots: InventorySlot[] | undefined): InventorySl
 function sanitizeEquipped(equipped: EquippedWearables | undefined): EquippedWearables {
   const out: EquippedWearables = {};
   if (!equipped || typeof equipped !== 'object') return out;
-  for (const [slot, itemId] of Object.entries(equipped)) {
+  for (const [, itemId] of Object.entries(equipped)) {
     if (typeof itemId === 'number' && isRetainedItemId(itemId)) {
-      const def = CATALOG[itemId];
-      if (def?.category === 'wearable') {
-        (out as Record<string, number>)[slot] = itemId;
+      const rawSlot = getWardrobeSlotForItem(itemId);
+      if (rawSlot) {
+        const canonicalSlot = rawSlot === 'hair' ? 'head' : rawSlot;
+        (out as Record<string, number>)[canonicalSlot] = itemId;
       }
     }
   }
@@ -348,8 +356,19 @@ function hydrateAndSanitizeWorld(world: WorldState, profile: SoloProfileRecord):
     }
   }
 
-  world.homeworldSchemaVersion = HOMEWORLD_SCHEMA_VERSION;
   world.isPersonalRealm = true;
+  if ((world.homeworldSchemaVersion ?? 1) === 2) {
+    migrateHomeworldV2ToV3(world);
+  } else if (
+    typeof world.homeworldSchemaVersion !== 'number' &&
+    typeof world.buildWidth === 'number' &&
+    world.width === world.buildWidth + 7
+  ) {
+    world.homeworldSchemaVersion = 2;
+    migrateHomeworldV2ToV3(world);
+  } else if (typeof world.homeworldSchemaVersion === 'number' && world.homeworldSchemaVersion >= 2) {
+    world.homeworldSchemaVersion = HOMEWORLD_SCHEMA_VERSION;
+  }
   if (typeof world.revision !== 'number') world.revision = 1;
   if (typeof world.worldLevel !== 'number') world.worldLevel = 1;
   if (typeof world.worldXp !== 'number') world.worldXp = 0;
@@ -494,6 +513,7 @@ export class LocalVirtualServer {
   private activeEmitter: ((msg: ServerMessage) => void) | null = null;
   private activePlayerPose: RemotePlayerState | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private processedTxIds = new Set<string>();
 
   constructor(store?: OfflineKvStore) {
     this.kv = store ?? new IndexedDbOfflineStore();
@@ -523,9 +543,15 @@ export class LocalVirtualServer {
         );
         savedProfile.ownedWorldName =
           sanitizeWorldName(savedProfile.ownedWorldName || savedWorld?.name || '') || 'SANCTUARY';
+        savedProfile.developerModeEnabled = Boolean(savedProfile.developerModeEnabled);
+        savedProfile.role = savedProfile.developerModeEnabled ? 'admin' : 'player';
         this.profile = savedProfile;
         if (savedWorld && savedWorld.name) {
+          const prevSchema = savedWorld.homeworldSchemaVersion ?? 1;
           this.world = hydrateAndSanitizeWorld(savedWorld, savedProfile);
+          if ((this.world.homeworldSchemaVersion ?? 1) !== prevSchema) {
+            await this.persistWorld();
+          }
         } else {
           this.world = buildFreshHomeworld(savedProfile, savedProfile.ownedWorldName);
           await this.persistWorld();
@@ -695,6 +721,25 @@ export class LocalVirtualServer {
     }
     await this.persistProfile();
     this.emitProfile(`Renamed explorer to ${clean}.`);
+    return { ok: true, profile: structuredClone(this.profile) };
+  }
+
+  async setDeveloperMode(
+    enabled: boolean
+  ): Promise<{ ok: true; profile: SoloProfileRecord } | { ok: false; error: string }> {
+    await this.ensureInitialized();
+    if (!this.profile) return { ok: false, error: 'No local profile found.' };
+    this.profile.developerModeEnabled = Boolean(enabled);
+    this.profile.role = enabled ? 'admin' : 'player';
+    if (this.activePlayerPose) {
+      this.activePlayerPose.role = this.profile.role;
+    }
+    await this.persistProfile();
+    this.emitProfile(
+      enabled
+        ? 'Developer Tool Panel enabled — Admin Power Tools unlocked.'
+        : 'Developer Tool Panel disabled.'
+    );
     return { ok: true, profile: structuredClone(this.profile) };
   }
 
@@ -932,7 +977,7 @@ export class LocalVirtualServer {
       playerId: p.id,
       playerName: p.username,
       email: '',
-      role: 'player',
+      role: p.developerModeEnabled ? 'admin' : 'player',
       gems: p.gems,
       alterbits: p.alterbits,
       pixobytes: p.pixobytes,
@@ -1157,6 +1202,76 @@ export class LocalVirtualServer {
     }
   }
 
+  private isDuplicateTxId(txId?: string): boolean {
+    if (typeof txId !== 'string') return false;
+    const clean = txId.trim();
+    return clean.length > 0 && this.processedTxIds.has(clean);
+  }
+
+  private recordTxId(txId?: string): void {
+    if (typeof txId !== 'string') return;
+    const clean = txId.trim();
+    if (!clean) return;
+    this.processedTxIds.add(clean);
+    if (this.processedTxIds.size > 500) {
+      const oldest = this.processedTxIds.values().next().value;
+      if (oldest !== undefined) this.processedTxIds.delete(oldest);
+    }
+  }
+
+  private canFitInventoryGrants(
+    profile: SoloProfileRecord,
+    grants: ReadonlyArray<{ itemId: number; qty: number }>
+  ): { ok: boolean; reason?: string } {
+    const aggregated = new Map<number, number>();
+    for (const g of grants) {
+      if (
+        !Number.isInteger(g.qty) ||
+        g.qty <= 0 ||
+        g.itemId === ITEM_IDS.AIR ||
+        !isRetainedItemId(g.itemId) ||
+        !getItemDef(g.itemId)
+      ) {
+        return { ok: false, reason: 'Invalid catalog item in purchase.' };
+      }
+      aggregated.set(g.itemId, (aggregated.get(g.itemId) ?? 0) + g.qty);
+    }
+
+    const existingIds = new Set<number>();
+    for (const slot of profile.inventory) {
+      if (slot.qty > 0) existingIds.add(slot.itemId);
+    }
+
+    let newStandardSlots = 0;
+    let newWardrobeSlots = 0;
+    for (const itemId of aggregated.keys()) {
+      if (existingIds.has(itemId)) continue;
+      if (isWardrobeItem(itemId)) {
+        newWardrobeSlots += 1;
+      } else if (isStandardBackpackItem(itemId)) {
+        newStandardSlots += 1;
+      }
+    }
+
+    const currentStandard = countStandardBackpackSlots(profile.inventory);
+    if (currentStandard + newStandardSlots > profile.maxInventorySlots) {
+      return {
+        ok: false,
+        reason: `Backpack needs ${newStandardSlots} free slot${newStandardSlots === 1 ? '' : 's'} (${currentStandard}/${profile.maxInventorySlots} used).`,
+      };
+    }
+
+    const currentWardrobe = countWardrobeSlots(profile.inventory);
+    if (currentWardrobe + newWardrobeSlots > MAX_WARDROBE_SLOTS) {
+      return {
+        ok: false,
+        reason: `Wardrobe needs ${newWardrobeSlots} free slot${newWardrobeSlots === 1 ? '' : 's'} (${currentWardrobe}/${MAX_WARDROBE_SLOTS} used).`,
+      };
+    }
+
+    return { ok: true };
+  }
+
   private addInventory(profile: SoloProfileRecord, itemId: number, qty: number): boolean {
     if (qty <= 0 || itemId === ITEM_IDS.AIR || !isRetainedItemId(itemId)) return false;
     const existing = profile.inventory.find((s) => s.itemId === itemId);
@@ -1164,7 +1279,11 @@ export class LocalVirtualServer {
       existing.qty += qty;
       return true;
     }
-    if (profile.inventory.length >= profile.maxInventorySlots) return false;
+    if (isWardrobeItem(itemId)) {
+      if (countWardrobeSlots(profile.inventory) >= MAX_WARDROBE_SLOTS) return false;
+    } else if (isStandardBackpackItem(itemId)) {
+      if (countStandardBackpackSlots(profile.inventory) >= profile.maxInventorySlots) return false;
+    }
     profile.inventory.push({ itemId, qty });
     return true;
   }
@@ -1263,7 +1382,7 @@ export class LocalVirtualServer {
       const pose: RemotePlayerState = {
         id: profile.id,
         name: profile.username,
-        role: 'player',
+        role: profile.developerModeEnabled ? 'admin' : 'player',
         level: profile.level,
         x: spawnX,
         y: spawnY,
@@ -1309,55 +1428,129 @@ export class LocalVirtualServer {
 
     if (msg.type === 'equip_wearable') {
       const def = getItemDef(msg.itemId);
-      if (!def || def.category !== 'wearable' || !def.wearableSlot) return;
-      const slot = def.wearableSlot;
-      const cur = (profile.equipped as Record<string, number | undefined>)[slot];
+      const rawSlot = getWardrobeSlotForItem(msg.itemId);
+      if (!def || !rawSlot) {
+        this.emit({ type: 'world_error', message: 'This item cannot be equipped.' });
+        this.sendAck(msg, false, 'Item is not equippable.');
+        return;
+      }
+      const slot = rawSlot === 'hair' ? 'head' : rawSlot;
+      const equippedRecord = profile.equipped as Record<string, number | undefined>;
+      const cur = equippedRecord[slot];
+      let notice: string;
       if (cur === msg.itemId) {
-        delete (profile.equipped as Record<string, number | undefined>)[slot];
+        delete equippedRecord[slot];
+        if (slot === 'head') delete equippedRecord.hair;
+        notice = `Unequipped ${def.name}.`;
       } else {
-        (profile.equipped as Record<string, number | undefined>)[slot] = msg.itemId;
+        const ownsItem = profile.inventory.some((s) => s.itemId === msg.itemId && s.qty > 0);
+        if (!ownsItem) {
+          this.emit({ type: 'world_error', message: `You do not own ${def.name}.` });
+          this.sendAck(msg, false, 'Item not owned.');
+          return;
+        }
+        equippedRecord[slot] = msg.itemId;
+        if (slot === 'head') delete equippedRecord.hair;
+        notice = `Equipped ${def.name}!`;
+      }
+      if (this.activePlayerPose) {
+        this.activePlayerPose.equipped = { ...profile.equipped };
       }
       await this.persistProfile();
-      this.emitProfile();
+      this.emitProfile(notice);
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.type === 'admin_action') {
+      if (!profile.developerModeEnabled || profile.role !== 'admin') {
+        this.emit({
+          type: 'world_error',
+          message: 'Enable Developer Tool Panel in Profile Settings to use Admin Power Tools.',
+        });
+        this.sendAck(msg, false, 'Developer mode disabled.');
+        return;
+      }
+      await this.handleAdminAction(profile, world, msg);
       return;
     }
 
     if (msg.type === 'buy_gem_store') {
+      if (this.isDuplicateTxId(msg.txId)) {
+        this.emit({ type: 'world_error', message: 'Duplicate transaction ignored.' });
+        this.sendAck(msg, false, 'Duplicate transaction.');
+        return;
+      }
       const listing = GEM_STORE_LISTINGS.find((l) => l.id === msg.listingId);
       if (!listing) {
         this.emit({ type: 'world_error', message: 'Store listing not found.' });
         this.sendAck(msg, false, 'Store listing not found.');
         return;
       }
-      if (profile.gems < listing.gemPrice) {
+      const qty = msg.qty === undefined ? 1 : msg.qty;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
+        this.emit({ type: 'world_error', message: 'Quantity must be a whole number from 1 to 99.' });
+        this.sendAck(msg, false, 'Invalid purchase quantity.');
+        return;
+      }
+      const totalCost = listing.gemPrice * qty;
+      if (profile.gems < totalCost) {
         this.emit({
           type: 'world_error',
-          message: `Need ${listing.gemPrice.toLocaleString()} Gems.`,
+          message: `Need ${totalCost.toLocaleString()} Gems.`,
         });
         this.sendAck(msg, false, 'Insufficient Gems.');
         return;
       }
-      profile.gems -= listing.gemPrice;
-      profile.stats.storePurchases += 1;
-      for (const grant of listing.grants) {
+
+      const bonusDrops: Array<{ itemId: number; qty: number }> = [];
+      if (listing.randomPool && listing.randomPool.entries.length > 0) {
+        for (let i = 0; i < qty; i += 1) {
+          bonusDrops.push(...rollStoreRandomPool(listing.randomPool));
+        }
+      }
+      const combinedGrants: Array<{ itemId: number; qty: number }> = [
+        ...listing.grants.map((g) => ({ itemId: g.itemId, qty: g.qty * qty })),
+        ...bonusDrops,
+      ];
+      const fit = this.canFitInventoryGrants(profile, combinedGrants);
+      if (!fit.ok) {
+        const reason = fit.reason ?? 'Inventory is full.';
+        this.emit({ type: 'world_error', message: reason });
+        this.sendAck(msg, false, reason);
+        return;
+      }
+
+      // Atomic commit: all validations passed
+      this.recordTxId(msg.txId);
+      profile.gems -= totalCost;
+      profile.stats.storePurchases += qty;
+      for (const grant of combinedGrants) {
         this.addInventory(profile, grant.itemId, grant.qty);
       }
-      const bonusDrops = rollStoreRandomPool(listing.randomPool);
-      for (const drop of bonusDrops) {
-        this.addInventory(profile, drop.itemId, drop.qty);
-      }
       await this.persistProfile();
+      const qtyPrefix = qty > 1 ? `${qty}× ` : '';
       this.emitProfile(
         bonusDrops.length > 0
-          ? `Purchased ${listing.name} (+${bonusDrops.length} bonus supply rolls)!`
-          : `Purchased ${listing.name}!`
+          ? `Purchased ${qtyPrefix}${listing.name} (+${bonusDrops.length} bonus supply rolls)!`
+          : `Purchased ${qtyPrefix}${listing.name}!`
       );
       this.sendAck(msg, true);
       return;
     }
 
     if (msg.type === 'vendor_action') {
-      const rawQty = Math.max(1, Math.min(500, Math.floor(msg.qty ?? 1)));
+      if (this.isDuplicateTxId(msg.txId)) {
+        this.emit({ type: 'world_error', message: 'Duplicate transaction ignored.' });
+        this.sendAck(msg, false, 'Duplicate transaction.');
+        return;
+      }
+
+      const parseValidatedQty = (maxQty: number): number | null => {
+        const q = msg.qty === undefined ? 1 : msg.qty;
+        if (!Number.isInteger(q) || q < 1 || q > maxQty) return null;
+        return q;
+      };
 
       if (msg.action === 'reclaim_hoe') {
         const hasHoe = profile.inventory.some((s) => s.itemId === ITEM_IDS.FARMING_HOE && s.qty > 0);
@@ -1366,6 +1559,14 @@ export class LocalVirtualServer {
           this.sendAck(msg, true);
           return;
         }
+        const fit = this.canFitInventoryGrants(profile, [{ itemId: ITEM_IDS.FARMING_HOE, qty: 1 }]);
+        if (!fit.ok) {
+          const reason = fit.reason ?? 'Wardrobe is full.';
+          this.emit({ type: 'world_error', message: reason });
+          this.sendAck(msg, false, reason);
+          return;
+        }
+        this.recordTxId(msg.txId);
         this.addInventory(profile, ITEM_IDS.FARMING_HOE, 1);
         await this.persistProfile();
         this.emitProfile('Reclaimed your Farming Hoe!');
@@ -1374,21 +1575,35 @@ export class LocalVirtualServer {
       }
 
       if (msg.action === 'buy_hoe') {
-        const cost = 50;
+        const qty = parseValidatedQty(10);
+        if (qty === null) {
+          this.emit({ type: 'world_error', message: 'Quantity must be a whole number from 1 to 10.' });
+          this.sendAck(msg, false, 'Invalid purchase quantity.');
+          return;
+        }
+        const cost = 50 * qty;
         if (profile.alterbits < cost) {
-          this.emit({ type: 'world_error', message: `Need ${cost} Digibits for a Farming Hoe.` });
+          this.emit({ type: 'world_error', message: `Need ${cost.toLocaleString()} Digibits for Farming Hoe.` });
           this.sendAck(msg, false, 'Insufficient Digibits.');
           return;
         }
-        if (!this.addInventory(profile, ITEM_IDS.FARMING_HOE, 1)) {
-          this.emit({ type: 'world_error', message: 'Backpack is full.' });
-          this.sendAck(msg, false, 'Backpack is full.');
+        const fit = this.canFitInventoryGrants(profile, [{ itemId: ITEM_IDS.FARMING_HOE, qty }]);
+        if (!fit.ok) {
+          const reason = fit.reason ?? 'Wardrobe is full.';
+          this.emit({ type: 'world_error', message: reason });
+          this.sendAck(msg, false, reason);
           return;
         }
+        this.recordTxId(msg.txId);
         profile.alterbits -= cost;
-        profile.stats.storePurchases += 1;
+        this.addInventory(profile, ITEM_IDS.FARMING_HOE, qty);
+        profile.stats.storePurchases += qty;
         await this.persistProfile();
-        this.emitProfile('Purchased Farming Hoe!');
+        this.emitProfile(
+          qty > 1
+            ? `Purchased ${qty}× Farming Hoe for ${cost.toLocaleString()} Digibits!`
+            : 'Purchased Farming Hoe!'
+        );
         this.sendAck(msg, true);
         return;
       }
@@ -1401,6 +1616,12 @@ export class LocalVirtualServer {
           this.sendAck(msg, false, 'Invalid seed.');
           return;
         }
+        const qty = parseValidatedQty(100);
+        if (qty === null) {
+          this.emit({ type: 'world_error', message: 'Seed quantity must be a whole number from 1 to 100.' });
+          this.sendAck(msg, false, 'Invalid purchase quantity.');
+          return;
+        }
         const reqLevel = getCropMasteryRequiredLevel(spec.seedId);
         if (profile.cropMasteryLevel < reqLevel) {
           this.emit({
@@ -1410,7 +1631,6 @@ export class LocalVirtualServer {
           this.sendAck(msg, false, 'Crop Mastery level too low.');
           return;
         }
-        const qty = Math.min(100, rawQty);
         const totalCost = spec.seedAlterbitPrice * qty;
         if (profile.alterbits < totalCost) {
           this.emit({
@@ -1420,12 +1640,16 @@ export class LocalVirtualServer {
           this.sendAck(msg, false, 'Insufficient Digibits.');
           return;
         }
-        if (!this.addInventory(profile, spec.seedId, qty)) {
-          this.emit({ type: 'world_error', message: 'Backpack is full.' });
-          this.sendAck(msg, false, 'Backpack is full.');
+        const fit = this.canFitInventoryGrants(profile, [{ itemId: spec.seedId, qty }]);
+        if (!fit.ok) {
+          const reason = fit.reason ?? 'Backpack is full.';
+          this.emit({ type: 'world_error', message: reason });
+          this.sendAck(msg, false, reason);
           return;
         }
+        this.recordTxId(msg.txId);
         profile.alterbits -= totalCost;
+        this.addInventory(profile, spec.seedId, qty);
         profile.stats.storePurchases += 1;
         await this.persistProfile();
         const seedDef = getItemDef(spec.seedId);
@@ -1444,7 +1668,12 @@ export class LocalVirtualServer {
           this.sendAck(msg, false, 'Invalid fertilizer.');
           return;
         }
-        const qty = Math.min(100, rawQty);
+        const qty = parseValidatedQty(100);
+        if (qty === null) {
+          this.emit({ type: 'world_error', message: 'Fertilizer quantity must be a whole number from 1 to 100.' });
+          this.sendAck(msg, false, 'Invalid purchase quantity.');
+          return;
+        }
         const totalCost = fertSpec.cropAlterbitPrice * qty;
         if (profile.alterbits < totalCost) {
           this.emit({
@@ -1454,12 +1683,16 @@ export class LocalVirtualServer {
           this.sendAck(msg, false, 'Insufficient Digibits.');
           return;
         }
-        if (!this.addInventory(profile, fertSpec.id, qty)) {
-          this.emit({ type: 'world_error', message: 'Backpack is full.' });
-          this.sendAck(msg, false, 'Backpack is full.');
+        const fit = this.canFitInventoryGrants(profile, [{ itemId: fertSpec.id, qty }]);
+        if (!fit.ok) {
+          const reason = fit.reason ?? 'Backpack is full.';
+          this.emit({ type: 'world_error', message: reason });
+          this.sendAck(msg, false, reason);
           return;
         }
+        this.recordTxId(msg.txId);
         profile.alterbits -= totalCost;
+        this.addInventory(profile, fertSpec.id, qty);
         profile.stats.storePurchases += 1;
         await this.persistProfile();
         this.emitProfile(
@@ -1477,17 +1710,24 @@ export class LocalVirtualServer {
           this.sendAck(msg, false, 'Not a sellable crop.');
           return;
         }
+        const qty = parseValidatedQty(500);
+        if (qty === null) {
+          this.emit({ type: 'world_error', message: 'Sell quantity must be a whole number from 1 to 500.' });
+          this.sendAck(msg, false, 'Invalid sell quantity.');
+          return;
+        }
         const slot = profile.inventory.find((s) => s.itemId === itemId && s.qty > 0);
         if (!slot) {
           this.emit({ type: 'world_error', message: 'You do not have this crop in your bag.' });
           this.sendAck(msg, false, 'Crop not in bag.');
           return;
         }
-        const sellQty = Math.min(slot.qty, rawQty);
+        const sellQty = Math.min(slot.qty, qty);
         if (!this.consumeInventory(profile, itemId, sellQty)) {
           this.sendAck(msg, false, 'Failed to sell crop.');
           return;
         }
+        this.recordTxId(msg.txId);
         const earned = sellQty * spec.sellAlterbits;
         profile.alterbits += earned;
         await this.persistProfile();
@@ -1505,6 +1745,7 @@ export class LocalVirtualServer {
           this.sendAck(msg, false, 'No crops to sell.');
           return;
         }
+        this.recordTxId(msg.txId);
         let totalQty = 0;
         let totalEarned = 0;
         for (const s of sellable) {
@@ -1537,18 +1778,35 @@ export class LocalVirtualServer {
     }
 
     if (msg.type === 'upgrade_inventory_slots') {
-      const cost = 250;
-      if (profile.gems < cost || profile.maxInventorySlots >= 60) {
-        this.emit({
-          type: 'world_error',
-          message: 'Insufficient Gems or Backpack already at max slots.',
-        });
+      if (this.isDuplicateTxId(msg.txId)) {
+        this.emit({ type: 'world_error', message: 'Duplicate transaction ignored.' });
+        this.sendAck(msg, false, 'Duplicate transaction.');
         return;
       }
+      const cost = 250;
+      if (profile.maxInventorySlots >= 60) {
+        this.emit({
+          type: 'world_error',
+          message: 'Backpack is already at maximum capacity (60 slots).',
+        });
+        this.sendAck(msg, false, 'Backpack at maximum capacity.');
+        return;
+      }
+      if (profile.gems < cost) {
+        this.emit({
+          type: 'world_error',
+          message: `Need ${cost.toLocaleString()} Gems to expand Backpack.`,
+        });
+        this.sendAck(msg, false, 'Insufficient Gems.');
+        return;
+      }
+      this.recordTxId(msg.txId);
       profile.gems -= cost;
       profile.maxInventorySlots += 4;
+      profile.stats.storePurchases += 1;
       await this.persistProfile();
       this.emitProfile(`Expanded Backpack to ${profile.maxInventorySlots} slots!`);
+      this.sendAck(msg, true);
       return;
     }
 
@@ -1569,7 +1827,11 @@ export class LocalVirtualServer {
           return;
         }
         const { tx, ty } = msg;
-        if (!inBoundsWorld(world, tx, ty) || !hasEditPermission(world, profile.id, tx, ty, 'build')) {
+        if (
+          !inBoundsWorld(world, tx, ty) ||
+          isHomeworldProtectedSystemTile(world, tx, ty) ||
+          !hasEditPermission(world, profile.id, tx, ty, 'build')
+        ) {
           this.emit({ type: 'world_error', message: 'Cannot apply fertilizer here.' });
           this.sendAck(msg, false, 'Cannot fertilize here.');
           return;
@@ -1635,13 +1897,14 @@ export class LocalVirtualServer {
     }
 
     if (msg.type === 'plow_tile') {
+      const isAdminEdit = Boolean(msg.adminEdit && profile.developerModeEnabled && profile.role === 'admin');
       const ctx = {
         id: profile.id,
         x: this.activePlayerPose?.x ?? 0,
         y: this.activePlayerPose?.y ?? 0,
-        adminWorldEdit: false,
+        adminWorldEdit: isAdminEdit,
       };
-      const check = canPlowTile(world, ctx, msg.tx, msg.ty, 6);
+      const check = canPlowTile(world, ctx, msg.tx, msg.ty, isAdminEdit ? 999 : 6);
       if (!check.ok) {
         this.emit({ type: 'world_error', message: check.reason || 'Cannot plow here.' });
         this.sendAck(msg, false, check.reason);
@@ -1661,19 +1924,20 @@ export class LocalVirtualServer {
         this.sendAck(msg, false, 'Item is not available.');
         return;
       }
+      const isAdminEdit = Boolean(msg.adminEdit && profile.developerModeEnabled && profile.role === 'admin');
       const ctx = {
         id: profile.id,
         x: this.activePlayerPose?.x ?? 0,
         y: this.activePlayerPose?.y ?? 0,
-        adminWorldEdit: false,
+        adminWorldEdit: isAdminEdit,
       };
-      const check = canPlaceTile(world, ctx, msg.itemId, msg.tx, msg.ty, 6);
+      const check = canPlaceTile(world, ctx, msg.itemId, msg.tx, msg.ty, isAdminEdit ? 999 : 6);
       if (!check.ok) {
         this.emit({ type: 'world_error', message: check.reason || 'Cannot place tile here.' });
         this.sendAck(msg, false, check.reason);
         return;
       }
-      if (!this.consumeInventory(profile, msg.itemId, 1)) {
+      if (!isAdminEdit && !this.consumeInventory(profile, msg.itemId, 1)) {
         this.emit({ type: 'world_error', message: 'Item not in inventory.' });
         this.sendAck(msg, false, 'Item not in inventory.');
         return;
@@ -1804,7 +2068,8 @@ export class LocalVirtualServer {
         return;
       }
 
-      if (isIndestructiblePregenTile(world, tx, ty) || getEntrancePortalAt(world, tx, ty)) {
+      const isAdminEdit = Boolean(msg.adminEdit && profile.developerModeEnabled && profile.role === 'admin');
+      if (!isAdminEdit && (isIndestructiblePregenTile(world, tx, ty) || getEntrancePortalAt(world, tx, ty))) {
         this.emit({
           type: 'world_error',
           message: 'Sanctuary & WorldCore plaza infrastructure is indestructible.',
@@ -1824,7 +2089,7 @@ export class LocalVirtualServer {
         : ITEM_IDS.AIR;
       const targetId = layer === 'plant' ? plantProductId : layer === 'fg' ? fg : bg;
       const def = getItemDef(targetId);
-      const maxHits = Math.max(1, def?.hardness ?? 3);
+      const maxHits = isAdminEdit ? 1 : Math.max(1, def?.hardness ?? 3);
 
       const hits = (this.worldDamage.get(key) ?? 0) + 1;
       if (hits < maxHits) {
@@ -2005,6 +2270,11 @@ export class LocalVirtualServer {
         return;
       }
       if (kind === 'sign') {
+        if (!inBoundsWorld(world, tx, ty) || isHomeworldProtectedSystemTile(world, tx, ty)) {
+          this.emit({ type: 'world_error', message: 'Cannot modify tiles inside the protected WorldCore system area.' });
+          this.sendAck(msg, false, 'Protected system area.');
+          return;
+        }
         world.signs = world.signs ?? {};
         world.signs[key] = String((payload as { text?: string }).text ?? '').slice(0, 120);
         world.revision += 1;
@@ -2014,6 +2284,11 @@ export class LocalVirtualServer {
         return;
       }
       if (kind === 'configure_door') {
+        if (!inBoundsWorld(world, tx, ty) || isHomeworldProtectedSystemTile(world, tx, ty)) {
+          this.emit({ type: 'world_error', message: 'Cannot modify tiles inside the protected WorldCore system area.' });
+          this.sendAck(msg, false, 'Protected system area.');
+          return;
+        }
         const p = payload as { targetX?: number; targetY?: number; label?: string };
         world.doorLinks = world.doorLinks ?? {};
         world.doorLinks[key] = {
@@ -2098,6 +2373,11 @@ export class LocalVirtualServer {
         return;
       }
       if (kind === 'display_block') {
+        if (!inBoundsWorld(world, tx, ty) || isHomeworldProtectedSystemTile(world, tx, ty)) {
+          this.emit({ type: 'world_error', message: 'Cannot modify tiles inside the protected WorldCore system area.' });
+          this.sendAck(msg, false, 'Protected system area.');
+          return;
+        }
         const p = payload as { action: 'store' | 'withdraw'; itemId?: number };
         world.displayBlocks = world.displayBlocks ?? {};
         if (p.action === 'store' && typeof p.itemId === 'number' && isRetainedItemId(p.itemId)) {
@@ -2138,6 +2418,11 @@ export class LocalVirtualServer {
         return;
       }
       if (kind === 'mannequin') {
+        if (!inBoundsWorld(world, tx, ty) || isHomeworldProtectedSystemTile(world, tx, ty)) {
+          this.emit({ type: 'world_error', message: 'Cannot modify tiles inside the protected WorldCore system area.' });
+          this.sendAck(msg, false, 'Protected system area.');
+          return;
+        }
         world.mannequinBlocks = world.mannequinBlocks ?? {};
         const cur = world.mannequinBlocks[key] ?? {
           x: tx,
@@ -2567,7 +2852,7 @@ export class LocalVirtualServer {
     }
     if (
       isIndestructiblePregenTile(world, targetTx, targetTy) ||
-      isHomeworldSanctuaryHeadroom(world, targetTx, targetTy)
+      isHomeworldProtectedSystemTile(world, targetTx, targetTy)
     ) {
       this.emit({
         type: 'world_error',
@@ -2635,6 +2920,365 @@ export class LocalVirtualServer {
     this.emitHomeworldState(world, 'Claimed Matteragen drops! Engine returned to IDLE.');
     this.emitProfile();
     this.sendAck(msg, true);
+  }
+
+  private async handleAdminAction(
+    profile: SoloProfileRecord,
+    world: WorldState,
+    msg: Extract<ClientMessage, { type: 'admin_action' }>
+  ): Promise<void> {
+    if (msg.action === 'grant_gems') {
+      const amount = Math.max(0, Math.min(10_000_000, Math.floor(msg.gems ?? 1000)));
+      profile.gems = Math.min(99_999_999, profile.gems + amount);
+      await this.persistProfile();
+      this.emitProfile(`Admin: Granted +${amount.toLocaleString()} Gems.`);
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'modify_player_values') {
+      const isSet = msg.valueMode === 'set';
+      const changes: string[] = [];
+
+      if (typeof msg.gems === 'number' && Number.isFinite(msg.gems)) {
+        const val = Math.floor(msg.gems);
+        profile.gems = Math.max(0, Math.min(99_999_999, isSet ? val : profile.gems + val));
+        changes.push(`${isSet ? 'Gems=' : `${val >= 0 ? '+' : ''}`}${val.toLocaleString()} Gems`);
+      }
+      if (typeof msg.alterbits === 'number' && Number.isFinite(msg.alterbits)) {
+        const val = Math.floor(msg.alterbits);
+        profile.alterbits = Math.max(0, Math.min(99_999_999, isSet ? val : profile.alterbits + val));
+        changes.push(`${isSet ? 'Digibits=' : `${val >= 0 ? '+' : ''}`}${val.toLocaleString()} Digibits`);
+      }
+      if (typeof msg.pixobytes === 'number' && Number.isFinite(msg.pixobytes)) {
+        const val = Math.floor(msg.pixobytes);
+        profile.pixobytes = Math.max(0, Math.min(99_999_999, isSet ? val : profile.pixobytes + val));
+        changes.push(`${isSet ? 'Pixobytes=' : `${val >= 0 ? '+' : ''}`}${val.toLocaleString()} Pixobytes`);
+      }
+      if (typeof msg.xp === 'number' && Number.isFinite(msg.xp) && msg.xp > 0) {
+        const gained = addXp(profile.level, profile.xp, Math.floor(msg.xp));
+        profile.level = gained.level;
+        profile.xp = gained.xp;
+        changes.push(`+${Math.floor(msg.xp).toLocaleString()} XP`);
+      }
+      if (typeof msg.level === 'number' && Number.isFinite(msg.level)) {
+        profile.level = Math.max(1, Math.min(999, isSet ? Math.floor(msg.level) : profile.level + Math.floor(msg.level)));
+        changes.push(`Lv.${profile.level}`);
+      }
+      if (typeof msg.cropMasteryLevel === 'number' && Number.isFinite(msg.cropMasteryLevel)) {
+        profile.cropMasteryLevel = Math.max(
+          1,
+          Math.min(100, isSet ? Math.floor(msg.cropMasteryLevel) : profile.cropMasteryLevel + Math.floor(msg.cropMasteryLevel))
+        );
+        changes.push(`Crop Mastery Lv.${profile.cropMasteryLevel}`);
+      }
+      if (typeof msg.farmablockMasteryLevel === 'number' && Number.isFinite(msg.farmablockMasteryLevel)) {
+        profile.farmablockMasteryLevel = Math.max(
+          1,
+          Math.min(100, isSet ? Math.floor(msg.farmablockMasteryLevel) : profile.farmablockMasteryLevel + Math.floor(msg.farmablockMasteryLevel))
+        );
+        changes.push(`Farmablock Mastery Lv.${profile.farmablockMasteryLevel}`);
+      }
+
+      let worldChanged = false;
+      if (typeof msg.coreTokens === 'number' && Number.isFinite(msg.coreTokens)) {
+        const val = Math.floor(msg.coreTokens);
+        world.coreTokens = Math.max(0, Math.min(999_999, isSet ? val : (world.coreTokens ?? 0) + val));
+        worldChanged = true;
+        changes.push(`${isSet ? 'Core Tokens=' : `${val >= 0 ? '+' : ''}`}${val.toLocaleString()} Core Tokens`);
+      }
+      if (typeof msg.worldXp === 'number' && Number.isFinite(msg.worldXp) && msg.worldXp > 0) {
+        let curLvl = world.worldLevel ?? 1;
+        let curXp = (world.worldXp ?? 0) + Math.floor(msg.worldXp);
+        while (curXp >= worldXpForNextLevel(curLvl) && curLvl < 100) {
+          curXp -= worldXpForNextLevel(curLvl);
+          curLvl += 1;
+        }
+        world.worldLevel = curLvl;
+        world.worldXp = curXp;
+        worldChanged = true;
+        changes.push(`World Lv.${curLvl}`);
+      }
+
+      await this.persistProfile();
+      if (worldChanged) {
+        world.revision += 1;
+        await this.persistWorld();
+        this.emitHomeworldState(world);
+        this.emit({ type: 'worlds_list', worlds: this.listWorldSummaries() });
+      }
+      this.emitProfile(changes.length > 0 ? `Admin: ${changes.join(' · ')}` : 'Admin values updated.');
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'grant_item' && typeof msg.itemId === 'number') {
+      if (!isRetainedItemId(msg.itemId)) {
+        this.emit({ type: 'world_error', message: 'Item is not available.' });
+        this.sendAck(msg, false, 'Unavailable item.');
+        return;
+      }
+      const def = getItemDef(msg.itemId);
+      if (!def) {
+        this.sendAck(msg, false, 'Unknown item.');
+        return;
+      }
+      const qty = Math.max(1, Math.min(500, Math.floor(msg.qty ?? 1)));
+      this.addInventory(profile, msg.itemId, qty);
+      let equippedSuffix = '';
+      if (msg.equipAfterGrant) {
+        const rawSlot = getWardrobeSlotForItem(msg.itemId);
+        if (rawSlot) {
+          const slot = rawSlot === 'hair' ? 'head' : rawSlot;
+          (profile.equipped as Record<string, number | undefined>)[slot] = msg.itemId;
+          if (slot === 'head') delete (profile.equipped as Record<string, number | undefined>).hair;
+          if (this.activePlayerPose) {
+            this.activePlayerPose.equipped = { ...profile.equipped };
+          }
+          equippedSuffix = ' & equipped';
+        }
+      }
+      await this.persistProfile();
+      this.emitProfile(`Admin: Spawned ${qty}× ${def.name}${equippedSuffix}.`);
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'grant_items_batch' && Array.isArray(msg.items)) {
+      let grantedCount = 0;
+      for (const entry of msg.items) {
+        if (!entry || typeof entry.itemId !== 'number' || !isRetainedItemId(entry.itemId)) continue;
+        const q = Math.max(1, Math.min(500, Math.floor(entry.qty ?? 1)));
+        this.addInventory(profile, entry.itemId, q);
+        grantedCount += 1;
+      }
+      await this.persistProfile();
+      this.emitProfile(`Admin: Granted ${grantedCount} item stacks.`);
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'grow_all_trees') {
+      const now = Date.now();
+      let grown = 0;
+      const updatedCoords: Array<{ tx: number; ty: number }> = [];
+      for (const plant of Object.values(world.plants)) {
+        if (plant.maturityAt > now) {
+          plant.maturityAt = now - 1000;
+          grown += 1;
+          updatedCoords.push({ tx: plant.x, ty: plant.y });
+        }
+      }
+      if (grown > 0) {
+        world.revision += 1;
+        await this.persistWorld();
+        for (const c of updatedCoords) {
+          this.emitTileUpdate(world, c.tx, c.ty);
+        }
+      }
+      this.emitProfile(
+        grown > 0 ? `Admin: Instantly matured ${grown} planted crop(s)!` : 'Admin: No growing crops to mature.'
+      );
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'charge_all_providers') {
+      const now = Date.now();
+      let charged = 0;
+      const updatedCoords: Array<{ tx: number; ty: number }> = [];
+
+      if (world.matteragenEngines) {
+        for (const [key, raw] of Object.entries(world.matteragenEngines)) {
+          const eng = normalizeMatteragenRecord(raw);
+          if (getProviderStatus(eng) !== 'ready') {
+            const yieldLv = getMatteragenYieldLevel(eng);
+            const drops = rollMatteragenYieldV2(eng.typeId, yieldLv);
+            eng.storedDrops = drops;
+            eng.status = 'ready';
+            eng.isReady = true;
+            eng.active = false;
+            eng.reservedPowerMilliUnits = 0;
+            eng.lastHarvestMs = now;
+            world.matteragenEngines[key] = eng;
+            charged += 1;
+            updatedCoords.push({ tx: eng.x, ty: eng.y });
+          }
+        }
+      }
+      if (world.atmMachines) {
+        for (const [key, raw] of Object.entries(world.atmMachines)) {
+          const atm = normalizeAtmRecord(raw);
+          if (getProviderStatus(atm) !== 'ready') {
+            atm.storedGems = Math.max(atm.storedGems || 0, rollAtmGems());
+            atm.status = 'ready';
+            atm.isReady = true;
+            atm.active = false;
+            atm.reservedPowerMilliUnits = 0;
+            world.atmMachines[key] = atm;
+            charged += 1;
+            updatedCoords.push({ tx: atm.x, ty: atm.y });
+          }
+        }
+      }
+
+      if (charged > 0) {
+        world.revision += 1;
+        await this.persistWorld();
+        for (const c of updatedCoords) {
+          this.emitTileUpdate(world, c.tx, c.ty);
+        }
+        this.emitHomeworldState(world, `Admin: Charged ${charged} provider(s) to READY!`);
+      } else {
+        this.emitProfile('Admin: All placed providers are already ready (or none placed).');
+      }
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'grant_world_upgrade') {
+      if (msg.upgradeKind === 'fertility') {
+        const cur = world.fertilityLevel ?? 1;
+        if (cur < FERTILITY_LEVELS.length) {
+          world.fertilityLevel = cur + 1;
+          world.revision += 1;
+          await this.persistWorld();
+          this.emitHomeworldState(world, `Admin: World Fertility upgraded to Lv.${world.fertilityLevel}!`);
+        } else {
+          this.emitProfile('Admin: World Fertility is already max level.');
+        }
+        this.sendAck(msg, true);
+        return;
+      }
+      if (msg.upgradeKind === 'power') {
+        const cur = world.powerCapacityLevel ?? 1;
+        if (cur < POWER_CAPACITY_LEVELS.length) {
+          world.powerCapacityLevel = cur + 1;
+          world.revision += 1;
+          await this.persistWorld();
+          this.emitHomeworldState(world, `Admin: World Power Capacity upgraded to Lv.${world.powerCapacityLevel}!`);
+        } else {
+          this.emitProfile('Admin: World Power Capacity is already max level.');
+        }
+        this.sendAck(msg, true);
+        return;
+      }
+      if (msg.upgradeKind === 'size') {
+        const cur = world.sizeTier ?? 1;
+        if (cur < WORLD_SIZE_TIERS.length) {
+          const nextSpec = getWorldSizeTierSpec(cur + 1);
+          const expanded = expandHomeworldGrid(world, nextSpec.tier);
+          world.width = expanded.width;
+          world.height = expanded.height;
+          world.buildWidth = expanded.buildWidth;
+          world.buildHeight = expanded.buildHeight;
+          world.sizeTier = expanded.sizeTier;
+          world.fg = expanded.fg;
+          world.bg = expanded.bg;
+          world.fluidType = expanded.fluidType;
+          world.fluidLevel = expanded.fluidLevel;
+          if (expanded.deltaX !== 0) {
+            shiftHomeworldEntities(world, expanded.deltaX);
+            if (this.activePlayerPose) {
+              this.activePlayerPose.x += expanded.deltaX * TILE_SIZE;
+            }
+            for (const drop of this.worldDrops.values()) {
+              drop.x += expanded.deltaX * TILE_SIZE;
+            }
+            const shiftedDamage = new Map<string, number>();
+            for (const [k, v] of this.worldDamage.entries()) {
+              const [kx, ky] = k.split(',').map(Number);
+              if (Number.isFinite(kx) && Number.isFinite(ky)) {
+                shiftedDamage.set(`${kx + expanded.deltaX},${ky}`, v);
+              }
+            }
+            this.worldDamage = shiftedDamage;
+          }
+          world.revision += 1;
+          await this.persistWorld();
+          this.emit({
+            type: 'world_resized',
+            world: structuredClone(world),
+            resizeDeltaX: expanded.deltaX,
+            notice: `Admin: Expanded Homeworld to Tier ${nextSpec.tier} (${nextSpec.buildWidth}×${nextSpec.buildHeight})!`,
+          });
+          this.emit({ type: 'worlds_list', worlds: this.listWorldSummaries() });
+        } else {
+          this.emitProfile('Admin: Homeworld is already maximum size tier.');
+        }
+        this.sendAck(msg, true);
+        return;
+      }
+      // Default: bump world level by +1
+      world.worldLevel = Math.min(100, (world.worldLevel ?? 1) + 1);
+      world.revision += 1;
+      await this.persistWorld();
+      this.emitHomeworldState(world, `Admin: World Level raised to Lv.${world.worldLevel}!`);
+      this.emit({ type: 'worlds_list', worlds: this.listWorldSummaries() });
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'unlock_max_backpack') {
+      profile.maxInventorySlots = MAX_UPGRADED_INVENTORY_SLOTS;
+      await this.persistProfile();
+      this.emitProfile(`Admin: Expanded Backpack to maximum (${MAX_UPGRADED_INVENTORY_SLOTS} slots)!`);
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'delete_inventory_slot' && typeof msg.itemId === 'number') {
+      if (msg.itemId === ITEM_IDS.FIST || msg.itemId === ITEM_IDS.WRENCH) {
+        this.sendAck(msg, false, 'Cannot delete core tools.');
+        return;
+      }
+      profile.inventory = profile.inventory.filter((s) => s.itemId !== msg.itemId);
+      const eq = profile.equipped as Record<string, number | undefined>;
+      for (const [k, v] of Object.entries(eq)) {
+        if (v === msg.itemId) delete eq[k];
+      }
+      await this.persistProfile();
+      this.emitProfile('Admin: Removed item slot.');
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'clear_inventory') {
+      const layer = msg.inventoryLayer ?? 'backpack';
+      profile.inventory = profile.inventory.filter((s) => {
+        if (s.itemId === ITEM_IDS.FIST || s.itemId === ITEM_IDS.WRENCH) return true;
+        if (layer === 'all') return false;
+        if (layer === 'wardrobe') return !isWardrobeItem(s.itemId);
+        return isWardrobeItem(s.itemId);
+      });
+      if (layer === 'all' || layer === 'wardrobe') {
+        profile.equipped = {};
+        if (this.activePlayerPose) this.activePlayerPose.equipped = {};
+      }
+      await this.persistProfile();
+      this.emitProfile(`Admin: Cleared ${layer} inventory.`);
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.action === 'sys_reset_world') {
+      const res = await this.resetWorld();
+      if (res.ok && this.inWorld && this.activePlayerPose) {
+        this.activePlayerPose.x = res.world.spawnX * TILE_SIZE;
+        this.activePlayerPose.y = (res.world.spawnY - 1) * TILE_SIZE;
+        this.emit({
+          type: 'world_joined',
+          world: structuredClone(res.world),
+          players: [this.activePlayerPose],
+          drops: [],
+          chatHistory: [],
+        });
+      }
+      this.sendAck(msg, res.ok);
+      return;
+    }
+
+    this.sendAck(msg, false, 'Unsupported admin action.');
   }
 }
 

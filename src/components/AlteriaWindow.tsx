@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { PixelCornerRivets } from './ui/PixelUiTextures.tsx';
 import { WindowCloseButton } from './WindowCloseButton.tsx';
 
 export interface AlteriaWindowProps {
@@ -19,9 +20,9 @@ export interface AlteriaWindowProps {
 
 const ACCENT_HEADER: Record<NonNullable<AlteriaWindowProps['accent']>, string> = {
   cyan: 'border-[#38bdf8]/45',
-  gold: 'border-[#f5b942]/50',
-  teal: 'border-[#2dd4bf]/50',
-  emerald: 'border-[#34d399]/50',
+  gold: 'border-[#f5b942]/50 alteria-header-weave--gold',
+  teal: 'border-[#2dd4bf]/50 alteria-header-weave--teal',
+  emerald: 'border-[#34d399]/50 alteria-header-weave--emerald',
 };
 
 export const AlteriaWindow: React.FC<AlteriaWindowProps> = React.memo(
@@ -61,20 +62,21 @@ export const AlteriaWindow: React.FC<AlteriaWindowProps> = React.memo(
           paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
           paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
         }}
-        className="hud-backdrop-enter fixed inset-0 z-50 bg-[#020612]/72 backdrop-blur-[3px] flex items-end sm:items-center justify-center pointer-events-auto"
+        className="hud-backdrop-enter fixed inset-0 z-50 bg-[#020612]/76 flex items-end sm:items-center justify-center pointer-events-auto"
       >
         <div
           data-testid={testId}
           role="dialog"
           aria-modal="true"
           onClick={(e) => e.stopPropagation()}
-          className={`hub-modal-spring alteria-window w-full ${maxWidthClass} ${heightClass} flex flex-col overflow-hidden rounded-t-[16px] sm:rounded-[12px]`}
+          className={`hub-modal-spring alteria-window relative w-full ${maxWidthClass} ${heightClass} flex flex-col overflow-hidden rounded-t-[16px] sm:rounded-[12px]`}
         >
+          <PixelCornerRivets accent={accent} />
           <div
             aria-hidden="true"
             className="sm:hidden flex justify-center pt-1.5 pb-0.5 bg-[#152648]/95 shrink-0"
           >
-            <span className="w-9 h-1 rounded-full bg-[#7dd3fc]/35" />
+            <span className="w-9 h-1 rounded-[3px] bg-[#7dd3fc]/35" />
           </div>
           <div
             className={`alteria-window-header px-3.5 py-2.5 sm:px-3 sm:py-2 border-b ${ACCENT_HEADER[accent]} flex items-center justify-between gap-2 shrink-0`}

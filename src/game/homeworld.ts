@@ -13,25 +13,32 @@ import type { AtmMachineRecord, MatteragenRecord, WorldState } from './worldGen.
 // Homeworld Centered Spatial & Schema Constants
 // ---------------------------------------------------------------------------
 
-export const HOMEWORLD_SCHEMA_VERSION = 2;
+export const HOMEWORLD_SCHEMA_VERSION = 3;
+export const HOMEWORLD_LEGACY_V2_SYSTEM_STRIP_WIDTH = 7;
 
 /**
- * Centered 7-tile system plaza & foundation strip:
- * Entrance Portal (1×2) stands centered at portalX (y = 8..9), resting directly
- * atop the floor-mounted WORLD_CORE at (coreX = portalX, coreY = SURFACE_Y = 10).
- * Never counted toward purchased building-area dimensions (leftWing + rightWing = buildWidth).
+ * Centered 9-tile compact system platform & 2-row protected system area:
+ * - Platform (y = HOMEWORLD_SURFACE_Y = 10): WORLD_CORE centered at coreX with exactly 4 solid
+ *   platform blocks to the left and 4 to the right (9 blocks total).
+ * - Protected system area: extends exactly 2 tile rows upward from the platform (y = 8..9) across
+ *   all 9 platform columns for the 1×2 Entrance Portal, Starter Lootbox, and reserved cells.
+ * - Terrain beneath the platform (y > 10) generates normal editable stratified terrain.
+ * - Never counted toward purchased building-area dimensions (leftWing + rightWing = buildWidth).
  */
-export const HOMEWORLD_SYSTEM_STRIP_WIDTH = 7;
+export const HOMEWORLD_SYSTEM_STRIP_WIDTH = 9;
 export const HOMEWORLD_SURFACE_Y = 10;
+export const HOMEWORLD_PROTECTED_ABOVE_ROWS = 2;
+export const HOMEWORLD_PROTECTED_MIN_Y = HOMEWORLD_SURFACE_Y - HOMEWORLD_PROTECTED_ABOVE_ROWS; // 8
+export const HOMEWORLD_PROTECTED_MAX_Y = HOMEWORLD_SURFACE_Y; // 10
 
-// Tier-1 (buildWidth = 21) centered coordinates (actual width = 28: left 0..9, system 10..16, right 17..27)
+// Tier-1 (buildWidth = 21) centered coordinates (actual width = 30: left 0..9, system 10..18, right 19..29)
 export const HOMEWORLD_SANCTUARY_MIN_X = 10;
-export const HOMEWORLD_SANCTUARY_MAX_X = 16;
-export const HOMEWORLD_PORTAL_X = 13;
+export const HOMEWORLD_SANCTUARY_MAX_X = 18;
+export const HOMEWORLD_PORTAL_X = 14;
 export const HOMEWORLD_PORTAL_Y = HOMEWORLD_SURFACE_Y - 1; // 9 (1×2 portal occupies y=8..9)
-export const HOMEWORLD_CORE_X = 13;
-export const HOMEWORLD_CORE_Y = HOMEWORLD_SURFACE_Y; // 10 (floor block directly below Gate)
-export const HOMEWORLD_LOOTBOX_X = 15;
+export const HOMEWORLD_CORE_X = 14;
+export const HOMEWORLD_CORE_Y = HOMEWORLD_SURFACE_Y; // 10 (center tile of 9-wide platform)
+export const HOMEWORLD_LOOTBOX_X = 16;
 export const HOMEWORLD_LOOTBOX_Y = HOMEWORLD_SURFACE_Y - 1; // 9
 
 export const POWER_MILLI_UNIT_SCALE = 100; // 1.00 Power Unit = 100 mU; 1.25 U = 125 mU
@@ -65,6 +72,8 @@ export interface HomeworldCenteredLayout {
   systemWidth: number;
   systemMinX: number;
   systemMaxX: number;
+  protectedMinY: number;
+  protectedMaxY: number;
   portalX: number;
   portalY: number;
   coreX: number;
@@ -75,15 +84,20 @@ export interface HomeworldCenteredLayout {
 
 export function getHomeworldCenteredLayout(
   buildWidth: number,
-  buildHeight = 20
+  buildHeight = 20,
+  systemWidth = HOMEWORLD_SYSTEM_STRIP_WIDTH
 ): HomeworldCenteredLayout {
   const safeBuildW = Math.max(21, Math.floor(buildWidth || 21));
   const safeBuildH = Math.max(20, Math.floor(buildHeight || 20));
+  const safeSystemW =
+    systemWidth === HOMEWORLD_LEGACY_V2_SYSTEM_STRIP_WIDTH
+      ? HOMEWORLD_LEGACY_V2_SYSTEM_STRIP_WIDTH
+      : HOMEWORLD_SYSTEM_STRIP_WIDTH;
   const leftWing = Math.floor(safeBuildW / 2);
   const rightWing = safeBuildW - leftWing;
   const systemMinX = leftWing;
-  const systemMaxX = systemMinX + HOMEWORLD_SYSTEM_STRIP_WIDTH - 1;
-  const portalX = systemMinX + 3;
+  const systemMaxX = systemMinX + safeSystemW - 1;
+  const portalX = systemMinX + Math.floor(safeSystemW / 2);
   const portalY = HOMEWORLD_SURFACE_Y - 1;
   const coreX = portalX;
   const coreY = HOMEWORLD_SURFACE_Y;
@@ -93,13 +107,15 @@ export function getHomeworldCenteredLayout(
   return {
     buildWidth: safeBuildW,
     buildHeight: safeBuildH,
-    actualWidth: safeBuildW + HOMEWORLD_SYSTEM_STRIP_WIDTH,
+    actualWidth: safeBuildW + safeSystemW,
     actualHeight: safeBuildH + BEDROCK_ROWS,
     leftWing,
     rightWing,
-    systemWidth: HOMEWORLD_SYSTEM_STRIP_WIDTH,
+    systemWidth: safeSystemW,
     systemMinX,
     systemMaxX,
+    protectedMinY: HOMEWORLD_PROTECTED_MIN_Y,
+    protectedMaxY: HOMEWORLD_PROTECTED_MAX_Y,
     portalX,
     portalY,
     coreX,
@@ -110,19 +126,30 @@ export function getHomeworldCenteredLayout(
 }
 
 export function getHomeworldLayoutForWorld(
-  world?: Pick<WorldState, 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null
+  world?: Pick<
+    WorldState,
+    'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier' | 'homeworldSchemaVersion'
+  > | null
 ): HomeworldCenteredLayout {
   if (!world) return getHomeworldCenteredLayout(21, 20);
   const fallbackSpec = world.sizeTier ? getWorldSizeTierSpec(world.sizeTier) : null;
+  const isUnmigratedV2 =
+    world.homeworldSchemaVersion === 2 &&
+    typeof world.width === 'number' &&
+    typeof (world.buildWidth ?? fallbackSpec?.buildWidth) === 'number' &&
+    world.width === (world.buildWidth ?? fallbackSpec!.buildWidth) + HOMEWORLD_LEGACY_V2_SYSTEM_STRIP_WIDTH;
+  const systemWidth = isUnmigratedV2
+    ? HOMEWORLD_LEGACY_V2_SYSTEM_STRIP_WIDTH
+    : HOMEWORLD_SYSTEM_STRIP_WIDTH;
   const buildWidth =
     typeof world.buildWidth === 'number' && world.buildWidth >= 21
       ? world.buildWidth
-      : fallbackSpec?.buildWidth ?? Math.max(21, (world.width || 28) - HOMEWORLD_SYSTEM_STRIP_WIDTH);
+      : fallbackSpec?.buildWidth ?? Math.max(21, (world.width || 21 + systemWidth) - systemWidth);
   const buildHeight =
     typeof world.buildHeight === 'number' && world.buildHeight >= 20
       ? world.buildHeight
       : fallbackSpec?.buildHeight ?? Math.max(20, (world.height || 26) - BEDROCK_ROWS);
-  return getHomeworldCenteredLayout(buildWidth, buildHeight);
+  return getHomeworldCenteredLayout(buildWidth, buildHeight, systemWidth);
 }
 
 // ---------------------------------------------------------------------------
@@ -516,11 +543,14 @@ export function rollMatteragenYieldV2(
 // ---------------------------------------------------------------------------
 
 export function isHomeworldV2(world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion'> | null): boolean {
-  return Boolean(world && world.isPersonalRealm && (world.homeworldSchemaVersion ?? 1) >= HOMEWORLD_SCHEMA_VERSION);
+  return Boolean(world && world.isPersonalRealm && (world.homeworldSchemaVersion ?? 1) >= 2);
 }
 
 export function isInReservedSystemStrip(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null,
+  world?: Pick<
+    WorldState,
+    'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'
+  > | null,
   tx?: number
 ): boolean {
   if (!world || !isHomeworldV2(world) || typeof tx !== 'number') return false;
@@ -528,40 +558,96 @@ export function isInReservedSystemStrip(
   return tx >= layout.systemMinX && tx <= layout.systemMaxX;
 }
 
-export function isHomeworldSanctuaryTile(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null,
+/** True only for the compact centered 9-wide solid platform row at y = HOMEWORLD_SURFACE_Y (10). */
+export function isHomeworldPlatformTile(
+  world?: Pick<
+    WorldState,
+    'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'
+  > | null,
   tx?: number,
   ty?: number
 ): boolean {
   if (!world || !isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
   const layout = getHomeworldLayoutForWorld(world);
-  // Centered 7-wide Sanctuary foundation & subterranean pillar at y >= SURFACE_Y
-  if (tx >= layout.systemMinX && tx <= layout.systemMaxX && ty >= HOMEWORLD_SURFACE_Y) return true;
-  // Portal 1×2 space directly above floor-mounted WORLD_CORE
-  if (tx === layout.portalX && (ty === layout.portalY || ty === layout.portalY - 1)) return true;
-  return false;
+  return tx >= layout.systemMinX && tx <= layout.systemMaxX && ty === HOMEWORLD_SURFACE_Y;
+}
+
+/** True for the exact 2 tile rows directly above the platform (y = 8..9) across all 9 platform columns. */
+export function isHomeworldReservedSystemArea(
+  world?: Pick<
+    WorldState,
+    'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'
+  > | null,
+  tx?: number,
+  ty?: number
+): boolean {
+  if (!world || !isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
+  const layout = getHomeworldLayoutForWorld(world);
+  return (
+    tx >= layout.systemMinX &&
+    tx <= layout.systemMaxX &&
+    ty >= layout.protectedMinY &&
+    ty < HOMEWORLD_SURFACE_Y
+  );
+}
+
+/**
+ * Unified protection footprint for Homeworld v3:
+ * Compact 9-wide platform at y=10 plus the exact 2-row reserved system area above it (y=8..9).
+ * Terrain below (y > 10) and open sky above (y < 8) are NOT protected.
+ */
+export function isHomeworldProtectedSystemTile(
+  world?: Pick<
+    WorldState,
+    'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'
+  > | null,
+  tx?: number,
+  ty?: number
+): boolean {
+  if (!world || !isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
+  const layout = getHomeworldLayoutForWorld(world);
+  return (
+    tx >= layout.systemMinX &&
+    tx <= layout.systemMaxX &&
+    ty >= layout.protectedMinY &&
+    ty <= layout.protectedMaxY
+  );
+}
+
+export function isHomeworldSanctuaryTile(
+  world?: Pick<
+    WorldState,
+    'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'
+  > | null,
+  tx?: number,
+  ty?: number
+): boolean {
+  return isHomeworldProtectedSystemTile(world, tx, ty);
 }
 
 export function isHomeworldSanctuaryHeadroom(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null,
+  world?: Pick<
+    WorldState,
+    'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'
+  > | null,
   tx?: number,
   ty?: number
 ): boolean {
-  if (!world || !isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
-  const layout = getHomeworldLayoutForWorld(world);
-  return tx >= layout.systemMinX && tx <= layout.systemMaxX && ty >= 0 && ty < HOMEWORLD_SURFACE_Y;
+  return isHomeworldReservedSystemArea(world, tx, ty);
 }
 
 export function isInHomeworldBuildArea(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null,
+  world?: Pick<
+    WorldState,
+    'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'
+  > | null,
   tx?: number,
   ty?: number
 ): boolean {
   if (!world || !isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
-  const layout = getHomeworldLayoutForWorld(world);
   const playableHeight = Math.max(0, world.height - BEDROCK_ROWS);
   if (tx < 0 || tx >= world.width || ty < 0 || ty >= playableHeight) return false;
-  return tx < layout.systemMinX || tx > layout.systemMaxX;
+  return !isHomeworldProtectedSystemTile(world, tx, ty);
 }
 
 export function countActivePlowedPlots(world?: Pick<WorldState, 'fg'> | null): number {
@@ -685,15 +771,15 @@ export function generateHomeworldTerrainCell(
     return { fg: ITEM_IDS.AIR, bg: ITEM_IDS.BG_SKY };
   }
 
-  // Centered indestructible 7-wide Sanctuary plaza & subterranean stone foundation pillar
-  if (x >= layout.systemMinX && x <= layout.systemMaxX) {
-    if (x === layout.coreX && y === layout.coreY) {
+  // Compact centered 9-wide solid platform ONLY at y = HOMEWORLD_SURFACE_Y (no subterranean pillar)
+  if (y === HOMEWORLD_SURFACE_Y && x >= layout.systemMinX && x <= layout.systemMaxX) {
+    if (x === layout.coreX) {
       return { fg: ITEM_IDS.WORLD_CORE, bg: ITEM_IDS.GP_ROCK_BACKGROUND };
     }
     return { fg: ITEM_IDS.GP_ROCK, bg: ITEM_IDS.GP_ROCK_BACKGROUND };
   }
 
-  // Outer flat stratified terrain: Grass top -> Dirt subsoil -> progressive Stone -> bottom Lava row
+  // Stratified natural terrain (outer wings at y=10, and full width including beneath platform for y > 10)
   if (y === HOMEWORLD_SURFACE_Y) {
     return { fg: ITEM_IDS.GP_GRASS, bg: ITEM_IDS.GP_CAVE_BACKGROUND };
   }
@@ -816,38 +902,38 @@ export function expandHomeworldGrid(
   };
 }
 
-function shiftCoordMapX<T extends { x?: number }>(
+function remapCoordMapX<T extends { x?: number }>(
   map: Record<string, T> | undefined,
-  dx: number
+  mapX: (ox: number) => number
 ): Record<string, T> {
-  if (!map || dx === 0) return map ?? {};
+  if (!map) return {};
   const next: Record<string, T> = {};
   for (const [key, val] of Object.entries(map)) {
     const parts = key.split(',');
     const ox = Number(parts[0]);
     const oy = Number(parts[1]);
     if (!Number.isInteger(ox) || !Number.isInteger(oy)) continue;
-    const nx = ox + dx;
+    const nx = mapX(ox);
     next[`${nx},${oy}`] = {
       ...val,
-      ...(typeof val.x === 'number' ? { x: val.x + dx } : {}),
+      ...(typeof val.x === 'number' ? { x: mapX(val.x) } : {}),
     };
   }
   return next;
 }
 
-export function shiftHomeworldEntities(world: WorldState, dx: number): void {
-  if (!dx) return;
-  world.spawnX = (world.spawnX ?? 0) + dx;
+function remapHomeworldEntitiesWithFn(world: WorldState, mapX: (ox: number) => number): void {
+  world.spawnX = mapX(world.spawnX ?? 0);
   if (world.worldLock) {
-    world.worldLock = { ...world.worldLock, x: world.worldLock.x + dx };
+    world.worldLock = { ...world.worldLock, x: mapX(world.worldLock.x) };
   }
   if (world.plants) {
     const shifted: typeof world.plants = {};
     for (const [key, plant] of Object.entries(world.plants)) {
       const [ox, oy] = key.split(',').map(Number);
       if (Number.isInteger(ox) && Number.isInteger(oy)) {
-        shifted[`${ox + dx},${oy}`] = plant;
+        const nx = mapX(ox);
+        shifted[`${nx},${oy}`] = { ...plant, x: nx };
       }
     }
     world.plants = shifted;
@@ -857,7 +943,7 @@ export function shiftHomeworldEntities(world: WorldState, dx: number): void {
     for (const [key, text] of Object.entries(world.signs)) {
       const [ox, oy] = key.split(',').map(Number);
       if (Number.isInteger(ox) && Number.isInteger(oy)) {
-        shifted[`${ox + dx},${oy}`] = text;
+        shifted[`${mapX(ox)},${oy}`] = text;
       }
     }
     world.signs = shifted;
@@ -867,38 +953,153 @@ export function shiftHomeworldEntities(world: WorldState, dx: number): void {
     for (const [key, pot] of Object.entries(world.seedPots)) {
       const [ox, oy] = key.split(',').map(Number);
       if (Number.isInteger(ox) && Number.isInteger(oy)) {
-        shifted[`${ox + dx},${oy}`] = pot;
+        const nx = mapX(ox);
+        shifted[`${nx},${oy}`] = { ...pot, x: nx };
       }
     }
     world.seedPots = shifted;
   }
-  if (world.areaLocks) world.areaLocks = shiftCoordMapX(world.areaLocks, dx);
-  if (world.shareLocks) world.shareLocks = shiftCoordMapX(world.shareLocks, dx);
-  if (world.matteragenEngines) world.matteragenEngines = shiftCoordMapX(world.matteragenEngines, dx);
-  if (world.atmMachines) world.atmMachines = shiftCoordMapX(world.atmMachines, dx);
-  if (world.vaultboxes) world.vaultboxes = shiftCoordMapX(world.vaultboxes, dx);
-  if (world.displayBlocks) world.displayBlocks = shiftCoordMapX(world.displayBlocks, dx);
-  if (world.guestbooks) world.guestbooks = shiftCoordMapX(world.guestbooks, dx);
-  if (world.fishArchives) world.fishArchives = shiftCoordMapX(world.fishArchives, dx);
-  if (world.mannequinBlocks) world.mannequinBlocks = shiftCoordMapX(world.mannequinBlocks, dx);
-  if (world.vendingMachines) world.vendingMachines = shiftCoordMapX(world.vendingMachines, dx);
-  if (world.furnaces) world.furnaces = shiftCoordMapX(world.furnaces, dx);
-  if (world.oreCrushers) world.oreCrushers = shiftCoordMapX(world.oreCrushers, dx);
-  if (world.bfgCollectors) world.bfgCollectors = shiftCoordMapX(world.bfgCollectors, dx);
+  if (world.areaLocks) world.areaLocks = remapCoordMapX(world.areaLocks, mapX);
+  if (world.shareLocks) world.shareLocks = remapCoordMapX(world.shareLocks, mapX);
+  if (world.matteragenEngines) world.matteragenEngines = remapCoordMapX(world.matteragenEngines, mapX);
+  if (world.atmMachines) world.atmMachines = remapCoordMapX(world.atmMachines, mapX);
+  if (world.vaultboxes) world.vaultboxes = remapCoordMapX(world.vaultboxes, mapX);
+  if (world.displayBlocks) world.displayBlocks = remapCoordMapX(world.displayBlocks, mapX);
+  if (world.guestbooks) world.guestbooks = remapCoordMapX(world.guestbooks, mapX);
+  if (world.fishArchives) world.fishArchives = remapCoordMapX(world.fishArchives, mapX);
+  if (world.mannequinBlocks) world.mannequinBlocks = remapCoordMapX(world.mannequinBlocks, mapX);
+  if (world.vendingMachines) world.vendingMachines = remapCoordMapX(world.vendingMachines, mapX);
+  if (world.furnaces) world.furnaces = remapCoordMapX(world.furnaces, mapX);
+  if (world.oreCrushers) world.oreCrushers = remapCoordMapX(world.oreCrushers, mapX);
+  if (world.bfgCollectors) world.bfgCollectors = remapCoordMapX(world.bfgCollectors, mapX);
   if (world.doorLinks) {
     const shifted: NonNullable<typeof world.doorLinks> = {};
     for (const [key, link] of Object.entries(world.doorLinks)) {
       const [ox, oy] = key.split(',').map(Number);
       if (Number.isInteger(ox) && Number.isInteger(oy)) {
-        shifted[`${ox + dx},${oy}`] = {
+        const nx = mapX(ox);
+        shifted[`${nx},${oy}`] = {
           ...link,
-          x: link.x + dx,
-          targetX: link.targetX + dx,
+          x: nx,
+          targetX: mapX(link.targetX),
         };
       }
     }
     world.doorLinks = shifted;
   }
+}
+
+export function shiftHomeworldEntities(world: WorldState, dx: number): void {
+  if (!dx) return;
+  remapHomeworldEntitiesWithFn(world, (ox) => ox + dx);
+}
+
+/**
+ * Safely migrates a legacy v2 Homeworld (7-wide centered strip, actualWidth = buildWidth + 7)
+ * in-place to v3 (9-wide compact platform at y=10 with 2-row protected system area above,
+ * actualWidth = buildWidth + 9) without resetting or overwriting any player structures or entities.
+ *
+ * Column remapping preserves every existing block:
+ * - Left wing   (0 .. prevSystemMinX - 1)             -> stays at ox (+0)
+ * - New left platform outer column (nextSystemMinX)   -> inserted cleanly (platform at y=10, normal terrain below)
+ * - Old 7-wide center (prevSystemMinX .. prevMaxX)    -> shifts to ox + 1 (+1)
+ * - New right platform outer column (nextSystemMaxX)  -> inserted cleanly (platform at y=10, normal terrain below)
+ * - Right wing  (prevSystemMaxX + 1 .. prevW - 1)     -> shifts to ox + 2 (+2)
+ *
+ * Pre-v2 personal realms (schemaVersion < 2) are left untouched to preserve legacy compatibility.
+ */
+export function migrateHomeworldV2ToV3(world: WorldState): boolean {
+  if (!world.isPersonalRealm) return false;
+  const schema = world.homeworldSchemaVersion ?? 1;
+  if (schema >= HOMEWORLD_SCHEMA_VERSION || schema < 2) return false;
+
+  const fallbackSpec = world.sizeTier ? getWorldSizeTierSpec(world.sizeTier) : null;
+  const buildWidth =
+    typeof world.buildWidth === 'number' && world.buildWidth >= 21
+      ? world.buildWidth
+      : fallbackSpec?.buildWidth ?? Math.max(21, (world.width || 28) - HOMEWORLD_LEGACY_V2_SYSTEM_STRIP_WIDTH);
+  const buildHeight =
+    typeof world.buildHeight === 'number' && world.buildHeight >= 20
+      ? world.buildHeight
+      : fallbackSpec?.buildHeight ?? Math.max(20, (world.height || 26) - BEDROCK_ROWS);
+
+  const prevLayout = getHomeworldCenteredLayout(
+    buildWidth,
+    buildHeight,
+    HOMEWORLD_LEGACY_V2_SYSTEM_STRIP_WIDTH
+  );
+  const nextLayout = getHomeworldCenteredLayout(
+    buildWidth,
+    buildHeight,
+    HOMEWORLD_SYSTEM_STRIP_WIDTH
+  );
+
+  // Only perform column insertion when the world currently matches the legacy 7-wide grid width
+  if (world.width === prevLayout.actualWidth) {
+    const oldW = world.width;
+    const oldH = world.height;
+    const newW = nextLayout.actualWidth; // oldW + 2
+    const total = newW * oldH;
+    const seed = world.seed || 1337;
+
+    const fg = new Array<number>(total).fill(ITEM_IDS.AIR);
+    const bg = new Array<number>(total).fill(ITEM_IDS.BG_SKY);
+    const fluidType = new Array<number>(total).fill(0);
+    const fluidLevel = new Array<number>(total).fill(0);
+
+    const oldFluidType = world.fluidType;
+    const oldFluidLevel = world.fluidLevel;
+
+    const mapX = (ox: number): number => {
+      if (ox < prevLayout.systemMinX) return ox;
+      if (ox <= prevLayout.systemMaxX) return ox + 1;
+      return ox + 2;
+    };
+
+    // 1. Copy every existing column verbatim to its remapped X position
+    for (let y = 0; y < oldH; y++) {
+      for (let ox = 0; ox < oldW; ox++) {
+        const nx = mapX(ox);
+        const srcIdx = y * oldW + ox;
+        const dstIdx = y * newW + nx;
+        fg[dstIdx] = world.fg[srcIdx] ?? ITEM_IDS.AIR;
+        bg[dstIdx] = world.bg[srcIdx] ?? ITEM_IDS.BG_SKY;
+        if (oldFluidType) fluidType[dstIdx] = oldFluidType[srcIdx] ?? 0;
+        if (oldFluidLevel) fluidLevel[dstIdx] = oldFluidLevel[srcIdx] ?? 0;
+      }
+    }
+
+    // 2. Populate the two newly inserted outer platform columns (leftmost & rightmost of the 9-wide platform)
+    for (const insertedX of [nextLayout.systemMinX, nextLayout.systemMaxX]) {
+      for (let y = 0; y < oldH; y++) {
+        const dstIdx = y * newW + insertedX;
+        const cell = generateHomeworldTerrainCell(insertedX, y, nextLayout, seed);
+        fg[dstIdx] = cell.fg;
+        bg[dstIdx] = cell.bg;
+      }
+    }
+
+    // 3. Guarantee intact 9-wide platform at y = HOMEWORLD_SURFACE_Y and centered WorldCore/Portal
+    for (let x = nextLayout.systemMinX; x <= nextLayout.systemMaxX; x++) {
+      const idx = HOMEWORLD_SURFACE_Y * newW + x;
+      fg[idx] = x === nextLayout.coreX ? ITEM_IDS.WORLD_CORE : ITEM_IDS.GP_ROCK;
+      bg[idx] = ITEM_IDS.GP_ROCK_BACKGROUND;
+    }
+    fg[nextLayout.portalY * newW + nextLayout.portalX] = ITEM_IDS.ENTRANCE_PORTAL;
+
+    world.width = newW;
+    world.buildWidth = buildWidth;
+    world.buildHeight = buildHeight;
+    world.fg = fg;
+    world.bg = bg;
+    world.fluidType = fluidType;
+    world.fluidLevel = fluidLevel;
+
+    remapHomeworldEntitiesWithFn(world, mapX);
+  }
+
+  world.homeworldSchemaVersion = HOMEWORLD_SCHEMA_VERSION;
+  return true;
 }
 
 export function createMatteragenInstanceId(nowMs = Date.now()): string {

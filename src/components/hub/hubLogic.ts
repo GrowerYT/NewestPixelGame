@@ -1,73 +1,232 @@
 import type { AchievementDefinition, GemStoreListing, PlayerStatKey } from '../../game/catalog.ts';
-import { getItemDef, RETIRED_ITEM_IDS } from '../../game/catalog.ts';
+import { getItemDef, ITEM_IDS, RETIRED_ITEM_IDS } from '../../game/catalog.ts';
 
-export type HubPageId = 'world' | 'marketplace' | 'profile';
-export type HubProfileViewId = 'overview' | 'wardrobe' | 'achievements' | 'settings';
+export type HubPageId = 'overview' | 'marketplace' | 'profile';
+export type HubProfileViewId = 'overview' | 'masteries' | 'wardrobe' | 'achievements' | 'settings';
 export type HubAchievementFilterId = 'all' | 'ready' | 'in_progress' | 'claimed';
 export type SlideDirection = 'left' | 'right';
 export type MarketplaceStoreId =
   | 'farmers_market'
+  | 'world_construction'
+  | 'special_wardrobe';
+export type MarketplaceCategoryId =
+  | 'crop_seeds'
+  | 'farming_toolshed'
+  | 'consumable_boosting'
+  | 'provider_facilities'
+  | 'workstation_facilities'
   | 'world_utilities'
-  | 'equipment_smithy'
-  | 'adventure_tradesman';
+  | 'decorating';
+export type MarketplaceCurrency = 'alterbits' | 'gems';
 
 export interface MarketplaceStoreMeta {
   id: MarketplaceStoreId;
   title: string;
   shortTitle: string;
   subtitle: string;
-  accentTone: 'emerald' | 'sky' | 'amber' | 'violet';
-  highlightText: string;
+  accentTone: 'emerald' | 'sky' | 'amber';
+  /** Whether tapping this storefront opens a category selector homepage (true) or a direct single catalog page (false). */
+  hasCategories: boolean;
+  /** Default single currency for direct-catalog storefronts (stores with categories derive their supported currencies from their categories). */
+  defaultCurrency: MarketplaceCurrency;
+}
+
+export interface MarketplaceCategoryMeta {
+  id: MarketplaceCategoryId;
+  storeId: MarketplaceStoreId;
+  title: string;
+  subtitle: string;
+  currency: MarketplaceCurrency;
+  iconItemId: number;
+  comingSoon?: boolean;
 }
 
 export const MARKETPLACE_STORES: readonly MarketplaceStoreMeta[] = [
   {
     id: 'farmers_market',
     title: "Farmer's Market",
-    shortTitle: 'Farm Market',
-    subtitle: '20 botanical seeds, harvest crop selling stand, Farming Hoe, Seed Pots & fertilizers.',
+    shortTitle: "Farmer's Market",
+    subtitle: 'Crop seeds, farming tools, and plant-boosting consumables.',
     accentTone: 'emerald',
-    highlightText: 'Digibits & Gems',
+    hasCategories: true,
+    defaultCurrency: 'alterbits',
   },
   {
-    id: 'world_utilities',
-    title: 'World Utilities',
-    shortTitle: 'World Tech',
-    subtitle: 'Matteragen engines, ATM, Scenic Modulator, Shifter Orbs & architectural block packs.',
+    id: 'world_construction',
+    title: 'World & Construction',
+    shortTitle: 'World & Build',
+    subtitle: 'Provider facilities, workstations, world utilities, and decorating packs.',
     accentTone: 'sky',
-    highlightText: 'Hardware & Scenery',
+    hasCategories: true,
+    defaultCurrency: 'gems',
   },
   {
-    id: 'equipment_smithy',
-    title: 'Equipment Smithy',
-    shortTitle: 'Smithy Gear',
-    subtitle: 'Knight armor sets, winged flight packs, elemental auras, EVA suits & Backpack expansion.',
+    id: 'special_wardrobe',
+    title: 'Special Wardrobe',
+    shortTitle: 'Special Wardrobe',
+    subtitle: 'Special-effect wearables, armor sets, wings, and backpack capacity upgrades.',
     accentTone: 'amber',
-    highlightText: 'Wearables & Storage',
-  },
-  {
-    id: 'adventure_tradesman',
-    title: 'Adventure Tradesman',
-    shortTitle: 'Tradesman',
-    subtitle: 'Specialty frontier caches, cosmic bundles & upcoming expedition shelves.',
-    accentTone: 'violet',
-    highlightText: 'Frontier Curios',
+    hasCategories: false,
+    defaultCurrency: 'gems',
   },
 ];
 
-const ADVENTURE_LISTING_IDS = new Set([
-  'store_scifi_infusion_hull',
-  'store_scifi_infusion_command',
-  'store_orbital_pioneer_supply',
+export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategoryMeta[] = [
+  {
+    id: 'crop_seeds',
+    storeId: 'farmers_market',
+    title: 'Crop Seeds',
+    subtitle: 'All buyable plantable crop seeds across every mastery tier.',
+    currency: 'alterbits',
+    iconItemId: ITEM_IDS.CROP_SEED_TURNIP,
+  },
+  {
+    id: 'farming_toolshed',
+    storeId: 'farmers_market',
+    title: 'Farming Toolshed',
+    subtitle: 'Farming Hoe and wearable farming improvement tools.',
+    currency: 'alterbits',
+    iconItemId: ITEM_IDS.FARMING_HOE,
+  },
+  {
+    id: 'consumable_boosting',
+    storeId: 'farmers_market',
+    title: 'Consumable Boosting',
+    subtitle: 'Fertilizers and plant-boosting consumables for growth & harvest yield.',
+    currency: 'alterbits',
+    iconItemId: ITEM_IDS.FERTILIZER_RAPID_BLOOM,
+  },
+  {
+    id: 'provider_facilities',
+    storeId: 'world_construction',
+    title: 'Provider Facilities',
+    subtitle: 'Matteragen Engines, Gem ATM Machine, and Seed Pot growboxes.',
+    currency: 'gems',
+    iconItemId: ITEM_IDS.MATTERAGEN_BOTANICAL,
+  },
+  {
+    id: 'workstation_facilities',
+    storeId: 'world_construction',
+    title: 'Workstation Facilities',
+    subtitle: 'Dedicated crafting and processing workstations.',
+    currency: 'gems',
+    iconItemId: ITEM_IDS.STONE_FURNACE,
+    comingSoon: true,
+  },
+  {
+    id: 'world_utilities',
+    storeId: 'world_construction',
+    title: 'World Utilities',
+    subtitle: 'Scenic Modulator, Shifter Orbs, and atmospheric supply kits.',
+    currency: 'gems',
+    iconItemId: ITEM_IDS.SCENIC_MODULATOR,
+  },
+  {
+    id: 'decorating',
+    storeId: 'world_construction',
+    title: 'Decorating',
+    subtitle: 'Display Blocks, Mannequins, architectural packs, and paint bundles.',
+    currency: 'gems',
+    iconItemId: ITEM_IDS.DISPLAY_BLOCK,
+  },
+];
+
+export const MARKETPLACE_CURRENCY_META: Record<
+  MarketplaceCurrency,
+  { id: MarketplaceCurrency; label: string; shortLabel: string; accentTone: 'amber' | 'rose' }
+> = {
+  alterbits: {
+    id: 'alterbits',
+    label: 'Digibits',
+    shortLabel: 'DB',
+    accentTone: 'amber',
+  },
+  gems: {
+    id: 'gems',
+    label: 'Gems',
+    shortLabel: 'Gems',
+    accentTone: 'rose',
+  },
+};
+
+export function getStoreCategories(
+  storeId: MarketplaceStoreId
+): readonly MarketplaceCategoryMeta[] {
+  return MARKETPLACE_CATEGORIES.filter((c) => c.storeId === storeId);
+}
+
+export function getCategoryMeta(
+  categoryId: MarketplaceCategoryId
+): MarketplaceCategoryMeta | undefined {
+  return MARKETPLACE_CATEGORIES.find((c) => c.id === categoryId);
+}
+
+/**
+ * Derives all currencies supported across a storefront's categories (or its single catalog currency).
+ * Storefront homepages display these balances read-only; each individual category enforces strictly one currency.
+ */
+export function getStoreSupportedCurrencies(
+  storeId: MarketplaceStoreId
+): readonly MarketplaceCurrency[] {
+  const categories = getStoreCategories(storeId);
+  if (categories.length > 0) {
+    const seen = new Set<MarketplaceCurrency>();
+    const ordered: MarketplaceCurrency[] = [];
+    for (const cat of categories) {
+      if (!seen.has(cat.currency)) {
+        seen.add(cat.currency);
+        ordered.push(cat.currency);
+      }
+    }
+    return ordered;
+  }
+  const store = MARKETPLACE_STORES.find((s) => s.id === storeId);
+  return [store?.defaultCurrency ?? 'gems'];
+}
+
+export function resolveListingCurrency(_listing: GemStoreListing): MarketplaceCurrency {
+  return 'gems';
+}
+
+const PROVIDER_FACILITY_IDS = new Set<string>([
+  'store_matteragen_botanical',
+  'store_matteragen_geomineral',
+  'store_matteragen_luminescent',
+  'store_matteragen_arcane',
+  'store_matteragen_cosmic',
+  'store_atm_machine',
+  'store_seed_pot',
+  'store_seed_pot_bundle',
+]);
+
+const WORLD_UTILITY_IDS = new Set<string>([
+  'store_scenic_modulator',
   'store_shifter_cosmic_collection',
+  'store_orbital_pioneer_supply',
 ]);
 
 export function resolveListingMarketplaceStore(listing: GemStoreListing): MarketplaceStoreId {
-  if (ADVENTURE_LISTING_IDS.has(listing.id)) return 'adventure_tradesman';
-  if (listing.section === 'seeds') return 'farmers_market';
-  if (listing.section === 'wearables') return 'equipment_smithy';
-  if (listing.section === 'tools') return 'adventure_tradesman';
-  return 'world_utilities';
+  if (listing.section === 'wearables') {
+    return 'special_wardrobe';
+  }
+  return 'world_construction';
+}
+
+/**
+ * Classifies every Gem Store listing belonging to a categorized storefront into its exact single-currency category.
+ * Returns null for direct-catalog storefronts (`special_wardrobe`).
+ */
+export function resolveListingMarketplaceCategory(
+  listing: GemStoreListing
+): MarketplaceCategoryId | null {
+  if (listing.section === 'wearables') return null;
+  if (PROVIDER_FACILITY_IDS.has(listing.id) || listing.section === 'seeds') {
+    return 'provider_facilities';
+  }
+  if (WORLD_UTILITY_IDS.has(listing.id) || listing.id.startsWith('store_shifter_orb_')) {
+    return 'world_utilities';
+  }
+  return 'decorating';
 }
 
 export function getListingsForMarketplaceStore(
@@ -77,9 +236,59 @@ export function getListingsForMarketplaceStore(
   return listings.filter((l) => resolveListingMarketplaceStore(l) === storeId);
 }
 
-export const HUB_PAGE_ORDER: readonly HubPageId[] = ['world', 'marketplace', 'profile'];
+export function getListingsForMarketplaceCategory(
+  listings: readonly GemStoreListing[],
+  categoryId: MarketplaceCategoryId
+): GemStoreListing[] {
+  const meta = getCategoryMeta(categoryId);
+  if (!meta || meta.comingSoon) return [];
+  return listings.filter(
+    (l) =>
+      resolveListingMarketplaceCategory(l) === categoryId &&
+      resolveListingCurrency(l) === meta.currency
+  );
+}
+
+export function normalizePurchaseQty(rawQty: number, maxQty = 99): number {
+  const safeMax = Math.max(1, Math.floor(maxQty));
+  if (!Number.isFinite(rawQty)) return 1;
+  return Math.max(1, Math.min(safeMax, Math.floor(rawQty)));
+}
+
+export interface PurchasePreview {
+  qty: number;
+  unitPrice: number;
+  totalCost: number;
+  currentBalance: number;
+  remainingBalance: number;
+  canAfford: boolean;
+}
+
+export function computePurchasePreview(
+  unitPrice: number,
+  rawQty: number,
+  currentBalance: number,
+  maxQty = 99
+): PurchasePreview {
+  const qty = normalizePurchaseQty(rawQty, maxQty);
+  const safeUnitPrice = Math.max(0, Math.floor(unitPrice));
+  const safeBalance = Math.max(0, Math.floor(currentBalance));
+  const totalCost = safeUnitPrice * qty;
+  const remainingBalance = safeBalance - totalCost;
+  return {
+    qty,
+    unitPrice: safeUnitPrice,
+    totalCost,
+    currentBalance: safeBalance,
+    remainingBalance,
+    canAfford: safeBalance >= totalCost,
+  };
+}
+
+export const HUB_PAGE_ORDER: readonly HubPageId[] = ['overview', 'marketplace', 'profile'];
 export const HUB_PROFILE_VIEW_ORDER: readonly HubProfileViewId[] = [
   'overview',
+  'masteries',
   'wardrobe',
   'achievements',
   'settings',

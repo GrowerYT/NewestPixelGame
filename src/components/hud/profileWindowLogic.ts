@@ -93,9 +93,12 @@ export function getOwnedItemsForQuickAssignSlot(
   if (slotKey === 'bait') {
     return inventory.filter((slot) => slot.qty > 0 && isBaitOrLureItem(slot.itemId));
   }
-  return inventory.filter(
-    (slot) => slot.qty > 0 && getWardrobeSlotForItem(slot.itemId) === slotKey
-  );
+  return inventory.filter((slot) => {
+    if (slot.qty <= 0) return false;
+    const raw = getWardrobeSlotForItem(slot.itemId);
+    const normalized = raw === 'hair' ? 'head' : raw;
+    return normalized === slotKey;
+  });
 }
 
 const CORE_CATEGORY_KEYS: ReadonlySet<string> = new Set(
@@ -118,7 +121,8 @@ export function getEquipmentQuickViewState(
       ownedCounts.set('bait', (ownedCounts.get('bait') ?? 0) + 1);
       continue;
     }
-    const cat = getWardrobeSlotForItem(inv.itemId);
+    const rawCat = getWardrobeSlotForItem(inv.itemId);
+    const cat = rawCat === 'hair' ? 'head' : rawCat;
     if (cat && CORE_CATEGORY_KEYS.has(cat)) {
       const slotKey = cat as WardrobeCategoryKey;
       ownedCounts.set(slotKey, (ownedCounts.get(slotKey) ?? 0) + 1);

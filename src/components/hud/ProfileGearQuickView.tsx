@@ -428,11 +428,11 @@ export const ProfileGearQuickView: React.FC<ProfileGearQuickViewProps> = ({
                 className="shrink-0 flex flex-col items-center justify-center px-0.5 pw-bait-link-enter"
               >
                 <div className="flex items-center">
-                  <span className="w-1 h-[2px] bg-[#22d3ee]/80 rounded-full" />
-                  <span className="w-5 h-5 rounded-full bg-[#06283d] border border-[#22d3ee]/75 flex items-center justify-center text-[#67e8f9] shadow-[0_0_8px_rgba(34,211,238,0.45)]">
+                  <span className="w-1 h-[2px] bg-[#22d3ee]/80 rounded-[1px]" />
+                  <span className="w-5 h-5 rounded-[5px] bg-[#06283d] border border-[#22d3ee]/75 flex items-center justify-center text-[#67e8f9] shadow-[0_0_8px_rgba(34,211,238,0.45)]">
                     <Link2 className="w-2.5 h-2.5" />
                   </span>
-                  <span className="w-1 h-[2px] bg-[#22d3ee]/80 rounded-full" />
+                  <span className="w-1 h-[2px] bg-[#22d3ee]/80 rounded-[1px]" />
                 </div>
                 <span className="text-[7.5px] font-bold uppercase tracking-wider text-[#67e8f9]/90 mt-0.5 leading-none">
                   Rig
@@ -475,12 +475,12 @@ export const ProfileGearQuickView: React.FC<ProfileGearQuickViewProps> = ({
           key={`qa-${selectedSlot}`}
           data-testid="profile-gear-quick-assign"
           data-slot={selectedSlot}
-          className={`pw-quick-assign-enter rounded-[10px] border p-2.5 flex flex-col gap-2 ${
+          className={`pw-quick-assign-enter alteria-card-textured p-2.5 flex flex-col gap-2 ${
             selectedSlot === 'bait'
-              ? 'bg-[#051b2b]/95 border-[#22d3ee]/55'
+              ? 'border-[#22d3ee]/55'
               : isAdmin
-                ? 'bg-[#1c0c13]/95 border-[#f5b942]/45'
-                : 'bg-[#061428]/95 border-[#38bdf8]/45'
+                ? 'alteria-card-textured--gold'
+                : 'border-[#38bdf8]/45'
           }`}
         >
           {/* Tray Header + Current Worn Status */}
@@ -549,7 +549,7 @@ export const ProfileGearQuickView: React.FC<ProfileGearQuickViewProps> = ({
                 type="button"
                 aria-label="Close quick assign"
                 onClick={() => setRawSelectedSlot(null)}
-                className="hub-press-btn w-6 h-6 rounded-full border border-white/15 bg-white/5 hover:bg-white/12 text-[#cbd5e1] flex items-center justify-center cursor-pointer"
+                className="hub-press-btn w-7 h-7 rounded-[6px] border border-white/18 bg-[#0b1b36] hover:border-[#38bdf8] text-[#cbd5e1] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -583,16 +583,16 @@ export const ProfileGearQuickView: React.FC<ProfileGearQuickViewProps> = ({
                     type="button"
                     data-testid={`profile-gear-assign-item-${slot.itemId}`}
                     onClick={() => onEquipWearable(slot.itemId)}
-                    className={`hub-press-btn min-h-[40px] rounded-[8px] border px-2 py-1 flex items-center justify-between gap-2 text-left transition-all duration-150 cursor-pointer hover:brightness-[1.08] ${
+                    className={`hub-press-btn pixel-slot min-h-[40px] rounded-[8px] border px-2 py-1 flex items-center justify-between gap-2 text-left transition-all duration-150 cursor-pointer hover:brightness-[1.08] ${
                       isEquippedHere
                         ? selectedSlot === 'bait'
-                          ? 'bg-[#0a3247]/95 border-[#22d3ee] text-[#ecfeff]'
+                          ? 'alteria-slot-active-cyan text-[#ecfeff]'
                           : isAdmin
-                            ? 'bg-[#3b1c20]/95 border-[#fde047] text-[#fef9c3]'
-                            : 'bg-[#0e365c]/95 border-[#38bdf8] text-[#f0f9ff]'
+                            ? 'alteria-slot-active-gold text-[#fef9c3]'
+                            : 'alteria-slot-equipped text-[#f0f9ff]'
                         : isAdmin
                           ? 'bg-[#14080e]/90 border-[#6b3c28]/55 text-[#f3e8d8]'
-                          : 'bg-[#08192e]/90 border-[#214266]/70 text-[#e2eefb]'
+                          : 'alteria-subcard-textured text-[#e2eefb]'
                     }`}
                   >
                     <span className="flex items-center gap-2 min-w-0">

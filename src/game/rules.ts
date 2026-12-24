@@ -436,9 +436,6 @@ export function canBreakTile(
   if (adminEdit ? ty >= worldHeight(world) - 1 : isBedrockRowWorld(world, ty)) {
     return { ok: false, reason: 'Bedrock is indestructible.' };
   }
-  if (!adminEdit && isIndestructiblePregenTile(world, tx, ty)) {
-    return { ok: false, reason: 'Pregenerated foundation is indestructible.' };
-  }
   if (!adminEdit && getEntrancePortalAt(world, tx, ty)) {
     return { ok: false, reason: '1×2 Entrance Portal is indestructible.' };
   }
@@ -450,13 +447,24 @@ export function canBreakTile(
     return { ok: false, reason: 'This NPC structure cannot be broken.' };
   }
 
+  const idx = tileIndexIn(world, tx, ty);
+  const fgId = world.fg[idx];
+
+  // One-time Starter Supply Lootbox rests inside the 2-row reserved system zone and may be claimed by the World Owner.
+  if (!adminEdit && isIndestructiblePregenTile(world, tx, ty)) {
+    if (fgId === ITEM_IDS.STARTER_LOOTBOX) {
+      if (!world.worldLock || world.worldLock.ownerId !== player.id) {
+        return { ok: false, reason: 'Only the World Owner can open the Starter Supply Lootbox.' };
+      }
+      return { ok: true, layer: 'fg' };
+    }
+    return { ok: false, reason: 'Protected system area is indestructible.' };
+  }
+
   const key = `${tx},${ty}`;
   if (world.plants[key]) {
     return { ok: true, layer: 'plant' };
   }
-
-  const idx = tileIndexIn(world, tx, ty);
-  const fgId = world.fg[idx];
   if (fgId !== ITEM_IDS.AIR) {
     if (!adminEdit) {
       if (fgId === ITEM_IDS.WORLD_CORE) {

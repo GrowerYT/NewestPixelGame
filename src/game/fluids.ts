@@ -1,4 +1,5 @@
 import { isForegroundSolid, ITEM_IDS } from './catalog.ts';
+import { isHomeworldProtectedSystemTile } from './homeworld.ts';
 import type { WorldState } from './worldGen.ts';
 
 export interface FluidDelta {
@@ -160,6 +161,13 @@ export function stepFluidFrontier(
 
     const idx = ty * w + tx;
     const fgId = world.fg[idx];
+
+    if (isHomeworldProtectedSystemTile(world, tx, ty)) {
+      if (fluidLevel[idx] > 0 || fluidType[idx] > 0) {
+        setFluidCell(tx, ty, 0, 0);
+      }
+      continue;
+    }
 
     if (
       fgId === ITEM_IDS.WATER_SOURCE ||

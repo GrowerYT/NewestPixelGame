@@ -6,7 +6,7 @@ import {
   tileIndexIn,
 } from './rules.ts';
 import type { WorldState } from './worldGen.ts';
-import { getProviderStatus, isHomeworldV2 } from './homeworld.ts';
+import { getProviderStatus } from './homeworld.ts';
 
 export interface SmartContextAction {
   tx: number;
@@ -48,16 +48,8 @@ export const INTERACTIVE_TILE_REGISTRY: readonly InteractiveTileBehavior[] = [
     matches: (ctx) => ctx.fgId === ITEM_IDS.WORLD_CORE,
     isSpecialBlock: true,
     blocksBreakRay: true,
-    smartInteractOnTap: () => true,
-    inspectOnBlockedBreak: true,
-    getSmartContext: ({ world, tx, ty }) => ({
-      tx,
-      ty,
-      label: isHomeworldV2(world) ? 'Homeworld Core' : 'WorldCore',
-      verb: isHomeworldV2(world) ? 'Manage' : 'Inspect',
-      tone: 'gold',
-      actionKind: 'inspect',
-    }),
+    smartInteractOnTap: () => false,
+    inspectOnBlockedBreak: false,
   },
   {
     id: 'atm_machine',

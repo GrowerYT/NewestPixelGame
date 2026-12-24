@@ -435,12 +435,12 @@ export function generateWorld(
   const seed = hashWorldSeed(normalized);
   const rand = createRng(seed);
 
-  // Personal Homeworld v2 Generation: Centered 7-Wide System Plaza + Tier 1 21×20 Split Buildable Wings
-  // Total actual dimensions at Tier 1: 28 × 26 (left 0..9 + center system 10..16 + right 17..27; 20 playable + 6 bedrock tall)
+  // Personal Homeworld v3 Generation: Centered 9-Wide Compact System Platform + Tier 1 21×20 Split Buildable Wings
+  // Total actual dimensions at Tier 1: 30 × 26 (left 0..9 + center platform 10..18 + right 19..29; 20 playable + 6 bedrock tall)
   if (options?.isPersonalWorld) {
     const tier1 = getWorldSizeTierSpec(1);
     const layout = getHomeworldCenteredLayout(tier1.buildWidth, tier1.buildHeight);
-    const pWidth = layout.actualWidth; // 28
+    const pWidth = layout.actualWidth; // 30
     const pHeight = layout.actualHeight; // 26
     const pTileCount = pWidth * pHeight;
     const pFg = new Array<number>(pTileCount).fill(ITEM_IDS.AIR);

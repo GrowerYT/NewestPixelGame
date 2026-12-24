@@ -375,14 +375,14 @@ export const SystemResponseModal: React.FC<SystemResponseModalProps> = ({
       aria-modal="true"
       aria-labelledby="system-response-title"
       aria-describedby="system-response-desc"
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#030816]/82 backdrop-blur-xs p-4 pointer-events-auto hud-backdrop-enter"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#030816]/86 p-4 pointer-events-auto hud-backdrop-enter"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onDismiss();
       }}
     >
       <div className="pixel-box hud-admin-frame w-full max-w-sm rounded-xl border-2 border-[#f59e0b]/75 bg-gradient-to-b from-[#13203d] via-[#0b152c] to-[#060c1b] p-5 text-center shadow-[0_20px_60px_rgba(0,0,0,0.85)] hud-subview-enter">
-        <div className="mx-auto mb-2.5 inline-flex items-center gap-1.5 rounded border border-[#fbbf24]/55 bg-[#422006]/85 px-2.5 py-1 font-pixel text-[9px] tracking-widest uppercase text-[#fde047]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#fbbf24]" />
+        <div className="mx-auto mb-2.5 inline-flex items-center gap-1.5 rounded-[5px] border border-[#fbbf24]/55 bg-[#422006]/85 px-2.5 py-1 font-pixel text-[9px] tracking-widest uppercase text-[#fde047]">
+          <span className="h-1.5 w-1.5 rounded-[1px] bg-[#fbbf24]" />
           {badgeLabel}
         </div>
 

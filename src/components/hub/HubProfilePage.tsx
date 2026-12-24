@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Award,
   Check,
   CheckCircle2,
@@ -9,23 +10,26 @@ import {
   Gamepad2,
   Pencil,
   Settings,
+  Shield,
   Shirt,
+  Sparkles,
   Trash2,
   Upload,
   User,
   Vibrate,
   Volume2,
   VolumeX,
+  Wrench,
   X,
 } from 'lucide-react';
-import { ACHIEVEMENTS, type PlayerStatKey } from '../../game/catalog.ts';
+import { ACHIEVEMENTS, CROP_SPECS, ITEM_IDS, type PlayerStatKey } from '../../game/catalog.ts';
 import type { GameConfig } from '../../game/config.ts';
 import { formatHudNumber } from '../../game/format.ts';
 import type { InventorySlot, UserRole } from '../../game/network.ts';
 import type { BackupPreviewSummary } from '../../game/offline/localVirtualServer.ts';
 import { sanitizeExplorerName } from '../../game/offline/localVirtualServer.ts';
-import type { EquippedWearables } from '../../game/pixelArt.ts';
-import { masteryXpForNextLevel } from '../../game/rules.ts';
+import { getItemIconUrl, type EquippedWearables } from '../../game/pixelArt.ts';
+import { getCropMasteryRequiredLevel, masteryXpForNextLevel } from '../../game/rules.ts';
 import { AnimatedCurrencyValue } from '../AnimatedCurrencyValue.tsx';
 import { DigiBitsIcon } from '../DigiBitsIcon.tsx';
 import { PixobyteIcon } from '../PixobyteIcon.tsx';
@@ -34,6 +38,7 @@ import { MasteryCoinMedallionIcon } from '../hud/masteryCoinIcons.tsx';
 import { ProfileGearQuickView } from '../hud/ProfileGearQuickView.tsx';
 import { SegmentedExperienceBar } from '../hud/profileHudTextures.tsx';
 import { RoleBadgeIcon } from '../hud/RoleBadgeIcon.tsx';
+import { PixelCornerRivets } from '../ui/PixelUiTextures.tsx';
 import { HubAvatarStage } from './HubAvatarStage.tsx';
 import {
   computeSafeProgressPct,
@@ -72,6 +77,8 @@ export interface HubProfilePageProps {
   muted: boolean;
   hapticsEnabled: boolean;
   touchEnabled: boolean;
+  developerModeEnabled?: boolean;
+  showFpsHz?: boolean;
   isPortrait: boolean;
   compactLandscape?: boolean;
   compactWidth?: boolean;
@@ -83,6 +90,9 @@ export interface HubProfilePageProps {
   onToggleMute: () => void;
   onToggleHaptics: () => void;
   onToggleTouch: () => void;
+  onToggleDeveloperMode?: () => void;
+  onToggleShowFpsHz?: () => void;
+  onOpenDeveloperTools?: () => void;
   onExportBackup: () => Promise<void>;
   onPreviewBackup: (
     jsonText: string
@@ -98,6 +108,7 @@ const PROFILE_VIEWS: ReadonlyArray<{
   icon: React.FC<{ className?: string }>;
 }> = [
   { id: 'overview', label: 'Overview', icon: User },
+  { id: 'masteries', label: 'Masteries', icon: Sparkles },
   { id: 'wardrobe', label: 'Wardrobe', icon: Shirt },
   { id: 'achievements', label: 'Achievements', icon: Award },
   { id: 'settings', label: 'Settings', icon: Settings },
@@ -126,7 +137,7 @@ const AnimatedToggleRow: React.FC<{
     aria-label={label}
     data-testid={testId}
     onClick={onToggle}
-    className={`w-full text-left rounded-[10px] border border-[#36628f]/50 hover:border-[#38bdf8]/75 active:bg-[#0a1d3b] bg-[#061128]/88 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#38bdf8] ${
+    className={`w-full text-left alteria-subcard-textured hover:border-[#38bdf8]/80 active:bg-[#0a1d3b] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#38bdf8] ${
       compact
         ? 'min-h-[44px] px-2.5 py-1.5 gap-2'
         : 'min-h-[48px] px-3 py-2 sm:px-3.5 sm:py-2.5 gap-3'
@@ -136,7 +147,7 @@ const AnimatedToggleRow: React.FC<{
       <span
         className={`${
           compact ? 'w-7 h-7' : 'w-8 h-8'
-        } rounded-[8px] border border-[#36628f]/55 bg-[#0a1c3d] flex items-center justify-center text-[#7dd3fc] shrink-0`}
+        } rounded-[7px] border border-[#36628f]/65 bg-[#091c3a] flex items-center justify-center text-[#7dd3fc] shrink-0 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]`}
       >
         {icon}
       </span>
@@ -157,15 +168,17 @@ const AnimatedToggleRow: React.FC<{
     </div>
     <span
       aria-hidden="true"
-      className={`hub-toggle-track relative shrink-0 w-11 h-6 rounded-full border flex items-center ${
+      className={`hub-toggle-track relative shrink-0 w-11 h-6 rounded-[6px] border flex items-center ${
         checked
-          ? 'bg-[#0ea5e9]/35 border-[#38bdf8] shadow-[0_0_12px_rgba(56,189,248,0.28)]'
-          : 'bg-[#09152b] border-[#36628f]/65'
+          ? 'bg-[#0ea5e9]/35 border-[#38bdf8] shadow-[inset_0_1px_0_rgba(186,230,253,0.28),0_0_10px_rgba(56,189,248,0.25)]'
+          : 'bg-[#09152b] border-[#36628f]/70'
       }`}
     >
       <span
-        className={`hub-toggle-thumb block w-4 h-4 rounded-full shadow-sm ${
-          checked ? 'translate-x-[22px] bg-[#7dd3fc]' : 'translate-x-[3px] bg-[#64748b]'
+        className={`hub-toggle-thumb block w-4 h-4 rounded-[4px] border shadow-sm ${
+          checked
+            ? 'translate-x-[22px] bg-[#7dd3fc] border-[#e0f2fe]/70'
+            : 'translate-x-[3px] bg-[#64748b] border-[#94a3b8]/45'
         }`}
       />
     </span>
@@ -194,6 +207,8 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
   muted,
   hapticsEnabled,
   touchEnabled,
+  developerModeEnabled = false,
+  showFpsHz = true,
   isPortrait,
   compactLandscape = false,
   compactWidth = false,
@@ -205,6 +220,9 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
   onToggleMute,
   onToggleHaptics,
   onToggleTouch,
+  onToggleDeveloperMode,
+  onToggleShowFpsHz,
+  onOpenDeveloperTools,
   onExportBackup,
   onPreviewBackup,
   onImportBackup,
@@ -268,6 +286,24 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
     gameConfig.datasets?.farmablockMastery ?? 'farmablock'
   );
   const farmPct = computeSafeProgressPct(farmablockMasteryXp, farmNextXp);
+
+  const cropUnlockRoadmap = useMemo(
+    () =>
+      CROP_SPECS.map((spec) => {
+        const requiredLevel = getCropMasteryRequiredLevel(spec.seedId);
+        return {
+          spec,
+          requiredLevel,
+          unlocked: cropMasteryLevel >= requiredLevel,
+        };
+      }),
+    [cropMasteryLevel]
+  );
+
+  const unlockedCropCount = useMemo(
+    () => cropUnlockRoadmap.filter((entry) => entry.unlocked).length,
+    [cropUnlockRoadmap]
+  );
 
   const handleSelectView = (next: HubProfileViewId) => {
     if (next === activeView) return;
@@ -372,10 +408,11 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
     >
       {/* Persistent Explorer Pedestal */}
       <div
-        className={`hub-surface ${
+        className={`alteria-card-textured relative overflow-hidden ${
           compactLandscape ? 'px-2.5 py-1.5 gap-2' : 'p-2.5 sm:p-3.5 gap-2.5'
         } flex items-center justify-between shrink-0`}
       >
+        <PixelCornerRivets accent="cyan" />
         <div className="flex items-center gap-2.5 min-w-0">
           <HubAvatarStage
             equipped={equipped}
@@ -466,26 +503,26 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
         </div>
 
         <div className="hidden md:flex items-center gap-2 shrink-0 font-mono-num text-xs">
-          <span className="px-2.5 py-1 rounded-[8px] bg-[#061128]/90 border border-[#36628f]/50 inline-flex items-center gap-1.5 text-[#fca5a5] font-bold">
+          <span className="alteria-subcard-textured px-2.5 py-1 inline-flex items-center gap-1.5 text-[#fca5a5] font-bold">
             <AnimatedCurrencyValue value={gems} />
             <RedGemIcon className="w-3.5 h-3.5" />
           </span>
-          <span className="px-2.5 py-1 rounded-[8px] bg-[#061128]/90 border border-[#36628f]/50 inline-flex items-center gap-1.5 text-[#7dd3fc] font-bold">
+          <span className="alteria-subcard-textured px-2.5 py-1 inline-flex items-center gap-1.5 text-[#7dd3fc] font-bold">
             <AnimatedCurrencyValue value={alterbits} />
             <DigiBitsIcon className="w-3.5 h-3.5" />
           </span>
-          <span className="px-2.5 py-1 rounded-[8px] bg-[#061128]/90 border border-[#36628f]/50 inline-flex items-center gap-1.5 text-[#c4b5fd] font-bold">
+          <span className="alteria-subcard-textured px-2.5 py-1 inline-flex items-center gap-1.5 text-[#c4b5fd] font-bold">
             <AnimatedCurrencyValue value={pixobytes} />
             <PixobyteIcon size={14} />
           </span>
         </div>
       </div>
 
-      {/* Sub-navigation Tabs */}
+      {/* Sub-navigation Tabs (5 Sections) */}
       <div
         role="tablist"
         aria-label="Profile Sections"
-        className="grid grid-cols-4 gap-1.5 shrink-0"
+        className="grid grid-cols-5 gap-1 sm:gap-1.5 shrink-0"
       >
         {PROFILE_VIEWS.map(({ id, label, icon: Icon }) => {
           const active = activeView === id;
@@ -498,17 +535,19 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
               data-testid={`hub-profile-tab-${id}`}
               onClick={() => handleSelectView(id)}
               className={`hub-press-btn ${
-                compactLandscape ? 'min-h-[34px] text-[10px]' : 'min-h-[40px] text-[11px] sm:text-xs'
-              } rounded-[9px] border font-pixel flex items-center justify-center gap-1.5 px-2 cursor-pointer transition-colors ${
+                compactLandscape
+                  ? 'min-h-[34px] text-[9.5px]'
+                  : 'min-h-[40px] text-[10px] sm:text-xs'
+              } rounded-[9px] border font-pixel flex items-center justify-center gap-1 sm:gap-1.5 px-1 sm:px-2 cursor-pointer transition-colors ${
                 active
-                  ? 'bg-[#0ea5e9]/22 border-[#38bdf8] text-[#f0f9ff] shadow-[0_0_12px_rgba(56,189,248,0.18)]'
-                  : 'bg-[#061128]/85 border-[#36628f]/45 text-[#96b7d8] hover:text-[#ecf6ff]'
+                  ? 'alteria-slot-active-cyan text-[#f0f9ff]'
+                  : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff] hover:border-[#38bdf8]/65'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{label}</span>
               {id === 'achievements' && readyAchievementsCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#059669] text-[#ecfdf5] text-[9px] font-mono-num font-bold leading-none shrink-0">
+                <span className="px-1.5 py-0.5 rounded-[5px] bg-[#047857] border border-[#6ee7b7]/65 text-[#ecfdf5] text-[9px] font-mono-num font-bold leading-none shrink-0">
                   {readyAchievementsCount}
                 </span>
               )}
@@ -520,14 +559,14 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
       {/* Active Sub-View */}
       <div
         key={`${activeView}-${slideDir}`}
-        className={`flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden rounded-[12px] border border-[#36628f]/40 bg-[#050f24]/82 ${
+        className={`flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden alteria-card-textured ${
           compactLandscape ? 'p-2' : 'p-3 sm:p-4'
         } ${slideDir === 'right' ? 'hub-subview-right' : 'hub-subview-left'}`}
       >
         {activeView === 'overview' && (
           <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto no-scrollbar">
             {/* Level XP */}
-            <div className="rounded-[10px] border border-[#f5b942]/45 bg-[#111526]/88 p-3 flex flex-col gap-1.5 shrink-0">
+            <div className="alteria-card-textured alteria-card-textured--gold p-3 flex flex-col gap-1.5 shrink-0">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-pixel text-[11px] text-[#fde68a]">
                   Explorer Level {formatHudNumber(level)}
@@ -544,9 +583,13 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
               />
             </div>
 
-            {/* Mastery Tracks */}
+            {/* Mastery Quick Summary (opens dedicated Masteries tab) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 shrink-0">
-              <div className="rounded-[10px] border border-[#34d399]/50 bg-[#061f1a]/90 p-2.5 sm:p-3 flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSelectView('masteries')}
+                className="hub-press-btn text-left alteria-card-textured alteria-card-textured--emerald hover:border-[#34d399] p-2.5 sm:p-3 flex flex-col gap-1.5 cursor-pointer"
+              >
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <MasteryCoinMedallionIcon kind="crop_xp" size="sm" />
@@ -564,17 +607,26 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
                   durationMs={700}
                   compact={true}
                 />
-                <div className="text-[10px] font-mono-num text-[#96b7d8]">
-                  {formatHudNumber(cropMasteryXp)} / {formatHudNumber(cropNextXp)} XP
+                <div className="flex items-center justify-between text-[10px] font-mono-num text-[#96b7d8]">
+                  <span>
+                    {formatHudNumber(cropMasteryXp)} / {formatHudNumber(cropNextXp)} XP
+                  </span>
+                  <span className="text-[#6ee7b7]">
+                    {unlockedCropCount}/{CROP_SPECS.length} crops →
+                  </span>
                 </div>
-              </div>
+              </button>
 
-              <div className="rounded-[10px] border border-[#38bdf8]/50 bg-[#06192e]/90 p-2.5 sm:p-3 flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSelectView('masteries')}
+                className="hub-press-btn text-left alteria-card-textured hover:border-[#38bdf8] p-2.5 sm:p-3 flex flex-col gap-1.5 cursor-pointer"
+              >
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <MasteryCoinMedallionIcon kind="farmablock_xp" size="sm" />
                     <span className="text-[11px] sm:text-xs font-bold text-[#7dd3fc] truncate">
-                      Farmablock
+                      Farmablock Mastery
                     </span>
                   </div>
                   <span className="font-mono-num text-[11px] sm:text-xs font-bold text-[#bae6fd]">
@@ -587,10 +639,13 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
                   durationMs={700}
                   compact={true}
                 />
-                <div className="text-[10px] font-mono-num text-[#96b7d8]">
-                  {formatHudNumber(farmablockMasteryXp)} / {formatHudNumber(farmNextXp)} XP
+                <div className="flex items-center justify-between text-[10px] font-mono-num text-[#96b7d8]">
+                  <span>
+                    {formatHudNumber(farmablockMasteryXp)} / {formatHudNumber(farmNextXp)} XP
+                  </span>
+                  <span className="text-[#7dd3fc]">View track →</span>
                 </div>
-              </div>
+              </button>
             </div>
 
             {/* Solo Lifetime Stats */}
@@ -603,7 +658,7 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
               ].map((metric) => (
                 <div
                   key={metric.label}
-                  className="rounded-[10px] border border-[#36628f]/45 bg-[#061128]/85 p-2.5 flex flex-col gap-0.5"
+                  className="alteria-subcard-textured p-2.5 flex flex-col gap-0.5"
                 >
                   <span className="text-[10px] sm:text-[11px] text-[#96b7d8] truncate">
                     {metric.label}
@@ -613,6 +668,176 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
                   </span>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {activeView === 'masteries' && (
+          <div
+            data-testid="hub-profile-masteries-view"
+            className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto no-scrollbar"
+          >
+            {/* Active Mastery Progress Cards */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 shrink-0">
+              {/* Crop Mastery Detail Card */}
+              <div className="alteria-card-textured alteria-card-textured--emerald p-3.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MasteryCoinMedallionIcon kind="crop_xp" size="md" />
+                    <div className="min-w-0">
+                      <div className="font-pixel text-xs text-[#6ee7b7]">Crop Mastery</div>
+                      <div className="text-[11px] text-[#a7d7c5]">
+                        Earned by harvesting crops on tilled plots &amp; Seed Pots.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono-num text-sm font-bold text-[#a7f3d0]">
+                      Lv.{formatHudNumber(cropMasteryLevel)}
+                    </div>
+                    <div className="font-mono-num text-[10px] text-[#6ee7b7]">
+                      {unlockedCropCount}/{CROP_SPECS.length} Unlocked
+                    </div>
+                  </div>
+                </div>
+                <SegmentedExperienceBar
+                  kind="crop_xp"
+                  targetPct={cropPct}
+                  durationMs={700}
+                  compact={compactLandscape}
+                />
+                <div className="flex items-center justify-between text-[11px] font-mono-num text-[#cbe4fa]">
+                  <span>
+                    {formatHudNumber(cropMasteryXp)} / {formatHudNumber(cropNextXp)} XP ({cropPct}%)
+                  </span>
+                  <span className="text-emerald-300">
+                    {formatHudNumber(Math.max(0, cropNextXp - cropMasteryXp))} XP to Lv.
+                    {formatHudNumber(cropMasteryLevel + 1)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Farmablock Mastery Detail Card */}
+              <div className="alteria-card-textured p-3.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MasteryCoinMedallionIcon kind="farmablock_xp" size="md" />
+                    <div className="min-w-0">
+                      <div className="font-pixel text-xs text-[#7dd3fc]">Farmablock Mastery</div>
+                      <div className="text-[11px] text-[#a6cbe8]">
+                        Earned by breaking Fuelcells, Matteragen yields &amp; farmablocks.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono-num text-sm font-bold text-[#bae6fd]">
+                      Lv.{formatHudNumber(farmablockMasteryLevel)}
+                    </div>
+                    <div className="font-mono-num text-[10px] text-[#7dd3fc]">
+                      Tier {Math.min(5, Math.max(1, Math.ceil(farmablockMasteryLevel / 2)))} Rank
+                    </div>
+                  </div>
+                </div>
+                <SegmentedExperienceBar
+                  kind="farmablock_xp"
+                  targetPct={farmPct}
+                  durationMs={700}
+                  compact={compactLandscape}
+                />
+                <div className="flex items-center justify-between text-[11px] font-mono-num text-[#cbe4fa]">
+                  <span>
+                    {formatHudNumber(farmablockMasteryXp)} / {formatHudNumber(farmNextXp)} XP (
+                    {farmPct}%)
+                  </span>
+                  <span className="text-sky-300">
+                    {formatHudNumber(Math.max(0, farmNextXp - farmablockMasteryXp))} XP to Lv.
+                    {formatHudNumber(farmablockMasteryLevel + 1)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Crop Mastery Seed Unlock Roadmap (Live from CROP_SPECS) */}
+            <div className="alteria-subcard-textured p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-pixel text-[11px] text-[#a7f3d0]">
+                  Farmer&apos;s Market Crop Unlock Roadmap
+                </span>
+                <span className="font-mono-num text-[10px] text-[#96b7d8]">
+                  {unlockedCropCount} of {CROP_SPECS.length} botanical crops available
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                {cropUnlockRoadmap.map(({ spec, requiredLevel, unlocked }) => (
+                  <div
+                    key={spec.seedId}
+                    className={`rounded-[8px] border px-2 py-1.5 flex items-center gap-2 ${
+                      unlocked
+                        ? 'alteria-slot-equipped'
+                        : 'border-[#36628f]/40 bg-[#040d1f]/80 opacity-80'
+                    }`}
+                  >
+                    <img
+                      src={getItemIconUrl(spec.cropItemId)}
+                      alt={spec.name}
+                      className="w-6 h-6 pixelated shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-bold text-[#f0f9ff] truncate">
+                        {spec.name}
+                      </div>
+                      <div className="text-[9.5px] font-mono-num text-[#96b7d8] flex items-center justify-between gap-1">
+                        <span>Lv.{requiredLevel}</span>
+                        <span className={unlocked ? 'text-emerald-300' : 'text-amber-300'}>
+                          {unlocked ? 'Unlocked' : 'Locked'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Matteragen & Farmablock Tier Reference */}
+            <div className="alteria-subcard-textured p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-pixel text-[11px] text-[#7dd3fc]">
+                  Farmablock &amp; Matteragen Progression
+                </span>
+                <span className="font-mono-num text-[10px] text-[#96b7d8]">
+                  Available in World &amp; Construction
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                {[
+                  { tier: 1, name: 'Botanical', itemId: ITEM_IDS.MATTERAGEN_BOTANICAL, fuel: 'Basic' },
+                  { tier: 2, name: 'Geomineral', itemId: ITEM_IDS.MATTERAGEN_GEOMINERAL, fuel: 'Refined' },
+                  { tier: 3, name: 'Luminescent', itemId: ITEM_IDS.MATTERAGEN_LUMINESCENT, fuel: 'High' },
+                  { tier: 4, name: 'Arcane', itemId: ITEM_IDS.MATTERAGEN_ARCANE, fuel: 'Prime' },
+                  { tier: 5, name: 'Cosmic', itemId: ITEM_IDS.MATTERAGEN_COSMIC, fuel: 'Apex' },
+                ].map((m) => (
+                  <div
+                    key={m.tier}
+                    className="rounded-[8px] border border-sky-400/35 bg-[#061830]/85 px-2 py-1.5 flex items-center gap-2"
+                  >
+                    <img
+                      src={getItemIconUrl(m.itemId)}
+                      alt={m.name}
+                      className="w-6 h-6 pixelated shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[10.5px] font-bold text-[#e0f2fe] truncate">
+                        {m.name}
+                      </div>
+                      <div className="text-[9.5px] font-mono-num text-[#7dd3fc]">
+                        Tier {m.tier} · {m.fuel}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -659,8 +884,8 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
                       onClick={() => handleSelectAchFilter(f)}
                       className={`hub-press-btn min-h-[32px] px-2.5 py-1 rounded-[7px] border font-pixel text-[10px] whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-[#0ea5e9]/25 border-[#38bdf8] text-[#f0f9ff]'
-                          : 'bg-[#061024]/85 border-[#36628f]/50 text-[#96b7d8]'
+                          ? 'alteria-slot-active-cyan text-[#f0f9ff]'
+                          : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                       }`}
                     >
                       {ACHIEVEMENT_FILTER_LABELS[f]}
@@ -677,7 +902,7 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
               }`}
             >
               {achPaginated.pageItems.length === 0 ? (
-                <div className="rounded-[10px] border border-[#36628f]/45 bg-[#061128]/80 p-5 text-center text-xs text-[#96b7d8]">
+                <div className="alteria-subcard-textured p-5 text-center text-xs text-[#96b7d8]">
                   No achievements in {ACHIEVEMENT_FILTER_LABELS[achFilter]} yet.
                 </div>
               ) : (
@@ -688,8 +913,8 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
                       claimedAnimId === def.id ? 'hub-reward-pop' : ''
                     } ${
                       ready
-                        ? 'bg-[#07261f]/92 border-[#34d399]/75'
-                        : 'bg-[#061128]/88 border-[#36628f]/50'
+                        ? 'alteria-card-textured alteria-card-textured--emerald'
+                        : 'alteria-subcard-textured'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -722,15 +947,15 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
                             setClaimedAnimId(def.id);
                             onClaimAchievement(def.id);
                           }}
-                          className="hub-press-btn min-h-[32px] px-3 rounded-[8px] border border-[#34d399]/80 bg-[#065f46] hover:bg-[#047857] disabled:opacity-35 font-pixel text-[11px] text-[#ecfdf5] shrink-0 cursor-pointer"
+                          className="hub-press-btn pixel-btn pixel-btn-emerald min-h-[34px] !px-3 disabled:opacity-35 text-[11px] shrink-0"
                         >
                           Claim
                         </button>
                       )}
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[#030814] overflow-hidden">
+                    <div className="h-2 w-full rounded-[4px] bg-[#030814] border border-[#284a70]/55 overflow-hidden">
                       <div
-                        className={`h-full rounded-full ${
+                        className={`h-full rounded-[3px] ${
                           claimed || ready ? 'bg-[#34d399]' : 'bg-[#38bdf8]'
                         }`}
                         style={{ width: `${pct}%` }}
@@ -771,7 +996,7 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
 
         {activeView === 'settings' && (
           <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto no-scrollbar">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 shrink-0">
               <AnimatedToggleRow
                 testId="hub-toggle-sound"
                 label="Sound Effects"
@@ -799,9 +1024,62 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
                 icon={<Gamepad2 className="w-4 h-4" />}
                 onToggle={onToggleTouch}
               />
+              {onToggleShowFpsHz && (
+                <AnimatedToggleRow
+                  testId="hub-toggle-fps-hz"
+                  label="FPS & Hz Display"
+                  description="Live frame rate and panel Hz in HUD"
+                  checked={showFpsHz}
+                  compact={compactLandscape || compactWidth}
+                  icon={<Activity className="w-4 h-4" />}
+                  onToggle={onToggleShowFpsHz}
+                />
+              )}
             </div>
 
-            <div className="rounded-[10px] border border-[#36628f]/45 bg-[#061128]/88 p-3 flex flex-col gap-2.5 shrink-0">
+            {onToggleDeveloperMode && (
+              <div className="alteria-card-textured alteria-card-textured--gold p-3 flex flex-col gap-2.5 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-[#f5b942] shrink-0" />
+                    <span className="font-pixel text-[11px] text-[#fef08a]">
+                      Developer &amp; Admin Tools
+                    </span>
+                  </div>
+                  <span className="alteria-qty-tag px-2 py-0.5 !border-[#f5b942]/65 font-mono-num text-[10px] font-bold uppercase text-[#fde68a]">
+                    {developerModeEnabled ? 'ENABLED' : 'OFF'}
+                  </span>
+                </div>
+                <AnimatedToggleRow
+                  testId="hub-toggle-developer-tools"
+                  label="Developer Tool Panel"
+                  description="Unlock Admin Power Tools, Item Spawner & SysEdit"
+                  checked={developerModeEnabled}
+                  compact={compactLandscape || compactWidth}
+                  icon={<Wrench className="w-4 h-4" />}
+                  onToggle={() => {
+                    onUiClick();
+                    onToggleDeveloperMode();
+                  }}
+                />
+                {developerModeEnabled && onOpenDeveloperTools && (
+                  <button
+                    type="button"
+                    data-testid="hub-open-dev-tools-btn"
+                    onClick={() => {
+                      onUiClick();
+                      onOpenDeveloperTools();
+                    }}
+                    className="hub-press-btn pixel-btn pixel-btn-gold min-h-[42px] px-3.5 py-2 text-xs flex items-center justify-center gap-2"
+                  >
+                    <Shield className="w-4 h-4 shrink-0 text-[#fef08a]" />
+                    <span>Open Admin Power Tools</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="alteria-subcard-textured p-3 flex flex-col gap-2.5 shrink-0">
               <div className="font-pixel text-[11px] text-[#bae6fd]">Local Save Backup</div>
               <input
                 ref={fileInputRef}
@@ -874,7 +1152,7 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
               {backupError && <div className="text-[11px] text-[#fca5a5]">{backupError}</div>}
             </div>
 
-            <div className="rounded-[10px] border border-[#f87171]/45 bg-[#1b0e18]/85 p-3 flex flex-col gap-2 shrink-0">
+            <div className="alteria-card-textured alteria-card-textured--ruby p-3 flex flex-col gap-2 shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-pixel text-[11px] text-[#fca5a5]">Reset Everything</div>

@@ -3,7 +3,6 @@ import {
   Check,
   Download,
   Expand,
-  Globe,
   Pencil,
   Play,
   RotateCcw,
@@ -25,6 +24,7 @@ import { sanitizeWorldName } from '../../game/offline/localVirtualServer.ts';
 import { worldXpForNextLevel } from '../../game/rules.ts';
 import type { WorldState } from '../../game/worldGen.ts';
 import { computeSafeProgressPct } from './hubLogic.ts';
+import { AlteriaCrestEmblem, PixelCornerRivets } from '../ui/PixelUiTextures.tsx';
 
 export interface HubWorldsPageProps {
   world: WorldState | null;
@@ -173,7 +173,8 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
       } overflow-y-auto no-scrollbar`}
     >
       {/* Spotlight Homeworld Card */}
-      <section className="rounded-[14px] border border-[#38bdf8]/50 bg-gradient-to-br from-[#0a1f3e]/95 via-[#06132b]/95 to-[#071832]/95 shadow-[0_14px_38px_rgba(2,6,23,0.72)] overflow-hidden">
+      <section className="alteria-window relative overflow-hidden">
+        <PixelCornerRivets accent="cyan" />
         <div
           className={`${
             compactLandscape ? 'p-3 gap-2.5' : 'p-4 sm:p-5 gap-4'
@@ -181,8 +182,8 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-[12px] bg-[#0b2747] border border-[#38bdf8]/65 flex items-center justify-center shadow-[0_0_24px_rgba(56,189,248,0.22)] shrink-0">
-                <Globe className="w-6 h-6 sm:w-7 sm:h-7 text-[#7dd3fc]" />
+              <div className="alteria-subcard-textured w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center shrink-0">
+                <AlteriaCrestEmblem sizeClass="w-8 h-8 sm:w-9 sm:h-9" accent="gold" />
               </div>
               <div className="min-w-0 flex-1">
                 {!editingName ? (
@@ -263,7 +264,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
           </div>
 
           {/* WorldCore XP Bar */}
-          <div className="rounded-[10px] border border-[#f5b942]/45 bg-[#121629]/85 p-3 flex flex-col gap-1.5">
+          <div className="alteria-card-textured alteria-card-textured--gold p-3 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-pixel text-[11px] text-[#fde68a]">
                 WorldCore Lv.{formatHudNumber(worldLevel)}
@@ -275,10 +276,10 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                 </strong>
               </span>
             </div>
-            <div className="h-2 rounded-full bg-[#040914] border border-[#2c537e]/60 overflow-hidden">
+            <div className="h-2.5 rounded-[4px] bg-[#040914] border border-[#f5b942]/45 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#f59e0b] to-[#fde047] transition-[width] duration-300"
-                style={{ width: `${xpPct}%` }}
+                className="h-full rounded-[2px] bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#fde047] transition-[width] duration-300"
+                style={{ width: `${Math.max(2, xpPct)}%` }}
               />
             </div>
           </div>
@@ -289,7 +290,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
               compactWidth ? 'grid-cols-2' : 'grid-cols-4'
             } gap-2`}
           >
-            <div className="rounded-[10px] border border-[#36628f]/45 bg-[#061128]/90 p-2.5 flex flex-col gap-1">
+            <div className="alteria-subcard-textured p-2.5 flex flex-col gap-1">
               <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
                 <Expand className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
                 <span>Size Tier</span>
@@ -299,7 +300,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
               </div>
             </div>
 
-            <div className="rounded-[10px] border border-[#36628f]/45 bg-[#061128]/90 p-2.5 flex flex-col gap-1">
+            <div className="alteria-subcard-textured p-2.5 flex flex-col gap-1">
               <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
                 <Sprout className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
                 <span>Land Fertility</span>
@@ -309,7 +310,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
               </div>
             </div>
 
-            <div className="rounded-[10px] border border-[#36628f]/45 bg-[#061128]/90 p-2.5 flex flex-col gap-1">
+            <div className="alteria-subcard-textured p-2.5 flex flex-col gap-1">
               <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
                 <Sprout className="w-3.5 h-3.5 text-[#34d399] shrink-0" />
                 <span>Crop Plots</span>
@@ -319,7 +320,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
               </div>
             </div>
 
-            <div className="rounded-[10px] border border-[#36628f]/45 bg-[#061128]/90 p-2.5 flex flex-col gap-1">
+            <div className="alteria-subcard-textured p-2.5 flex flex-col gap-1">
               <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
                 <Zap className="w-3.5 h-3.5 text-[#f5b942] shrink-0" />
                 <span>Generators</span>
@@ -334,7 +335,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
       </section>
 
       {/* World Management Actions: Backup / Restore / Reset World */}
-      <section className="rounded-[12px] border border-[#36628f]/45 bg-[#061128]/88 p-3.5 sm:p-4 flex flex-col gap-3">
+      <section className="alteria-card-textured p-3.5 sm:p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="font-pixel text-xs text-[#ecf6ff]">World Management</h3>

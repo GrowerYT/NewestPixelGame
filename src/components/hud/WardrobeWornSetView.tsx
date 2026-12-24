@@ -415,14 +415,14 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
                     onSelectEmptySlot(cat.key);
                   }
                 }}
-                className={`alteria-wardrobe-socket relative min-h-[56px] sm:min-h-[60px] rounded-[8px] border flex flex-col items-center justify-between px-1.5 py-1.5 transition-colors cursor-pointer select-none ${
+                className={`alteria-wardrobe-socket pixel-slot relative min-h-[56px] sm:min-h-[60px] rounded-[8px] border flex flex-col items-center justify-between px-1.5 py-1.5 transition-colors cursor-pointer select-none ${
                   isAssortmentActive
-                    ? 'bg-[#0c3559] border-[#38bdf8] text-[#e0f2fe] ring-1 ring-[#38bdf8]/75 shadow-[0_0_10px_rgba(56,189,248,0.28)]'
+                    ? 'alteria-slot-active-cyan text-[#e0f2fe]'
                     : isEquipped
-                      ? 'bg-[#052e16]/88 border-[#34d399]/85 hover:border-[#f5b942] shadow-[inset_0_1px_0_rgba(110,231,183,0.28)]'
+                      ? 'alteria-slot-equipped hover:border-[#f5b942]'
                       : isBaitSlot
                         ? 'bg-[#072629]/85 border-[#2dd4bf]/80 hover:border-[#38bdf8] text-[#5eead4]'
-                        : 'bg-[#071326]/92 border-[#2c537e]/85 hover:border-[#38bdf8]/80 text-[#8cb4dc] shadow-[inset_0_1px_0_rgba(125,211,252,0.12)]'
+                        : 'alteria-subcard-textured hover:border-[#38bdf8]/80 text-[#8cb4dc]'
                 }`}
               >
                 {/* Top-right badge: Equipped check or Owned items count */}

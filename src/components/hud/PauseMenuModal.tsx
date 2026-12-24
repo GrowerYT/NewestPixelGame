@@ -13,6 +13,7 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
+  Store,
   Users,
   Vibrate,
   Volume2,
@@ -44,6 +45,7 @@ import { DigiBitsIcon } from '../DigiBitsIcon.tsx';
 import { PixobyteIcon } from '../PixobyteIcon.tsx';
 import { AnimatedCurrencyValue } from '../AnimatedCurrencyValue.tsx';
 import { WindowCloseButton } from '../WindowCloseButton.tsx';
+import { PixelCornerRivets } from '../ui/PixelUiTextures.tsx';
 
 const RoleBadgeIcon: React.FC<{
   kind: 'admin' | 'owner' | 'guest';
@@ -116,7 +118,8 @@ export interface PauseMenuModalProps {
   showReachRing: boolean;
   onResume: () => void;
   onRespawn?: () => void;
-  onOpenPanel: (panel: 'profile' | 'admin' | 'store') => void;
+  onOpenPanel: (panel: 'profile' | 'admin') => void;
+  onOpenMarketplace?: () => void;
   onClaimAchievement?: (achievementId: string) => void;
   onEquipWearable?: (itemId: number) => void;
   onFriendAction?: (
@@ -177,6 +180,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
     onResume,
     onRespawn,
     onOpenPanel,
+    onOpenMarketplace,
     onClaimAchievement,
     onEquipWearable,
     onFriendAction,
@@ -247,9 +251,10 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
           paddingLeft: 'max(0.625rem, env(safe-area-inset-left))',
           paddingRight: 'max(0.625rem, env(safe-area-inset-right))',
         }}
-        className="pointer-events-auto fixed inset-0 z-30 bg-[#040814]/70 backdrop-blur-[4px] flex items-center justify-center sm:p-4"
+        className="pointer-events-auto fixed inset-0 z-30 bg-[#040814]/76 flex items-center justify-center sm:p-4"
       >
-        <div className="w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto pixel-wood-box hud-window-enter p-2.5 sm:p-3 flex flex-col gap-2 text-[#ecf6ff]">
+        <div className="relative w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto pixel-wood-box hud-window-enter p-2.5 sm:p-3 flex flex-col gap-2 text-[#ecf6ff]">
+          <PixelCornerRivets accent="cyan" />
           {/* Unified Header with Back navigation + Gem Ticker + Mandatory Top-Right Red Cross Close Box */}
           <div className="pixel-wood-header -mx-2.5 sm:-mx-3 -mt-2.5 sm:-mt-3 px-3 py-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -311,18 +316,21 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
             <div key="menu-root" className="hud-subview-enter grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               <button
                 type="button"
-                data-testid="menu-gemstore-button"
+                data-testid="menu-marketplace-button"
                 onClick={() => {
-                  onResume();
-                  onOpenPanel('store');
+                  if (onOpenMarketplace) {
+                    onOpenMarketplace();
+                  } else {
+                    onReturnToHub();
+                  }
                 }}
                 className="pixel-btn pixel-btn-primary sm:col-span-2 min-h-[44px] !py-2 !px-3 flex items-center justify-between gap-2.5 text-left"
-                title="Open Gem Store"
+                title="Open Hub Marketplace"
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <RedGemIcon className="w-4 h-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" />
+                  <Store className="w-4 h-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" />
                   <span className="font-pixel text-[11px] uppercase tracking-wider text-white truncate">
-                    Gem Store
+                    Hub Marketplace
                   </span>
                 </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#060d1b]/75 border border-[#7dd3fc]/45 text-[11px] font-mono-num font-bold text-[#fde68a] shrink-0">
@@ -491,8 +499,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                     onClick={() => setProfileTab('wallet')}
                     className={`min-h-[38px] py-1.5 rounded-[8px] border text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
                       profileTab === 'wallet'
-                        ? 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff]'
-                        : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8] hover:text-[#ecf6ff]'
+                        ? 'alteria-slot-active-cyan text-[#ecf6ff]'
+                        : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                     }`}
                   >
                     <Wallet className="w-3 h-3" />
@@ -504,8 +512,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                     onClick={() => setProfileTab('achievements')}
                     className={`min-h-[38px] py-1.5 rounded-[8px] border text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                       profileTab === 'achievements'
-                        ? 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff]'
-                        : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8] hover:text-[#ecf6ff]'
+                        ? 'alteria-slot-active-cyan text-[#ecf6ff]'
+                        : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                     }`}
                   >
                     Achievements
@@ -516,8 +524,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                     onClick={() => setProfileTab('wardrobe')}
                     className={`min-h-[38px] py-1.5 rounded-[8px] border text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                       profileTab === 'wardrobe'
-                        ? 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff]'
-                        : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8] hover:text-[#ecf6ff]'
+                        ? 'alteria-slot-active-cyan text-[#ecf6ff]'
+                        : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                     }`}
                   >
                     Gear ({wearablesInBag.length})
@@ -557,7 +565,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                             <PixobyteIcon size={18} className="shrink-0" />
                             <span>Pixobyte</span>
                           </span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#061121] border border-[#2dd4bf]/60 text-xs font-mono-num font-bold text-[#ecf6ff]">
+                          <span className="alteria-qty-tag px-2.5 py-0.5 !border-[#2dd4bf]/65 text-xs font-mono-num font-bold text-[#ecf6ff]">
                             <AnimatedCurrencyValue value={pixobytes} testId="wallet-pixobytes-ticker" />
                           </span>
                         </div>
@@ -804,8 +812,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                 onClick={onTogglePanelView}
                 className={`flex items-center justify-between gap-2 py-2.5 px-3 rounded-[9px] border text-xs font-bold cursor-pointer transition-colors ${
                   showPanelView
-                    ? 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff]'
-                    : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8]'
+                    ? 'alteria-slot-active-cyan text-[#ecf6ff]'
+                    : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                 }`}
               >
                 <span className="flex items-center gap-2">
@@ -821,8 +829,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                 onClick={onToggleTouch}
                 className={`flex items-center justify-between gap-2 py-2.5 px-3 rounded-[9px] border text-xs font-bold cursor-pointer transition-colors ${
                   touchEnabled
-                    ? 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff]'
-                    : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8]'
+                    ? 'alteria-slot-active-cyan text-[#ecf6ff]'
+                    : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                 }`}
               >
                 <span className="flex items-center gap-2">
@@ -838,8 +846,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                 onClick={onToggleMute}
                 className={`flex items-center justify-between gap-2 py-2.5 px-3 rounded-[9px] border text-xs font-bold cursor-pointer transition-colors ${
                   muted
-                    ? 'bg-[#450a0a]/85 border-[#f87171]/70 text-[#fecaca]'
-                    : 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff]'
+                    ? 'alteria-card-textured alteria-card-textured--ruby text-[#fecaca]'
+                    : 'alteria-slot-active-cyan text-[#ecf6ff]'
                 }`}
               >
                 <span className="flex items-center gap-2">
@@ -856,8 +864,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                   onClick={onToggleHaptics}
                   className={`flex items-center justify-between gap-2 py-2.5 px-3 rounded-[9px] border text-xs font-bold cursor-pointer transition-colors ${
                     hapticsEnabled
-                      ? 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff]'
-                      : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8]'
+                      ? 'alteria-slot-active-cyan text-[#ecf6ff]'
+                      : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                   }`}
                 >
                   <span className="flex items-center gap-2">
@@ -874,8 +882,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                 onClick={onToggleFullscreen}
                 className={`flex items-center justify-between gap-2 py-2.5 px-3 rounded-[9px] border text-xs font-bold cursor-pointer transition-colors ${
                   isFullscreen
-                    ? 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff]'
-                    : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8]'
+                    ? 'alteria-slot-active-cyan text-[#ecf6ff]'
+                    : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                 }`}
                 aria-label="Toggle fullscreen"
               >
@@ -892,8 +900,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                 onClick={() => onToggleGhostPreview?.()}
                 className={`flex items-center justify-between gap-2 py-2.5 px-3 rounded-[9px] border text-xs font-bold cursor-pointer transition-colors ${
                   showGhostPreview
-                    ? 'bg-[#062d26] border-[#34d399]/75 text-[#ecfdf5]'
-                    : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8]'
+                    ? 'alteria-slot-equipped text-[#ecfdf5]'
+                    : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                 }`}
               >
                 <span className="flex items-center gap-2">
@@ -909,8 +917,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = React.memo(
                 onClick={() => onToggleReachRing?.()}
                 className={`flex items-center justify-between gap-2 py-2.5 px-3 rounded-[9px] border text-xs font-bold cursor-pointer transition-colors ${
                   showReachRing
-                    ? 'bg-[#062d26] border-[#34d399]/75 text-[#ecfdf5]'
-                    : 'bg-[#081223]/80 border-[#284a70] text-[#96b7d8]'
+                    ? 'alteria-slot-equipped text-[#ecfdf5]'
+                    : 'alteria-subcard-textured text-[#96b7d8] hover:text-[#ecf6ff]'
                 }`}
               >
                 <span className="flex items-center gap-2">

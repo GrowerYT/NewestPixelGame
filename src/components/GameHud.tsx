@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Backpack,
-  Home,
   Menu,
+  Shield,
   ZoomIn,
 } from 'lucide-react';
 import {
@@ -22,7 +22,8 @@ import {
 import { getItemIconUrl, type EquippedWearables } from '../game/pixelArt.ts';
 import { preloadEnhancedGeneratorSprites } from '../game/generatorSprites.ts';
 import { subscribeTextureUpdates } from '../game/textureOverrides.ts';
-import { isWearableHandTool, xpForNextLevel } from '../game/rules.ts';
+import { isWearableHandTool } from '../game/rules.ts';
+import { resolvePixelSlotStateClass } from '../game/uiTextureTheme.ts';
 import { globalOverlayStack } from './overlayStack.ts';
 import {
   advancePrimaryHold,
@@ -52,15 +53,12 @@ import type { GameConfig } from '../game/config.ts';
 import type { SmartContextAction, TileInspectInfo } from '../game/engine.ts';
 import { formatHudNumber } from '../game/format.ts';
 import { RedGemIcon } from './RedGemIcon.tsx';
+import { DigiBitsIcon } from './DigiBitsIcon.tsx';
+import { PixobyteIcon } from './PixobyteIcon.tsx';
 import { AnimatedCurrencyValue } from './AnimatedCurrencyValue.tsx';
 import { WindowCloseButton } from './WindowCloseButton.tsx';
-import { GemStoreDrawer } from './hud/GemStoreDrawer.tsx';
 import { InventoryDrawerModal } from './hud/InventoryDrawerModal.tsx';
 import { PauseMenuModal } from './hud/PauseMenuModal.tsx';
-import {
-  ProfileDrawerModal,
-  type InspectedMasteryRequest,
-} from './hud/ProfileDrawerModal.tsx';
 import { HudValueIndicatorsOverlay } from './hud/HudValueIndicatorsOverlay.tsx';
 import type { MasteryCoinDisciplineKind } from './hud/masteryCoinIcons.tsx';
 import {
@@ -156,7 +154,7 @@ interface GameHudProps {
   systemLogs?: SystemLogEntry[];
   onClearSystemLogs?: () => void;
   onSpliceSeeds?: (seedA: number, seedB: number) => void;
-  onBuyGemStore: (listingId: string) => void;
+  onOpenMarketplace?: () => void;
   onEquipWearable: (itemId: number) => void;
   onClaimAchievement: (achievementId: string) => void;
   onFriendAction: (
@@ -212,7 +210,6 @@ interface GameHudProps {
   onCancelWorldCoreVaultboxPlacement?: () => void;
   onStartWorldCoreFishArchivePlacement?: () => void;
   onCancelWorldCoreFishArchivePlacement?: () => void;
-  onOpenHomeworldOverview?: () => void;
   onInspectTileCoords?: (tx: number, ty: number) => void;
   onStartMatteragenRelocatePick?: (tx: number, ty: number) => void;
   onCancelMatteragenRelocate?: () => void;
@@ -265,12 +262,14 @@ interface GameHudProps {
   showReachRing?: boolean;
   onToggleGhostPreview?: () => void;
   onToggleReachRing?: () => void;
+  showFpsHz?: boolean;
+  fpsHzDisplayRef?: React.RefObject<HTMLSpanElement | null>;
+  onOpenDeveloperTools?: () => void;
 }
 
 type ActivePanel =
   | 'none'
   | 'backpack'
-  | 'store'
   | 'profile';
 
 interface PunchJoystickProps {
@@ -349,10 +348,10 @@ const PunchJoystick: React.FC<PunchJoystickProps> = ({ selectedItemId, isPortrai
       }}
       className={`relative ${
         isPortrait ? 'w-14 h-14' : 'w-[68px] h-[68px]'
-      } rounded-[12px] border-[2px] flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing backdrop-blur-[8px] shadow-[0_4px_14px_rgba(3,7,18,0.45)] transition-colors ${
+      } rounded-[12px] border-[2px] flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing shadow-[0_4px_14px_rgba(3,7,18,0.55)] transition-colors ${
         active
-          ? 'bg-[#0ea5e9]/[0.28] border-[#38bdf8]'
-          : 'bg-[#0a162b]/[0.72] border-[#38bdf8]/60'
+          ? 'bg-[#0ea5e9]/[0.32] border-[#38bdf8]'
+          : 'bg-[#0a162b]/[0.86] border-[#38bdf8]/65'
       }`}
     >
       {/* Directional ring crosshair guides */}
@@ -560,7 +559,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   systemLogs = EMPTY_SYSTEM_LOGS,
   onClearSystemLogs,
   onSpliceSeeds: _onSpliceSeeds,
-  onBuyGemStore,
+  onOpenMarketplace,
   onEquipWearable,
   onClaimAchievement,
   onFriendAction,
@@ -600,7 +599,6 @@ export const GameHud: React.FC<GameHudProps> = ({
   onCancelWorldCoreVaultboxPlacement,
   onStartWorldCoreFishArchivePlacement,
   onCancelWorldCoreFishArchivePlacement,
-  onOpenHomeworldOverview,
   onInspectTileCoords,
   onStartMatteragenRelocatePick,
   onCancelMatteragenRelocate,
@@ -624,6 +622,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   showReachRing = true,
   onToggleGhostPreview,
   onToggleReachRing,
+  showFpsHz = false,
+  fpsHzDisplayRef,
+  onOpenDeveloperTools,
 }) => {
   void _hasClaimedStarterLootbox;
   void _favoriteWorlds;
@@ -681,28 +682,12 @@ export const GameHud: React.FC<GameHudProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const topLeftTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const topLeftTriggerRef = useRef<HTMLDivElement | null>(null);
   const topRightControlsRef = useRef<HTMLDivElement | null>(null);
   const drawerShellRef = useRef<HTMLDivElement | null>(null);
   const centerObstaclesRef = useRef<HTMLDivElement | null>(null);
 
-  const [inspectedMastery, setInspectedMastery] = useState<InspectedMasteryRequest | null>(null);
-
-  const handleInspectMastery = useCallback((kind: MasteryCoinDisciplineKind) => {
-    setActivePanel('profile');
-    setInspectedMastery((prev) => ({
-      kind,
-      seq: (prev?.seq ?? 0) + 1,
-    }));
-  }, []);
-
-  const handleClearInspectedMastery = useCallback((seq?: number) => {
-    setInspectedMastery((prev) => {
-      if (!prev) return null;
-      if (seq !== undefined && prev.seq !== seq) return prev;
-      return null;
-    });
-  }, []);
+  const handleInspectMastery = useCallback((_kind: MasteryCoinDisciplineKind) => {}, []);
 
   const [trackerState, setTrackerState] = useState(() =>
     createInitialReactiveHudTrackerState({
@@ -931,7 +916,6 @@ export const GameHud: React.FC<GameHudProps> = ({
   ]);
 
   const liveBuffs = activeBuffs.filter((b) => b.expiresAt > nowMs);
-  const nextXp = xpForNextLevel(level, gameConfig?.datasets?.playerMainXp);
   const selectedDef = getItemDef(selectedItemId);
 
   const togglePanel = (panel: ActivePanel) => {
@@ -965,174 +949,210 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Top Perimeter Bar (Cleared during live-fish macro encounter: REELING / DAZE_REELER / LAND_READY) */}
       {!isMacroFishing ? (
       <div className={`flex items-start justify-between ${isPortrait ? 'gap-1.5' : 'gap-2'}`}>
-        {/* Top-left Column: Recompartmentalized Profile Box + Separated Tight-Fit Gem Box + Chat & Friends */}
-        <div
-          className={`flex flex-col items-start gap-1.5 min-w-0 ${
-            isPortrait ? 'max-w-[calc(100vw-9.5rem)]' : 'max-w-[calc(100vw-11rem)]'
-          }`}
-        >
+        {/* Top-left Column: Minimal Compact Wallet Strip (Gems, Digibits, Pixobytes) */}
+        <div className="flex flex-col items-start gap-1 min-w-0 shrink">
           {showPanelView && (
             <div
-              data-testid="hud-panel-view"
-              className="animate-hud-slide-down max-w-full"
+              ref={topLeftTriggerRef}
+              data-testid="hud-compact-wallet"
+              aria-label="Wallet balances"
+              className={`pointer-events-auto animate-hud-slide-down alteria-wallet-frame inline-flex flex-wrap items-center max-w-full ${
+                isPortrait ? 'min-h-8 px-2 py-1 gap-1.5' : 'h-9 px-3 gap-2.5'
+              }`}
             >
-              <ProfileDrawerModal
-                expanded={activePanel === 'profile'}
-                onToggleExpand={() => togglePanel('profile')}
-                isPortrait={isPortrait}
-                playerId={playerId}
-                playerName={playerName}
-                role={role}
-                worldOwner={worldOwner}
-                level={level}
-                xp={xp}
-                nextXp={nextXp}
-                gems={gems}
-                alterbits={alterbits}
-                pixobytes={pixobytes}
-                cropMasteryXp={cropMasteryXp}
-                cropMasteryLevel={cropMasteryLevel}
-                farmablockMasteryXp={farmablockMasteryXp}
-                farmablockMasteryLevel={farmablockMasteryLevel}
-                gameConfig={gameConfig}
-                inventory={inventory}
-                equipped={equipped}
-                stats={stats}
-                claimedAchievements={claimedAchievements}
-                onClaimAchievement={onClaimAchievement}
-                onEquipWearable={onEquipWearable}
-                onClose={() => setActivePanel('none')}
-                xpPulseActive={xpPulseActive}
-                lastXpPulseKind={trackerState.lastXpPulseKind}
-                playerLevelUpActive={playerLevelUpActive}
-                playerLevelUpSeq={trackerState.playerLevelUpSeq}
-                inspectedMastery={inspectedMastery}
-                onClearInspectedMastery={handleClearInspectedMastery}
-                triggerButtonRef={topLeftTriggerRef}
-                drawerShellRef={drawerShellRef}
-              />
+              <div
+                data-testid="hud-wallet-gems"
+                className="inline-flex items-center gap-1 min-w-0 shrink-0"
+                title={`Gems: ${gems.toLocaleString()}`}
+              >
+                <RedGemIcon className={isPortrait ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
+                <AnimatedCurrencyValue
+                  value={gems}
+                  showDeltaBadge={false}
+                  className={`font-mono-num tabular-nums font-extrabold leading-none text-[#fef08a] ${
+                    isPortrait ? 'text-[10px]' : 'text-[11.5px]'
+                  }`}
+                />
+              </div>
+
+              <span aria-hidden="true" className="w-px h-3.5 bg-[#38bdf8]/25 shrink-0" />
+
+              <div
+                data-testid="hud-wallet-digibits"
+                className="inline-flex items-center gap-1 min-w-0 shrink-0"
+                title={`Digibits: ${alterbits.toLocaleString()}`}
+              >
+                <DigiBitsIcon className={isPortrait ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
+                <AnimatedCurrencyValue
+                  value={alterbits}
+                  showDeltaBadge={false}
+                  className={`font-mono-num tabular-nums font-extrabold leading-none text-[#fde68a] ${
+                    isPortrait ? 'text-[10px]' : 'text-[11.5px]'
+                  }`}
+                />
+              </div>
+
+              <span aria-hidden="true" className="w-px h-3.5 bg-[#38bdf8]/25 shrink-0" />
+
+              <div
+                data-testid="hud-wallet-pixobytes"
+                className="inline-flex items-center gap-1 min-w-0 shrink-0"
+                title={`Pixobytes: ${pixobytes.toLocaleString()}`}
+              >
+                <PixobyteIcon size={isPortrait ? 12 : 13} className="shrink-0" />
+                <AnimatedCurrencyValue
+                  value={pixobytes}
+                  showDeltaBadge={false}
+                  className={`font-mono-num tabular-nums font-extrabold leading-none text-[#5eead4] ${
+                    isPortrait ? 'text-[10px]' : 'text-[11.5px]'
+                  }`}
+                />
+              </div>
             </div>
           )}
         </div>
 
-        {/* Top-right: Status + Minimal Zoom Drag Control + Menu Button */}
+        {/* Top-right: Status + Minimal Zoom Drag Control + Menu Button (+ stacked FPS/Hz chip in Portrait) */}
         <div
           ref={topRightControlsRef}
-          className="pointer-events-auto flex items-center gap-1.5 shrink-0"
+          className={`pointer-events-auto flex shrink-0 ${
+            isPortrait ? 'flex-col items-end gap-1' : 'flex-row items-center gap-1.5'
+          }`}
         >
-          {!connected && (
-            <button
-              type="button"
-              onClick={onReconnectNow}
-              className="px-2.5 py-1 rounded-[8px] bg-[#450a0a]/90 hover:bg-[#7f1d1d] backdrop-blur-md border border-[#f87171] text-[10px] font-bold text-[#fecaca] cursor-pointer whitespace-nowrap"
-            >
-              Retry
-            </button>
-          )}
-
-          {/* Owner-Only Homeworld Overview Shortcut (opens directly from anywhere inside own v2 Homeworld) */}
-          {currentWorld &&
-            isHomeworldV2(currentWorld) &&
-            (currentWorld.worldLock?.ownerId === playerId || (role === 'admin' && adminWorldEdit)) &&
-            onOpenHomeworldOverview && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!connected && (
               <button
                 type="button"
-                tabIndex={-1}
-                data-testid="homeworld-owner-shortcut-btn"
-                aria-label="Open Homeworld Overview"
-                title="Homeworld Overview & Upgrades"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenHomeworldOverview();
-                }}
-                className="pixel-box touch-hit-expand relative !rounded-[8px] h-8 px-2 flex items-center gap-1 text-[#fde68a] hover:text-[#ffffff] !border-[#f5b942]/75 cursor-pointer shrink-0"
+                onClick={onReconnectNow}
+                className="pixel-btn pixel-btn-ruby !h-9 !px-2.5 !text-[10px] whitespace-nowrap"
               >
-                <Home className="w-3.5 h-3.5 text-[#f5b942] shrink-0" />
-                <span className="hidden sm:inline font-pixel text-[10px]">HOMEWORLD</span>
+                Retry
               </button>
             )}
 
-          {/* Upper-Right Minimal Zoom Icon & Continuous Drag Bar */}
-          <div
-            ref={zoomContainerRef}
-            className="relative flex items-center justify-end shrink-0"
-          >
-            {!zoomOpen ? (
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="hud-zoom-toggle"
-                aria-label="Zoom"
-                aria-expanded={false}
-                title={`Zoom (${Math.round(zoomMultiplier * 100)}%)`}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  setZoomOpen(true);
-                }}
-                className="pixel-box touch-hit-expand relative !rounded-[8px] w-8 h-8 flex items-center justify-center text-[#ecf6ff] hover:text-[#38bdf8] cursor-pointer shrink-0"
-              >
-                <ZoomIn className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            ) : (
+            {/* Upper-Right Minimal Zoom Icon & Continuous Drag Bar */}
+            <div
+              ref={zoomContainerRef}
+              className="relative flex items-center justify-end shrink-0"
+            >
+              {!zoomOpen ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="hud-zoom-toggle"
+                  aria-label="Zoom"
+                  aria-expanded={false}
+                  title={`Zoom (${Math.round(zoomMultiplier * 100)}%)`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setZoomOpen(true);
+                  }}
+                  className="pixel-slot touch-hit-expand relative w-9 h-9 flex items-center justify-center text-[#ecf6ff] hover:text-[#38bdf8] cursor-pointer shrink-0"
+                >
+                  <ZoomIn className="w-4 h-4 shrink-0" />
+                </button>
+              ) : (
+                <div
+                  data-testid="hud-zoom-popover"
+                  className="alteria-wallet-frame h-9 px-2.5 flex items-center gap-2 shrink-0"
+                >
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label="Collapse Zoom"
+                    onClick={() => setZoomOpen(false)}
+                    className="text-[#ecf6ff] hover:text-[#38bdf8] cursor-pointer shrink-0 flex items-center justify-center"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="range"
+                    data-testid="hud-zoom-slider"
+                    aria-label="Camera Zoom"
+                    min={MIN_ZOOM_MULTIPLIER}
+                    max={MAX_ZOOM_MULTIPLIER}
+                    step={0.01}
+                    value={zoomMultiplier}
+                    onChange={(e) => onChangeZoomMultiplier?.(clampZoomMultiplier(e.target.value))}
+                    className="hud-zoom-slider"
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-zoom-reset"
+                    title="Reset zoom to 100%"
+                    onClick={() => onChangeZoomMultiplier?.(DEFAULT_ZOOM_MULTIPLIER)}
+                    className="text-[10px] font-mono-num font-bold text-[#96b7d8] hover:text-[#ecf6ff] cursor-pointer shrink-0 min-w-[30px] text-right"
+                  >
+                    {Math.round(zoomMultiplier * 100)}%
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!isPortrait && showFpsHz && (
               <div
-                data-testid="hud-zoom-popover"
-                className="pixel-box !rounded-[9px] h-8 sm:h-9 px-2 flex items-center gap-2 shrink-0"
+                className="alteria-wallet-frame h-9 px-2.5 flex items-center text-[10px] font-mono-num font-bold text-[#9be7ff] shrink-0 select-none"
+                title="Frame rate and detected display refresh rate"
               >
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label="Collapse Zoom"
-                  onClick={() => setZoomOpen(false)}
-                  className="text-[#ecf6ff] hover:text-[#38bdf8] cursor-pointer shrink-0 flex items-center justify-center"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-                <input
-                  type="range"
-                  data-testid="hud-zoom-slider"
-                  aria-label="Camera Zoom"
-                  min={MIN_ZOOM_MULTIPLIER}
-                  max={MAX_ZOOM_MULTIPLIER}
-                  step={0.01}
-                  value={zoomMultiplier}
-                  onChange={(e) => onChangeZoomMultiplier?.(clampZoomMultiplier(e.target.value))}
-                  className="hud-zoom-slider"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-testid="hud-zoom-reset"
-                  title="Reset zoom to 100%"
-                  onClick={() => onChangeZoomMultiplier?.(DEFAULT_ZOOM_MULTIPLIER)}
-                  className="text-[10px] font-mono-num font-bold text-[#96b7d8] hover:text-[#ecf6ff] cursor-pointer shrink-0 min-w-[30px] text-right"
-                >
-                  {Math.round(zoomMultiplier * 100)}%
-                </button>
+                <span ref={fpsHzDisplayRef} data-testid="hud-fps-hz-display">
+                  60 FPS · 60Hz
+                </span>
               </div>
             )}
+
+            {role === 'admin' && onOpenDeveloperTools && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-dev-tools-button"
+                aria-label="Developer Tool Panel"
+                title={adminWorldEdit ? 'Developer Tools (SysEdit Active)' : 'Developer Tool Panel'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenDeveloperTools();
+                }}
+                className={`pixel-slot touch-hit-expand relative w-9 h-9 flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                  adminWorldEdit
+                    ? 'alteria-slot-active-gold text-[#fef3c7]'
+                    : '!border-[#f5b942]/70 text-[#fbbf24] hover:text-[#fef3c7]'
+                }`}
+              >
+                <Shield className="w-4 h-4 shrink-0" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-menu-button"
+              aria-label="Menu"
+              title="Menu"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPause();
+              }}
+              className="pixel-btn pixel-btn-wood touch-hit-expand relative !w-9 !h-9 !p-0 flex items-center justify-center !rounded-[8px] shrink-0"
+            >
+              <Menu className="w-4 h-4 text-[#ecf6ff] shrink-0" />
+              {incomingRequests.length > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-0.5 rounded-[4px] bg-[#dc2626] border border-[#fca5a5]/70 text-[8px] font-mono-num font-bold text-white flex items-center justify-center">
+                  {incomingRequests.length}
+                </span>
+              )}
+            </button>
           </div>
 
-
-
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="hud-menu-button"
-            aria-label="Menu"
-            title="Menu"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onPause();
-            }}
-            className="pixel-btn pixel-btn-wood touch-hit-expand relative !w-8 !h-8 !p-0 flex items-center justify-center !rounded-[8px] shrink-0"
-          >
-            <Menu className="w-3.5 h-3.5 text-[#ecf6ff] shrink-0" />
-            {incomingRequests.length > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-0.5 rounded-[4px] bg-[#dc2626] border border-[#fca5a5]/70 text-[8px] font-mono-num font-bold text-white flex items-center justify-center">
-                {incomingRequests.length}
+          {isPortrait && showFpsHz && (
+            <div
+              className="alteria-wallet-frame h-6 px-2 flex items-center text-[9.5px] font-mono-num font-bold text-[#9be7ff] shrink-0 select-none"
+              title="Frame rate and detected display refresh rate"
+            >
+              <span ref={fpsHzDisplayRef} data-testid="hud-fps-hz-display">
+                60 FPS · 60Hz
               </span>
-            )}
-          </button>
+            </div>
+          )}
         </div>
       </div>
       ) : (
@@ -1146,7 +1166,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         isPortrait={isPortrait}
         isAdmin={role === 'admin'}
         isMacroFishing={isMacroFishing}
-        profileExpanded={activePanel === 'profile'}
+        profileExpanded={false}
         zoomOpen={zoomOpen}
         worldKind={worldKind}
         connected={connected}
@@ -1227,7 +1247,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           className="pointer-events-auto order-2 flex flex-col items-center gap-1 self-center max-w-full"
         >
           {(selectedDef || (role === 'admin' && adminWorldEdit)) && (
-            <div className="pixel-box !rounded-[8px] text-[10px] font-bold text-[#ecf6ff] px-2.5 py-[2px] whitespace-nowrap max-w-[92vw] truncate">
+            <div className="alteria-wallet-frame !rounded-[7px] text-[10px] font-bold text-[#ecf6ff] px-2.5 py-[3px] whitespace-nowrap max-w-[92vw] truncate">
               {selectedDef ? selectedDef.name : 'System Edit Mode'}
               {role === 'admin' && adminWorldEdit && (
                 <span className="text-[#fde68a] font-bold">
@@ -1239,7 +1259,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
           <div
             data-testid="hud-hotbar"
-            className="pixel-wood-box !rounded-[9px] flex items-center gap-1 p-1 max-w-full overflow-x-auto"
+            className="alteria-hotbar-tray flex items-center gap-1 p-1.5 max-w-full overflow-x-auto"
           >
             {hotbarItemIds.map((itemId, idx) => {
               const isPrimarySlot = idx === 0;
@@ -1395,14 +1415,12 @@ export const GameHud: React.FC<GameHudProps> = ({
                     setAssignSlot(idx);
                     if (effectiveId !== ITEM_IDS.AIR) onSelectItem(effectiveId);
                   }}
-                  className={`pixel-slot ${
-                    effectiveId === ITEM_IDS.AIR ? 'alteria-empty-slot' : ''
-                  } relative w-[44px] h-[44px] sm:w-[51px] sm:h-[51px] shrink-0 flex flex-col items-center justify-center touch-none select-none cursor-pointer transition-transform ${
-                    active
-                      ? effectiveId === ITEM_IDS.WRENCH
-                        ? '!bg-[#0c3559] !border-[#38bdf8] -translate-y-0.5 shadow-[0_0_10px_rgba(56,189,248,0.38)]'
-                        : '!bg-[#3b2506]/90 !border-[#f5b942] -translate-y-0.5 shadow-[0_0_10px_rgba(245,185,66,0.34)]'
-                      : ''
+                  className={`pixel-slot ${resolvePixelSlotStateClass({
+                    isEmpty: effectiveId === ITEM_IDS.AIR,
+                    isActive: active,
+                    isWrench: effectiveId === ITEM_IDS.WRENCH,
+                  })} relative w-[44px] h-[44px] sm:w-[51px] sm:h-[51px] shrink-0 flex flex-col items-center justify-center touch-none select-none cursor-pointer transition-transform ${
+                    active ? '-translate-y-0.5' : ''
                   }`}
                 >
                   {isPrimarySlot && primaryHoldEligible && primaryHoldProgress.active && (
@@ -1451,13 +1469,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                   {qty !== null && !hasDurability && (
                     <span
                       data-testid={`hotbar-item-qty-${idx + 1}`}
-                      className="absolute bottom-[2px] right-[2px] rounded-full bg-[#060d1b]/95 border border-[#38bdf8]/60 px-[4px] py-[1px] text-[8px] font-mono-num font-bold text-[#ecf6ff] leading-none"
+                      className="alteria-qty-tag absolute bottom-[2px] right-[2px] px-[4px] py-[1px] text-[8px] font-mono-num font-bold text-[#ecf6ff] leading-none"
                     >
                       {formatHudNumber(qty)}x
                     </span>
                   )}
                   {hasDurability && (
-                    <div className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-[#060d1b] overflow-hidden">
+                    <div className="absolute inset-x-1 bottom-0.5 h-1 rounded-[3px] bg-[#060d1b] border border-[#284a70]/60 overflow-hidden">
                       <div
                         className={`h-full ${
                           durRatio > 0.4 ? 'bg-[#34d399]' : durRatio > 0.15 ? 'bg-[#f5b942]' : 'bg-[#f87171]'
@@ -1469,7 +1487,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </button>
               );
             })}
-            <div className="h-7 w-[1.5px] rounded-full bg-[#2c537e]/80 mx-0.5 shrink-0" />
+            <div className="h-7 w-[2px] rounded-[2px] bg-[#38bdf8]/25 mx-0.5 shrink-0" />
             <button
               type="button"
               tabIndex={-1}
@@ -1482,7 +1500,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               }}
               className={`pixel-slot relative w-[44px] h-[44px] sm:w-[51px] sm:h-[51px] shrink-0 flex flex-col items-center justify-center gap-0.5 touch-none select-none cursor-pointer transition-transform ${
                 activePanel === 'backpack'
-                  ? '!bg-[#3b2506]/90 !border-[#f5b942] text-[#fde68a] -translate-y-0.5'
+                  ? 'alteria-slot-active-gold text-[#fde68a] -translate-y-0.5'
                   : 'text-[#ecf6ff]'
               }`}
             >
@@ -1607,17 +1625,6 @@ export const GameHud: React.FC<GameHudProps> = ({
       </div>
       )}
 
-      {/* Gem Store Drawer (anchored below Top-Left Panel View + Chat row) */}
-      {activePanel === 'store' && (
-        <GemStoreDrawer
-          isPortrait={isPortrait}
-          gems={gems}
-          gameConfig={gameConfig}
-          onBuyGemStore={onBuyGemStore}
-          onClose={() => setActivePanel('none')}
-        />
-      )}
-
       {/* Connected Inventory UI: Backpack Layer <-> Player Wardrobe Panel */}
       {activePanel === 'backpack' && (
         <InventoryDrawerModal
@@ -1648,7 +1655,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {publicProfile && (
         <div
           data-testid="public-profile-modal"
-          className="pointer-events-auto fixed inset-0 z-30 bg-[#040814]/65 backdrop-blur-[3px] flex items-center justify-center p-3"
+          className="pointer-events-auto fixed inset-0 z-30 bg-[#040814]/76 flex items-center justify-center p-3"
         >
           <div
             className={`w-full max-w-xs pixel-box p-3 flex flex-col gap-2.5 text-[#ecf6ff] ${
@@ -1797,8 +1804,13 @@ export const GameHud: React.FC<GameHudProps> = ({
           onResume={onResume}
           onRespawn={onRespawn}
           onOpenPanel={(panel) => {
-            if (panel !== 'admin') setActivePanel(panel);
+            if (panel === 'admin') {
+              onOpenDeveloperTools?.();
+            } else {
+              setActivePanel(panel);
+            }
           }}
+          onOpenMarketplace={onOpenMarketplace}
           onClaimAchievement={onClaimAchievement}
           onEquipWearable={onEquipWearable}
           onFriendAction={onFriendAction}
