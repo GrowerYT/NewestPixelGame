@@ -1,0 +1,2419 @@
+/**
+ * Alteria Solo Offline Local Engine.
+ *
+ * Single-profile, single-unique-Homeworld-v2 local host backed by IndexedDB
+ * (`alteria_offline_local_v1`) with legacy multi-account save migration,
+ * retired-item sanitization, and portable JSON backup/restore.
+ */
+
+import {
+  ATM_MIN_INTERVAL_MS,
+  CATALOG,
+  GEM_STORE_LISTINGS,
+  ITEM_IDS,
+  RETIRED_ITEM_IDS,
+  getItemDef,
+  isCropBlock,
+  isCropSeed,
+  isShifterOrbItem,
+  rollAtmGems,
+  rollAtmIntervalMs,
+} from '../catalog.ts';
+import { ACHIEVEMENTS, getSceneryThemeForOrb, type PlayerStatKey } from '../catalogStore.ts';
+import {
+  DEFAULT_GAME_CONFIG,
+  cloneGameConfig,
+  sanitizeGameConfig,
+  type GameConfig,
+} from '../config.ts';
+import { TILE_SIZE } from '../constants.ts';
+import {
+  ATM_POWER_MILLI_UNITS,
+  FERTILITY_LEVELS,
+  HOMEWORLD_CORE_X,
+  HOMEWORLD_CORE_Y,
+  HOMEWORLD_SCHEMA_VERSION,
+  MAX_MATTERAGEN_CYCLE_LEVEL,
+  MAX_MATTERAGEN_ENERGETIC_LEVEL,
+  MAX_MATTERAGEN_YIELD_LEVEL,
+  MAX_RESERVOIR_CAPACITY_LEVEL,
+  MAX_RESERVOIR_REPLENISH_LEVEL,
+  POWER_CAPACITY_LEVELS,
+  WORLD_SIZE_TIERS,
+  createDefaultReservoirState,
+  createMatteragenInstanceId,
+  expandHomeworldGrid,
+  getEffectiveMatteragenCycleMs,
+  getEffectiveMatteragenPowerMilliUnits,
+  getFertilityLevelSpec,
+  getHomeworldPowerSummary,
+  getMatteragenCycleLevel,
+  getMatteragenEnergeticLevel,
+  getMatteragenTrackUpgradeCost,
+  getMatteragenYieldLevel,
+  getPowerCapacitySpec,
+  getProviderStatus,
+  getReservoirCapacitySpec,
+  getReservoirReplenishSpec,
+  getWorldSizeTierSpec,
+  isHomeworldSanctuaryHeadroom,
+  isHomeworldV2,
+  isInHomeworldBuildArea,
+  isMatteragenItemId,
+  isWaterReservoirAt,
+  normalizeAtmRecord,
+  normalizeMatteragenRecord,
+  rollMatteragenYieldV2,
+  syncReservoirState,
+  type MatteragenUpgradeTrack,
+} from '../homeworld.ts';
+import type {
+  AuthUserProfile,
+  ClientMessage,
+  ExchangeSnapshot,
+  InventorySlot,
+  RemotePlayerState,
+  ServerMessage,
+  UserRole,
+  WorldDrop,
+  WorldSummary,
+} from '../network.ts';
+import type { EquippedWearables } from '../pixelArt.ts';
+import {
+  addXp,
+  canPlaceTile,
+  canPlaceWorldCoreVaultbox,
+  canPlowTile,
+  getEntrancePortalAt,
+  hasEditPermission,
+  hasPlacementSupport,
+  inBoundsWorld,
+  isBedrockRowWorld,
+  isDoorBlock,
+  isIndestructiblePregenTile,
+  isSystemWorld,
+  tileIndexIn,
+  worldXpForNextLevel,
+} from '../rules.ts';
+import {
+  APP_VERSION,
+  createFullAdminPermissions,
+  type ServerIdentityInfo,
+} from '../version.ts';
+import {
+  VAULTBOX_SLOT_COUNT,
+  generateWorld,
+  type WorldState,
+} from '../worldGen.ts';
+import { IndexedDbOfflineStore, type OfflineKvStore } from './indexedDbStore.ts';
+
+const KEY_SOLO_PROFILE = 'solo_profile_v1';
+const KEY_SOLO_WORLD = 'solo_world_v1';
+const KEY_CONFIG = 'game_config_v1';
+
+// Legacy keys for automatic migration from multi-account offline saves
+const LEGACY_KEY_ACCOUNTS = 'accounts_v1';
+const LEGACY_KEY_WORLD_INDEX = 'world_index_v1';
+const LEGACY_KEY_WORLD_PREFIX = 'world_';
+const LEGACY_KEY_SESSIONS = 'sessions_v1';
+
+export const SOLO_PROFILE_TOKEN = 'solo_local_profile';
+
+export interface SoloProfileRecord {
+  id: string;
+  username: string;
+  role: UserRole;
+  gems: number;
+  alterbits: number;
+  pixobytes: number;
+  xp: number;
+  level: number;
+  cropMasteryXp: number;
+  cropMasteryLevel: number;
+  farmablockMasteryXp: number;
+  farmablockMasteryLevel: number;
+  inventory: InventorySlot[];
+  equipped: EquippedWearables;
+  stats: Record<PlayerStatKey, number>;
+  claimedAchievements: string[];
+  unclaimedWl: number;
+  hasClaimedStarterLootbox: boolean;
+  maxInventorySlots: number;
+  ownedWorldName: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AlteriaSoloBackupV1 {
+  format: 'alteria-solo-backup-v1';
+  appVersion: string;
+  exportedAt: number;
+  profile: SoloProfileRecord;
+  world: WorldState;
+  gameConfig: GameConfig;
+}
+
+interface LegacyOfflineAccountRecord {
+  id: string;
+  username?: string;
+  role?: UserRole;
+  gems?: number;
+  alterbits?: number;
+  pixobytes?: number;
+  xp?: number;
+  level?: number;
+  cropMasteryXp?: number;
+  cropMasteryLevel?: number;
+  farmablockMasteryXp?: number;
+  farmablockMasteryLevel?: number;
+  inventory?: InventorySlot[];
+  equipped?: EquippedWearables;
+  stats?: Partial<Record<PlayerStatKey, number>>;
+  claimedAchievements?: string[];
+  unclaimedWl?: number;
+  hasClaimedStarterLootbox?: boolean;
+  maxInventorySlots?: number;
+  ownedWorldName?: string | null;
+  createdAt?: number;
+}
+
+interface LegacyOfflineBackupV1 {
+  format: 'alteria-offline-backup-v1';
+  exportedAt?: number;
+  accounts: LegacyOfflineAccountRecord[];
+  worlds: WorldState[];
+  gameConfig?: GameConfig;
+}
+
+export interface BackupPreviewSummary {
+  format: 'alteria-solo-backup-v1' | 'alteria-offline-backup-v1';
+  explorerName: string;
+  worldName: string;
+  level: number;
+  worldLevel: number;
+  exportedAt: number;
+}
+
+function createEmptyStats(): Record<PlayerStatKey, number> {
+  return {
+    blocksBroken: 0,
+    blocksPlaced: 0,
+    treesHarvested: 0,
+    seedsSpliced: 0,
+    storePurchases: 0,
+    vendingTrades: 0,
+    locksPlaced: 0,
+    friendsAdded: 0,
+    oresMined: 0,
+    fishCaught: 0,
+    itemsSmelted: 0,
+    exchangeTrades: 0,
+  };
+}
+
+function defaultInventory(): InventorySlot[] {
+  return [
+    { itemId: ITEM_IDS.FIST, qty: 1 },
+    { itemId: ITEM_IDS.WRENCH, qty: 1 },
+  ];
+}
+
+function randomId(prefix: string): string {
+  const rand =
+    Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+export function sanitizeExplorerName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[^A-Za-z0-9 _-]/g, '')
+    .slice(0, 16)
+    .trim();
+}
+
+export function sanitizeWorldName(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 20);
+}
+
+function isRetainedItemId(itemId: number): boolean {
+  if (!Number.isInteger(itemId) || itemId < 0) return false;
+  if (RETIRED_ITEM_IDS.has(itemId)) return false;
+  return Boolean(CATALOG[itemId]);
+}
+
+function sanitizeInventorySlots(slots: InventorySlot[] | undefined): InventorySlot[] {
+  const result: InventorySlot[] = [];
+  const hasFist = slots?.some((s) => s.itemId === ITEM_IDS.FIST && s.qty > 0);
+  const hasWrench = slots?.some((s) => s.itemId === ITEM_IDS.WRENCH && s.qty > 0);
+  if (!hasFist) result.push({ itemId: ITEM_IDS.FIST, qty: 1 });
+  if (!hasWrench) result.push({ itemId: ITEM_IDS.WRENCH, qty: 1 });
+  if (!Array.isArray(slots)) return result;
+
+  for (const slot of slots) {
+    if (!slot || typeof slot.itemId !== 'number' || typeof slot.qty !== 'number') continue;
+    if (slot.qty <= 0 || !isRetainedItemId(slot.itemId)) continue;
+    if (slot.itemId === ITEM_IDS.FIST || slot.itemId === ITEM_IDS.WRENCH) {
+      if (!result.some((s) => s.itemId === slot.itemId)) {
+        result.push({ itemId: slot.itemId, qty: 1 });
+      }
+      continue;
+    }
+    const existing = result.find((s) => s.itemId === slot.itemId);
+    if (existing) {
+      existing.qty += Math.floor(slot.qty);
+    } else {
+      result.push({ itemId: slot.itemId, qty: Math.floor(slot.qty) });
+    }
+  }
+  return result;
+}
+
+function sanitizeEquipped(equipped: EquippedWearables | undefined): EquippedWearables {
+  const out: EquippedWearables = {};
+  if (!equipped || typeof equipped !== 'object') return out;
+  for (const [slot, itemId] of Object.entries(equipped)) {
+    if (typeof itemId === 'number' && isRetainedItemId(itemId)) {
+      const def = CATALOG[itemId];
+      if (def?.category === 'wearable') {
+        (out as Record<string, number>)[slot] = itemId;
+      }
+    }
+  }
+  return out;
+}
+
+function hydrateAndSanitizeWorld(world: WorldState, profile: SoloProfileRecord): WorldState {
+  world.name = sanitizeWorldName(world.name) || profile.ownedWorldName || 'SANCTUARY';
+  world.plants = world.plants ?? {};
+  world.areaLocks = {};
+  world.shareLocks = {};
+  world.vendingMachines = {};
+  world.furnaces = {};
+  world.oreCrushers = {};
+  world.bfgCollectors = {};
+  world.seedPots = world.seedPots ?? {};
+  world.matteragenEngines = world.matteragenEngines ?? {};
+  world.atmMachines = world.atmMachines ?? {};
+  world.vaultboxes = world.vaultboxes ?? {};
+  world.displayBlocks = world.displayBlocks ?? {};
+  world.mannequinBlocks = world.mannequinBlocks ?? {};
+  world.guestbooks = {};
+  world.fishArchives = {};
+  world.signs = world.signs ?? {};
+  world.doorLinks = world.doorLinks ?? {};
+
+  // Replace any retired or removed foreground/background tiles safely
+  for (let i = 0; i < world.fg.length; i++) {
+    const id = world.fg[i];
+    if (id !== ITEM_IDS.AIR && !isRetainedItemId(id)) {
+      world.fg[i] = ITEM_IDS.AIR;
+    }
+  }
+  for (let i = 0; i < world.bg.length; i++) {
+    const id = world.bg[i];
+    if (id !== ITEM_IDS.AIR && id !== ITEM_IDS.BG_SKY && !isRetainedItemId(id)) {
+      world.bg[i] = ITEM_IDS.BG_SKY;
+    }
+  }
+  for (const [key, plant] of Object.entries(world.plants)) {
+    if (!plant || !isRetainedItemId(plant.seedId)) {
+      delete world.plants[key];
+    }
+  }
+  for (const [key, eng] of Object.entries(world.matteragenEngines)) {
+    if (!eng || !isRetainedItemId(eng.typeId)) {
+      delete world.matteragenEngines[key];
+      continue;
+    }
+    if (Array.isArray(eng.storedDrops)) {
+      eng.storedDrops = eng.storedDrops.filter((d) => isRetainedItemId(d.itemId));
+    }
+  }
+  for (const vault of Object.values(world.vaultboxes)) {
+    if (Array.isArray(vault.slots)) {
+      vault.slots = vault.slots.map((s) => (s && isRetainedItemId(s.itemId) ? s : null));
+    }
+  }
+  for (const [key, disp] of Object.entries(world.displayBlocks)) {
+    if (disp?.item && !isRetainedItemId(disp.item.itemId)) {
+      disp.item = null;
+    }
+  }
+
+  world.homeworldSchemaVersion = HOMEWORLD_SCHEMA_VERSION;
+  world.isPersonalRealm = true;
+  if (typeof world.revision !== 'number') world.revision = 1;
+  if (typeof world.worldLevel !== 'number') world.worldLevel = 1;
+  if (typeof world.worldXp !== 'number') world.worldXp = 0;
+  if (typeof world.coreTokens !== 'number') world.coreTokens = 0;
+  if (!world.reservoir) {
+    world.reservoir = createDefaultReservoirState(Date.now());
+  }
+  if (!world.worldLock) {
+    world.worldLock = {
+      x: HOMEWORLD_CORE_X,
+      y: HOMEWORLD_CORE_Y,
+      lockItemId: ITEM_IDS.WORLD_CORE,
+      ownerId: profile.id,
+      ownerName: profile.username,
+      editors: [],
+      editorNames: {},
+      guests: [],
+      guestNames: {},
+      publicAccess: false,
+    };
+  } else {
+    world.worldLock.ownerId = profile.id;
+    world.worldLock.ownerName = profile.username;
+    world.worldLock.editors = [];
+    world.worldLock.editorNames = {};
+    world.worldLock.guests = [];
+    world.worldLock.guestNames = {};
+    world.worldLock.publicAccess = false;
+  }
+  return world;
+}
+
+function buildFreshHomeworld(profile: SoloProfileRecord, worldName: string): WorldState {
+  const cleanName = sanitizeWorldName(worldName) || 'SANCTUARY';
+  const world = generateWorld(cleanName, false, {
+    isPersonalWorld: true,
+    includeStarterLootbox: !profile.hasClaimedStarterLootbox,
+  });
+  return hydrateAndSanitizeWorld(world, profile);
+}
+
+function buildEmptyExchange(): ExchangeSnapshot {
+  return {
+    listings: [],
+    priceStats: {},
+    totalWlBurned: 0,
+    totalGemsCleared: 0,
+  };
+}
+
+function normalizeSoloProfileFromLegacy(
+  acc: LegacyOfflineAccountRecord,
+  fallbackWorldName: string
+): SoloProfileRecord {
+  const now = Date.now();
+  const safeName = sanitizeExplorerName(acc.username ?? '') || 'Explorer';
+  const baseStats = createEmptyStats();
+  if (acc.stats && typeof acc.stats === 'object') {
+    for (const [k, v] of Object.entries(acc.stats)) {
+      if (k in baseStats && typeof v === 'number' && Number.isFinite(v)) {
+        baseStats[k as PlayerStatKey] = Math.max(0, Math.floor(v));
+      }
+    }
+  }
+  const claimed = Array.isArray(acc.claimedAchievements)
+    ? acc.claimedAchievements.filter((id) => ACHIEVEMENTS.some((a) => a.id === id))
+    : [];
+  return {
+    id: typeof acc.id === 'string' && acc.id ? acc.id : randomId('solo'),
+    username: safeName,
+    role: 'player',
+    gems: Math.max(0, Math.floor(acc.gems ?? 0)),
+    alterbits: Math.max(0, Math.floor(acc.alterbits ?? 0)),
+    pixobytes: Math.max(0, Math.floor(acc.pixobytes ?? 0)),
+    xp: Math.max(0, Math.floor(acc.xp ?? 0)),
+    level: Math.max(1, Math.floor(acc.level ?? 1)),
+    cropMasteryXp: Math.max(0, Math.floor(acc.cropMasteryXp ?? 0)),
+    cropMasteryLevel: Math.max(1, Math.floor(acc.cropMasteryLevel ?? 1)),
+    farmablockMasteryXp: Math.max(0, Math.floor(acc.farmablockMasteryXp ?? 0)),
+    farmablockMasteryLevel: Math.max(1, Math.floor(acc.farmablockMasteryLevel ?? 1)),
+    inventory: sanitizeInventorySlots(acc.inventory),
+    equipped: sanitizeEquipped(acc.equipped),
+    stats: baseStats,
+    claimedAchievements: claimed,
+    unclaimedWl: Math.max(0, Math.floor(acc.unclaimedWl ?? 0)),
+    hasClaimedStarterLootbox: Boolean(acc.hasClaimedStarterLootbox),
+    maxInventorySlots: Math.max(24, Math.min(60, Math.floor(acc.maxInventorySlots ?? 24))),
+    ownedWorldName: sanitizeWorldName(fallbackWorldName) || 'SANCTUARY',
+    createdAt: typeof acc.createdAt === 'number' ? acc.createdAt : now,
+    updatedAt: now,
+  };
+}
+
+function pickPrimaryLegacyAccount(
+  accounts: LegacyOfflineAccountRecord[]
+): LegacyOfflineAccountRecord | null {
+  if (!Array.isArray(accounts) || accounts.length === 0) return null;
+  return accounts.find((a) => a?.role === 'admin') ?? accounts.find((a) => Boolean(a?.id)) ?? null;
+}
+
+function pickLegacyWorld(
+  worlds: WorldState[],
+  preferredName: string | null | undefined
+): WorldState | null {
+  const valid = worlds.filter(
+    (w) => w && typeof w.name === 'string' && !isSystemWorld(w.name.toUpperCase())
+  );
+  if (preferredName) {
+    const clean = sanitizeWorldName(preferredName);
+    const match = valid.find((w) => sanitizeWorldName(w.name) === clean);
+    if (match) return match;
+  }
+  return valid[0] ?? null;
+}
+
+export class LocalVirtualServer {
+  private kv: OfflineKvStore;
+  private initialized = false;
+  private initPromise: Promise<void> | null = null;
+
+  private profile: SoloProfileRecord | null = null;
+  private world: WorldState | null = null;
+  private worldDamage = new Map<string, number>();
+  private worldDrops = new Map<string, WorldDrop>();
+  private gameConfig: GameConfig = cloneGameConfig(DEFAULT_GAME_CONFIG);
+  private inWorld = false;
+
+  // Active local socket connection
+  private activeEmitter: ((msg: ServerMessage) => void) | null = null;
+  private activePlayerPose: RemotePlayerState | null = null;
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(store?: OfflineKvStore) {
+    this.kv = store ?? new IndexedDbOfflineStore();
+  }
+
+  async initialize(): Promise<void> {
+    return this.ensureInitialized();
+  }
+
+  async ensureInitialized(): Promise<void> {
+    if (this.initialized) return;
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = (async () => {
+      const savedConfig = await this.kv.get<GameConfig>(KEY_CONFIG);
+      if (savedConfig) {
+        this.gameConfig = sanitizeGameConfig(savedConfig);
+      }
+
+      const savedProfile = await this.kv.get<SoloProfileRecord>(KEY_SOLO_PROFILE);
+      const savedWorld = await this.kv.get<WorldState>(KEY_SOLO_WORLD);
+
+      if (savedProfile && savedProfile.id) {
+        savedProfile.inventory = sanitizeInventorySlots(savedProfile.inventory);
+        savedProfile.equipped = sanitizeEquipped(savedProfile.equipped);
+        savedProfile.claimedAchievements = (savedProfile.claimedAchievements ?? []).filter((id) =>
+          ACHIEVEMENTS.some((a) => a.id === id)
+        );
+        savedProfile.ownedWorldName =
+          sanitizeWorldName(savedProfile.ownedWorldName || savedWorld?.name || '') || 'SANCTUARY';
+        this.profile = savedProfile;
+        if (savedWorld && savedWorld.name) {
+          this.world = hydrateAndSanitizeWorld(savedWorld, savedProfile);
+        } else {
+          this.world = buildFreshHomeworld(savedProfile, savedProfile.ownedWorldName);
+          await this.persistWorld();
+        }
+        this.initialized = true;
+        return;
+      }
+
+      // Auto-migrate legacy multi-account IndexedDB saves if present
+      const legacyAccounts = await this.kv.get<LegacyOfflineAccountRecord[]>(LEGACY_KEY_ACCOUNTS);
+      const primary = Array.isArray(legacyAccounts) ? pickPrimaryLegacyAccount(legacyAccounts) : null;
+      if (primary) {
+        const legacyWorldNames = (await this.kv.get<string[]>(LEGACY_KEY_WORLD_INDEX)) ?? [];
+        const legacyWorlds: WorldState[] = [];
+        for (const rawName of legacyWorldNames) {
+          const w = await this.kv.get<WorldState>(LEGACY_KEY_WORLD_PREFIX + rawName);
+          if (w && w.name) legacyWorlds.push(w);
+        }
+        const chosenWorld = pickLegacyWorld(legacyWorlds, primary.ownedWorldName);
+        const worldName =
+          sanitizeWorldName(chosenWorld?.name || primary.ownedWorldName || '') || 'SANCTUARY';
+        const migratedProfile = normalizeSoloProfileFromLegacy(primary, worldName);
+        const migratedWorld = chosenWorld
+          ? hydrateAndSanitizeWorld(chosenWorld, migratedProfile)
+          : buildFreshHomeworld(migratedProfile, worldName);
+        migratedProfile.ownedWorldName = migratedWorld.name;
+
+        // Clean legacy multi-account/NEXUS keys and store solo records
+        await this.kv.clear();
+        this.profile = migratedProfile;
+        this.world = migratedWorld;
+        await this.kv.set(KEY_CONFIG, this.gameConfig);
+        await this.persistProfile();
+        await this.persistWorld();
+      }
+
+      this.initialized = true;
+    })();
+    return this.initPromise;
+  }
+
+  private async persistProfile(): Promise<void> {
+    if (!this.profile) return;
+    this.profile.updatedAt = Date.now();
+    await this.kv.set(KEY_SOLO_PROFILE, this.profile);
+  }
+
+  private async persistWorld(): Promise<void> {
+    if (!this.world) return;
+    await this.kv.set(KEY_SOLO_WORLD, this.world);
+  }
+
+  async flush(): Promise<void> {
+    await this.ensureInitialized();
+    await Promise.all([this.persistProfile(), this.persistWorld()]);
+  }
+
+  async hasSave(): Promise<boolean> {
+    await this.ensureInitialized();
+    return Boolean(this.profile && this.world);
+  }
+
+  async getSnapshot(): Promise<{
+    profile: SoloProfileRecord | null;
+    world: WorldState | null;
+    gameConfig: GameConfig;
+  }> {
+    await this.ensureInitialized();
+    return {
+      profile: this.profile ? structuredClone(this.profile) : null,
+      world: this.world ? structuredClone(this.world) : null,
+      gameConfig: cloneGameConfig(this.gameConfig),
+    };
+  }
+
+  async getLocalSummary(): Promise<{
+    hasSave: boolean;
+    explorerName: string | null;
+    worldName: string | null;
+    level: number;
+    worldLevel: number;
+  }> {
+    await this.ensureInitialized();
+    return {
+      hasSave: Boolean(this.profile && this.world),
+      explorerName: this.profile?.username ?? null,
+      worldName: this.world?.name ?? null,
+      level: this.profile?.level ?? 1,
+      worldLevel: this.world?.worldLevel ?? 1,
+    };
+  }
+
+  async createInitialProfileAndWorld(
+    rawExplorerName: string,
+    rawWorldName: string
+  ): Promise<
+    | { ok: true; profile: SoloProfileRecord; world: WorldState; gameConfig: GameConfig }
+    | { ok: false; error: string }
+  > {
+    await this.ensureInitialized();
+    const explorerName = sanitizeExplorerName(rawExplorerName);
+    const worldName = sanitizeWorldName(rawWorldName);
+    if (explorerName.length < 3 || explorerName.length > 16) {
+      return { ok: false, error: 'Explorer Name must be 3–16 characters.' };
+    }
+    if (worldName.length < 3 || worldName.length > 20) {
+      return { ok: false, error: 'World Name must be 3–20 letters, numbers, _ or -.' };
+    }
+    if (isSystemWorld(worldName)) {
+      return { ok: false, error: 'Choose a personal world name (system names are reserved).' };
+    }
+
+    const now = Date.now();
+    const profile: SoloProfileRecord = {
+      id: randomId('solo'),
+      username: explorerName,
+      role: 'player',
+      gems: 0,
+      alterbits: 0,
+      pixobytes: 0,
+      xp: 0,
+      level: 1,
+      cropMasteryXp: 0,
+      cropMasteryLevel: 1,
+      farmablockMasteryXp: 0,
+      farmablockMasteryLevel: 1,
+      inventory: defaultInventory(),
+      equipped: {},
+      stats: createEmptyStats(),
+      claimedAchievements: [],
+      unclaimedWl: 0,
+      hasClaimedStarterLootbox: false,
+      maxInventorySlots: 24,
+      ownedWorldName: worldName,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const world = buildFreshHomeworld(profile, worldName);
+    this.profile = profile;
+    this.world = world;
+    this.worldDamage.clear();
+    this.worldDrops.clear();
+    await this.kv.set(KEY_CONFIG, this.gameConfig);
+    await this.persistProfile();
+    await this.persistWorld();
+    return {
+      ok: true,
+      profile: structuredClone(profile),
+      world: structuredClone(world),
+      gameConfig: cloneGameConfig(this.gameConfig),
+    };
+  }
+
+  async renameProfile(
+    rawName: string
+  ): Promise<{ ok: true; profile: SoloProfileRecord } | { ok: false; error: string }> {
+    await this.ensureInitialized();
+    if (!this.profile) return { ok: false, error: 'No local profile found.' };
+    const clean = sanitizeExplorerName(rawName);
+    if (clean.length < 3 || clean.length > 16) {
+      return { ok: false, error: 'Explorer Name must be 3–16 characters.' };
+    }
+    this.profile.username = clean;
+    if (this.world?.worldLock) {
+      this.world.worldLock.ownerName = clean;
+      await this.persistWorld();
+    }
+    await this.persistProfile();
+    this.emitProfile(`Renamed explorer to ${clean}.`);
+    return { ok: true, profile: structuredClone(this.profile) };
+  }
+
+  async renameWorld(
+    rawName: string
+  ): Promise<{ ok: true; world: WorldState } | { ok: false; error: string }> {
+    await this.ensureInitialized();
+    if (!this.profile || !this.world) return { ok: false, error: 'No local world found.' };
+    const clean = sanitizeWorldName(rawName);
+    if (clean.length < 3 || clean.length > 20) {
+      return { ok: false, error: 'World Name must be 3–20 letters, numbers, _ or -.' };
+    }
+    if (isSystemWorld(clean)) {
+      return { ok: false, error: 'Choose a personal world name (system names are reserved).' };
+    }
+    this.world.name = clean;
+    this.world.revision += 1;
+    this.profile.ownedWorldName = clean;
+    await this.persistProfile();
+    await this.persistWorld();
+    this.emit({ type: 'worlds_list', worlds: this.listWorldSummaries() });
+    this.emitProfile(`Renamed world to ${clean}.`);
+    return { ok: true, world: structuredClone(this.world) };
+  }
+
+  async resetWorld(): Promise<
+    { ok: true; world: WorldState } | { ok: false; error: string }
+  > {
+    await this.ensureInitialized();
+    if (!this.profile || !this.world) return { ok: false, error: 'No local world found.' };
+    const fresh = buildFreshHomeworld(this.profile, this.world.name);
+    this.world = fresh;
+    this.worldDamage.clear();
+    this.worldDrops.clear();
+    await this.persistWorld();
+    this.emit({ type: 'worlds_list', worlds: this.listWorldSummaries() });
+    return { ok: true, world: structuredClone(fresh) };
+  }
+
+  async resetEverything(): Promise<void> {
+    this.stopTickLoop();
+    this.inWorld = false;
+    this.activePlayerPose = null;
+    this.profile = null;
+    this.world = null;
+    this.worldDamage.clear();
+    this.worldDrops.clear();
+    this.gameConfig = cloneGameConfig(DEFAULT_GAME_CONFIG);
+    await this.kv.delete(KEY_SOLO_PROFILE);
+    await this.kv.delete(KEY_SOLO_WORLD);
+    await this.kv.delete(KEY_CONFIG);
+    await this.kv.delete(LEGACY_KEY_ACCOUNTS);
+    await this.kv.delete(LEGACY_KEY_SESSIONS);
+    await this.kv.delete(LEGACY_KEY_WORLD_INDEX);
+    await this.kv.clear();
+    this.initialized = true;
+    this.initPromise = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Portable JSON Backup Export / Preview / Import
+  // ---------------------------------------------------------------------------
+
+  async exportSoloBackup(): Promise<string> {
+    await this.ensureInitialized();
+    if (!this.profile || !this.world) {
+      throw new Error('Create a profile and world before exporting a backup.');
+    }
+    const payload: AlteriaSoloBackupV1 = {
+      format: 'alteria-solo-backup-v1',
+      appVersion: APP_VERSION,
+      exportedAt: Date.now(),
+      profile: structuredClone(this.profile),
+      world: structuredClone(this.world),
+      gameConfig: cloneGameConfig(this.gameConfig),
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  previewBackupJson(
+    rawJson: string
+  ): { ok: true; summary: BackupPreviewSummary } | { ok: false; error: string } {
+    try {
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object') {
+        return { ok: false, error: 'Backup file is empty or unreadable.' };
+      }
+      if (parsed.format === 'alteria-solo-backup-v1') {
+        const p = parsed.profile as Partial<SoloProfileRecord> | undefined;
+        const w = parsed.world as Partial<WorldState> | undefined;
+        if (!p || !w || typeof p.username !== 'string' || typeof w.name !== 'string') {
+          return { ok: false, error: 'Solo backup is missing profile or world data.' };
+        }
+        return {
+          ok: true,
+          summary: {
+            format: 'alteria-solo-backup-v1',
+            explorerName: p.username,
+            worldName: w.name,
+            level: Math.max(1, Math.floor(p.level ?? 1)),
+            worldLevel: Math.max(1, Math.floor(w.worldLevel ?? 1)),
+            exportedAt: typeof parsed.exportedAt === 'number' ? parsed.exportedAt : Date.now(),
+          },
+        };
+      }
+      if (parsed.format === 'alteria-offline-backup-v1') {
+        const legacy = parsed as unknown as LegacyOfflineBackupV1;
+        if (!Array.isArray(legacy.accounts) || !Array.isArray(legacy.worlds)) {
+          return { ok: false, error: 'Legacy backup is missing accounts or worlds.' };
+        }
+        const primary = pickPrimaryLegacyAccount(legacy.accounts);
+        if (!primary) {
+          return { ok: false, error: 'Legacy backup contains no valid profile.' };
+        }
+        const chosenWorld = pickLegacyWorld(legacy.worlds, primary.ownedWorldName);
+        return {
+          ok: true,
+          summary: {
+            format: 'alteria-offline-backup-v1',
+            explorerName: sanitizeExplorerName(primary.username ?? '') || 'Explorer',
+            worldName:
+              sanitizeWorldName(chosenWorld?.name || primary.ownedWorldName || '') || 'SANCTUARY',
+            level: Math.max(1, Math.floor(primary.level ?? 1)),
+            worldLevel: Math.max(1, Math.floor(chosenWorld?.worldLevel ?? 1)),
+            exportedAt: typeof legacy.exportedAt === 'number' ? legacy.exportedAt : Date.now(),
+          },
+        };
+      }
+      return { ok: false, error: 'Unsupported backup format.' };
+    } catch {
+      return { ok: false, error: 'Could not parse backup JSON file.' };
+    }
+  }
+
+  async importSoloBackup(
+    rawJson: string
+  ): Promise<
+    | { ok: true; summary: BackupPreviewSummary; migratedFromLegacy: boolean }
+    | { ok: false; error: string }
+  > {
+    const preview = this.previewBackupJson(rawJson);
+    if (!preview.ok) return preview;
+
+    try {
+      const parsed = JSON.parse(rawJson) as AlteriaSoloBackupV1 | LegacyOfflineBackupV1;
+      let nextProfile: SoloProfileRecord;
+      let nextWorld: WorldState;
+      let migratedFromLegacy = false;
+
+      if (parsed.format === 'alteria-solo-backup-v1') {
+        const p = parsed.profile;
+        const w = parsed.world;
+        nextProfile = {
+          ...p,
+          username: sanitizeExplorerName(p.username) || 'Explorer',
+          role: 'player',
+          inventory: sanitizeInventorySlots(p.inventory),
+          equipped: sanitizeEquipped(p.equipped),
+          stats: { ...createEmptyStats(), ...(p.stats ?? {}) },
+          claimedAchievements: Array.isArray(p.claimedAchievements)
+            ? p.claimedAchievements.filter((id) => ACHIEVEMENTS.some((a) => a.id === id))
+            : [],
+          ownedWorldName: sanitizeWorldName(p.ownedWorldName || w.name) || 'SANCTUARY',
+          updatedAt: Date.now(),
+        };
+        nextWorld = hydrateAndSanitizeWorld(w, nextProfile);
+        this.gameConfig = sanitizeGameConfig(parsed.gameConfig ?? DEFAULT_GAME_CONFIG);
+      } else {
+        migratedFromLegacy = true;
+        const primary = pickPrimaryLegacyAccount(parsed.accounts);
+        if (!primary) {
+          return { ok: false, error: 'Legacy backup contains no valid profile.' };
+        }
+        const chosenWorld = pickLegacyWorld(parsed.worlds, primary.ownedWorldName);
+        const worldName =
+          sanitizeWorldName(chosenWorld?.name || primary.ownedWorldName || '') || 'SANCTUARY';
+        nextProfile = normalizeSoloProfileFromLegacy(primary, worldName);
+        nextWorld = chosenWorld
+          ? hydrateAndSanitizeWorld(chosenWorld, nextProfile)
+          : buildFreshHomeworld(nextProfile, worldName);
+        nextProfile.ownedWorldName = nextWorld.name;
+        this.gameConfig = sanitizeGameConfig(parsed.gameConfig ?? DEFAULT_GAME_CONFIG);
+      }
+
+      await this.kv.clear();
+      this.profile = nextProfile;
+      this.world = nextWorld;
+      this.worldDamage.clear();
+      this.worldDrops.clear();
+      await this.kv.set(KEY_CONFIG, this.gameConfig);
+      await this.persistProfile();
+      await this.persistWorld();
+      this.initialized = true;
+
+      return {
+        ok: true,
+        migratedFromLegacy,
+        summary: {
+          format: parsed.format,
+          explorerName: nextProfile.username,
+          worldName: nextWorld.name,
+          level: nextProfile.level,
+          worldLevel: nextWorld.worldLevel ?? 1,
+          exportedAt: typeof parsed.exportedAt === 'number' ? parsed.exportedAt : Date.now(),
+        },
+      };
+    } catch {
+      return { ok: false, error: 'Failed to import backup JSON file.' };
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auth / Profile / World Summaries
+  // ---------------------------------------------------------------------------
+
+  private getServerInfo(): ServerIdentityInfo {
+    return {
+      serverId: 'solo_local',
+      serverName: 'Local Device',
+      serverType: 'offline_local',
+      accessMode: 'public',
+      ownerName: this.profile?.username ?? 'Explorer',
+      isOwner: true,
+      isServerAdmin: false,
+      adminPermissions: createFullAdminPermissions(),
+      maxPlayers: 1,
+      motd: 'Offline single-player world saved on this device.',
+    };
+  }
+
+  toAuthUserProfile(): AuthUserProfile | null {
+    if (!this.profile) return null;
+    const p = this.profile;
+    return {
+      playerId: p.id,
+      playerName: p.username,
+      email: '',
+      role: 'player',
+      gems: p.gems,
+      alterbits: p.alterbits,
+      pixobytes: p.pixobytes,
+      xp: p.xp,
+      level: p.level,
+      cropMasteryXp: p.cropMasteryXp,
+      cropMasteryLevel: p.cropMasteryLevel,
+      farmablockMasteryXp: p.farmablockMasteryXp,
+      farmablockMasteryLevel: p.farmablockMasteryLevel,
+      inventory: p.inventory.map((s) => ({ ...s })),
+      equipped: { ...p.equipped },
+      stats: { ...p.stats },
+      claimedAchievements: [...p.claimedAchievements],
+      friends: [],
+      incomingRequests: [],
+      favoriteWorlds: [p.ownedWorldName],
+      recentWorlds: [p.ownedWorldName],
+      activeBuffs: [],
+      unclaimedWl: p.unclaimedWl,
+      hasClaimedStarterLootbox: p.hasClaimedStarterLootbox,
+      maxInventorySlots: p.maxInventorySlots,
+      ownedWorldName: p.ownedWorldName,
+      riftCompletions: {},
+      riftPermits: {},
+      fishingScore: 0,
+      serverInfo: this.getServerInfo(),
+    };
+  }
+
+  listWorldSummaries(): WorldSummary[] {
+    if (!this.world || !this.profile) return [];
+    const w = this.world;
+    return [
+      {
+        name: w.name,
+        playerCount: this.inWorld ? 1 : 0,
+        isPersonalRealm: true,
+        accessKind: 'home',
+        ownerName: this.profile.username,
+        ownerId: this.profile.id,
+        publicAccess: false,
+        width: w.width,
+        height: w.height,
+        worldLevel: w.worldLevel ?? 1,
+        worldXp: w.worldXp ?? 0,
+      },
+    ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // In-Memory Socket Channel (used by GameSocketClient)
+  // ---------------------------------------------------------------------------
+
+  connectSocket(emit: (msg: ServerMessage) => void): {
+    send: (msg: ClientMessage) => void;
+    close: () => void;
+  } {
+    this.activeEmitter = emit;
+    this.startTickLoop();
+    return {
+      send: (msg: ClientMessage) => {
+        void this.handleClientMessage(msg);
+      },
+      close: () => {
+        if (this.activeEmitter === emit) {
+          this.activeEmitter = null;
+          this.inWorld = false;
+          this.activePlayerPose = null;
+          this.stopTickLoop();
+          void this.flush();
+        }
+      },
+    };
+  }
+
+  private emit(msg: ServerMessage): void {
+    this.activeEmitter?.(msg);
+  }
+
+  private emitProfile(notice?: string): void {
+    const p = this.toAuthUserProfile();
+    if (!p) return;
+    this.emit({
+      type: 'profile_updated',
+      gems: p.gems,
+      alterbits: p.alterbits,
+      pixobytes: p.pixobytes,
+      xp: p.xp,
+      level: p.level,
+      cropMasteryXp: p.cropMasteryXp,
+      cropMasteryLevel: p.cropMasteryLevel,
+      farmablockMasteryXp: p.farmablockMasteryXp,
+      farmablockMasteryLevel: p.farmablockMasteryLevel,
+      role: p.role,
+      email: p.email,
+      inventory: p.inventory,
+      equipped: p.equipped,
+      stats: p.stats,
+      claimedAchievements: p.claimedAchievements,
+      friends: p.friends,
+      incomingRequests: p.incomingRequests,
+      favoriteWorlds: p.favoriteWorlds,
+      recentWorlds: p.recentWorlds,
+      activeBuffs: p.activeBuffs,
+      unclaimedWl: p.unclaimedWl,
+      hasClaimedStarterLootbox: p.hasClaimedStarterLootbox,
+      maxInventorySlots: p.maxInventorySlots,
+      ownedWorldName: p.ownedWorldName,
+      riftCompletions: {},
+      riftPermits: {},
+      fishingScore: 0,
+      serverInfo: p.serverInfo,
+      ...(notice ? { notice } : {}),
+    });
+  }
+
+  private emitHomeworldState(world: WorldState, notice?: string): void {
+    this.emit({
+      type: 'homeworld_state_updated',
+      worldName: world.name,
+      homeworldSchemaVersion: world.homeworldSchemaVersion ?? HOMEWORLD_SCHEMA_VERSION,
+      sizeTier: world.sizeTier ?? 1,
+      buildWidth: world.buildWidth ?? world.width,
+      buildHeight: world.buildHeight ?? world.height,
+      fertilityLevel: world.fertilityLevel ?? 1,
+      powerCapacityLevel: world.powerCapacityLevel ?? 1,
+      reservoir: world.reservoir ?? createDefaultReservoirState(Date.now()),
+      coreTokens: world.coreTokens ?? 0,
+      worldLevel: world.worldLevel ?? 1,
+      worldXp: world.worldXp ?? 0,
+      revision: world.revision,
+      ...(notice ? { notice } : {}),
+    });
+  }
+
+  private emitTileUpdate(world: WorldState, tx: number, ty: number): void {
+    const idx = tileIndexIn(world, tx, ty);
+    const key = `${tx},${ty}`;
+    this.emit({
+      type: 'tile_updated',
+      tx,
+      ty,
+      fg: world.fg[idx],
+      bg: world.bg[idx],
+      plant: world.plants[key] ?? null,
+      worldLock:
+        world.worldLock && world.worldLock.x === tx && world.worldLock.y === ty
+          ? world.worldLock
+          : null,
+      matteragenEngine: world.matteragenEngines?.[key] ?? null,
+      atmMachine: world.atmMachines?.[key] ?? null,
+      vaultbox: world.vaultboxes?.[key] ?? null,
+      displayBlock: world.displayBlocks?.[key] ?? null,
+      mannequin: world.mannequinBlocks?.[key] ?? null,
+      signText: world.signs?.[key] ?? null,
+      doorLink: world.doorLinks?.[key] ?? null,
+      revision: world.revision,
+    });
+  }
+
+  private startTickLoop(): void {
+    this.stopTickLoop();
+    if (typeof setInterval === 'undefined') return;
+    this.tickTimer = setInterval(() => {
+      void this.tickActiveWorld(Date.now());
+    }, 1000);
+    const maybeTimer = this.tickTimer as unknown as { unref?: () => void };
+    if (typeof maybeTimer.unref === 'function') {
+      maybeTimer.unref();
+    }
+  }
+
+  private stopTickLoop(): void {
+    if (this.tickTimer !== null) {
+      clearInterval(this.tickTimer);
+      this.tickTimer = null;
+    }
+  }
+
+  async tickActiveWorld(now = Date.now()): Promise<void> {
+    if (!this.inWorld || !this.world) return;
+    const world = this.world;
+    let changed = false;
+
+    if (isHomeworldV2(world) && world.reservoir) {
+      const cap = getReservoirCapacitySpec(world.reservoir.capacityLevel);
+      if (world.reservoir.storedMl < cap.maxMl) {
+        const synced = syncReservoirState(world.reservoir, now);
+        if (synced.storedMl !== world.reservoir.storedMl) {
+          world.reservoir = synced;
+          changed = true;
+        }
+      }
+    }
+
+    if (world.matteragenEngines) {
+      for (const eng of Object.values(world.matteragenEngines)) {
+        if (getProviderStatus(eng) !== 'active') continue;
+        const cycleLv = getMatteragenCycleLevel(eng);
+        const yieldLv = getMatteragenYieldLevel(eng);
+        const interval = getEffectiveMatteragenCycleMs(eng.typeId, cycleLv);
+        const startedAt = eng.cycleStartedAtMs || eng.lastHarvestMs || eng.placedAtMs || now;
+        if (now - startedAt >= interval) {
+          eng.status = 'ready';
+          eng.isReady = true;
+          eng.active = false;
+          eng.reservedPowerMilliUnits = 0;
+          eng.storedDrops = rollMatteragenYieldV2(eng.typeId, yieldLv);
+          changed = true;
+        }
+      }
+    }
+
+    if (world.atmMachines) {
+      for (const atm of Object.values(world.atmMachines)) {
+        if (getProviderStatus(atm) !== 'active') continue;
+        const interval = atm.intervalMs || ATM_MIN_INTERVAL_MS;
+        const startedAt = atm.cycleStartedAtMs || atm.lastHarvestMs || atm.placedAtMs || now;
+        if (now - startedAt >= interval) {
+          atm.status = 'ready';
+          atm.isReady = true;
+          atm.active = false;
+          atm.reservedPowerMilliUnits = 0;
+          atm.storedGems = rollAtmGems();
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      world.revision += 1;
+      await this.persistWorld();
+      this.emitHomeworldState(world);
+    }
+  }
+
+  private addInventory(profile: SoloProfileRecord, itemId: number, qty: number): boolean {
+    if (qty <= 0 || itemId === ITEM_IDS.AIR || !isRetainedItemId(itemId)) return false;
+    const existing = profile.inventory.find((s) => s.itemId === itemId);
+    if (existing) {
+      existing.qty += qty;
+      return true;
+    }
+    if (profile.inventory.length >= profile.maxInventorySlots) return false;
+    profile.inventory.push({ itemId, qty });
+    return true;
+  }
+
+  private consumeInventory(profile: SoloProfileRecord, itemId: number, qty: number): boolean {
+    if (qty <= 0) return true;
+    const idx = profile.inventory.findIndex((s) => s.itemId === itemId);
+    if (idx < 0 || profile.inventory[idx].qty < qty) return false;
+    profile.inventory[idx].qty -= qty;
+    if (profile.inventory[idx].qty <= 0 && itemId !== ITEM_IDS.FIST && itemId !== ITEM_IDS.WRENCH) {
+      profile.inventory.splice(idx, 1);
+    }
+    return true;
+  }
+
+  private awardXp(profile: SoloProfileRecord, world: WorldState, amount: number): void {
+    const res = addXp(profile.xp, profile.level, amount);
+    profile.xp = res.xp;
+    profile.level = res.level;
+    world.worldXp = (world.worldXp ?? 0) + amount;
+    let nextReq = worldXpForNextLevel(world.worldLevel ?? 1, this.gameConfig.datasets?.worldCoreXp);
+    while (world.worldXp >= nextReq) {
+      world.worldXp -= nextReq;
+      world.worldLevel = (world.worldLevel ?? 1) + 1;
+      world.coreTokens = (world.coreTokens ?? 0) + 2;
+      nextReq = worldXpForNextLevel(world.worldLevel, this.gameConfig.datasets?.worldCoreXp);
+    }
+  }
+
+  private sendAck(msg: ClientMessage, ok: boolean, errorMessage?: string): void {
+    const meta = msg as ClientMessage & { ackId?: string };
+    if (!meta.ackId) return;
+    this.emit({
+      type: 'action_ack',
+      ackId: meta.ackId,
+      actionType: msg.type,
+      ok,
+      serverTime: Date.now(),
+      worldName: this.world?.name ?? null,
+      worldRevision: this.world?.revision ?? null,
+      ...(errorMessage ? { errorMessage } : {}),
+    });
+  }
+
+  async handleClientMessage(msg: ClientMessage): Promise<void> {
+    await this.ensureInitialized();
+
+    if (msg.type === 'hello') {
+      const authProfile = this.toAuthUserProfile();
+      if (!authProfile) {
+        this.emit({ type: 'auth_error', message: 'Create your explorer profile to begin.' });
+        return;
+      }
+      this.emit({
+        type: 'welcome',
+        ...authProfile,
+        gameConfig: cloneGameConfig(this.gameConfig),
+        exchange: buildEmptyExchange(),
+        sessionToken: SOLO_PROFILE_TOKEN,
+      });
+      this.emit({ type: 'worlds_list', worlds: this.listWorldSummaries() });
+      return;
+    }
+
+    if (msg.type === 'ping') {
+      this.emit({
+        type: 'pong',
+        clientTime: msg.clientTime,
+        serverTime: Date.now(),
+        worldName: this.inWorld ? this.world?.name ?? null : null,
+        worldRevision: this.world?.revision ?? null,
+        playerCount: this.inWorld ? 1 : 0,
+        authenticated: Boolean(this.profile),
+      });
+      return;
+    }
+
+    const profile = this.profile;
+    const world = this.world;
+    if (!profile || !world) {
+      this.sendAck(msg, false, 'No local profile or world initialized.');
+      return;
+    }
+
+    if (msg.type === 'list_worlds') {
+      this.emit({ type: 'worlds_list', worlds: this.listWorldSummaries() });
+      return;
+    }
+
+    if (msg.type === 'join_world') {
+      if (world.reservoir) {
+        world.reservoir = syncReservoirState(world.reservoir, Date.now());
+      }
+      this.inWorld = true;
+      await this.persistWorld();
+
+      const spawnX = msg.resumePosition?.x ?? world.spawnX * TILE_SIZE;
+      const spawnY = msg.resumePosition?.y ?? (world.spawnY - 1) * TILE_SIZE;
+      const pose: RemotePlayerState = {
+        id: profile.id,
+        name: profile.username,
+        role: 'player',
+        level: profile.level,
+        x: spawnX,
+        y: spawnY,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        grounded: true,
+        punching: false,
+        shirtColor: '#38bdf8',
+        equipped: { ...profile.equipped },
+      };
+      this.activePlayerPose = pose;
+      this.emit({
+        type: 'world_joined',
+        world: structuredClone(world),
+        players: [pose],
+        drops: Array.from(this.worldDrops.values()),
+        chatHistory: [],
+      });
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.type === 'leave_world') {
+      this.inWorld = false;
+      this.activePlayerPose = null;
+      await this.flush();
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.type === 'move') {
+      if (this.activePlayerPose) {
+        this.activePlayerPose.x = msg.x;
+        this.activePlayerPose.y = msg.y;
+        this.activePlayerPose.vx = msg.vx;
+        this.activePlayerPose.vy = msg.vy;
+        this.activePlayerPose.facing = msg.facing;
+        this.activePlayerPose.grounded = msg.grounded;
+      }
+      return;
+    }
+
+    if (msg.type === 'equip_wearable') {
+      const def = getItemDef(msg.itemId);
+      if (!def || def.category !== 'wearable' || !def.wearableSlot) return;
+      const slot = def.wearableSlot;
+      const cur = (profile.equipped as Record<string, number | undefined>)[slot];
+      if (cur === msg.itemId) {
+        delete (profile.equipped as Record<string, number | undefined>)[slot];
+      } else {
+        (profile.equipped as Record<string, number | undefined>)[slot] = msg.itemId;
+      }
+      await this.persistProfile();
+      this.emitProfile();
+      return;
+    }
+
+    if (msg.type === 'buy_gem_store') {
+      const listing = GEM_STORE_LISTINGS.find((l) => l.id === msg.listingId);
+      if (!listing) {
+        this.emit({ type: 'world_error', message: 'Store listing not found.' });
+        return;
+      }
+      if (profile.gems < listing.gemPrice) {
+        this.emit({
+          type: 'world_error',
+          message: `Need ${listing.gemPrice.toLocaleString()} Gems.`,
+        });
+        return;
+      }
+      profile.gems -= listing.gemPrice;
+      profile.stats.storePurchases += 1;
+      for (const grant of listing.grants) {
+        this.addInventory(profile, grant.itemId, grant.qty);
+      }
+      await this.persistProfile();
+      this.emitProfile(`Purchased ${listing.name}!`);
+      return;
+    }
+
+    if (msg.type === 'claim_achievement') {
+      const ach = ACHIEVEMENTS.find((a) => a.id === msg.achievementId);
+      if (!ach || profile.claimedAchievements.includes(ach.id)) return;
+      profile.claimedAchievements.push(ach.id);
+      profile.gems += ach.gemReward ?? 0;
+      await this.persistProfile();
+      this.emitProfile(`Claimed achievement: ${ach.name}!`);
+      return;
+    }
+
+    if (msg.type === 'upgrade_inventory_slots') {
+      const cost = 250;
+      if (profile.gems < cost || profile.maxInventorySlots >= 60) {
+        this.emit({
+          type: 'world_error',
+          message: 'Insufficient Gems or Backpack already at max slots.',
+        });
+        return;
+      }
+      profile.gems -= cost;
+      profile.maxInventorySlots += 4;
+      await this.persistProfile();
+      this.emitProfile(`Expanded Backpack to ${profile.maxInventorySlots} slots!`);
+      return;
+    }
+
+    if (!this.inWorld) {
+      this.sendAck(msg, false, 'Not in your world.');
+      return;
+    }
+
+    if (msg.type === 'pickup_drop') {
+      const drop = this.worldDrops.get(msg.dropId);
+      if (!drop) return;
+      this.worldDrops.delete(msg.dropId);
+      if (drop.isGem) {
+        profile.gems += drop.qty;
+      } else {
+        this.addInventory(profile, drop.itemId, drop.qty);
+      }
+      await this.persistProfile();
+      this.emit({ type: 'drop_removed', dropId: drop.id });
+      this.emitProfile();
+      return;
+    }
+
+    if (msg.type === 'plow_tile') {
+      const ctx = {
+        id: profile.id,
+        x: this.activePlayerPose?.x ?? 0,
+        y: this.activePlayerPose?.y ?? 0,
+        adminWorldEdit: false,
+      };
+      const check = canPlowTile(world, ctx, msg.tx, msg.ty, 6);
+      if (!check.ok) {
+        this.emit({ type: 'world_error', message: check.reason || 'Cannot plow here.' });
+        this.sendAck(msg, false, check.reason);
+        return;
+      }
+      const idx = tileIndexIn(world, msg.tx, msg.ty);
+      world.fg[idx] = ITEM_IDS.PLOWED_DIRT_SOIL;
+      world.revision += 1;
+      await this.persistWorld();
+      this.emitTileUpdate(world, msg.tx, msg.ty);
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.type === 'place_tile') {
+      if (!isRetainedItemId(msg.itemId)) {
+        this.sendAck(msg, false, 'Item is not available.');
+        return;
+      }
+      const ctx = {
+        id: profile.id,
+        x: this.activePlayerPose?.x ?? 0,
+        y: this.activePlayerPose?.y ?? 0,
+        adminWorldEdit: false,
+      };
+      const check = canPlaceTile(world, ctx, msg.itemId, msg.tx, msg.ty, 6);
+      if (!check.ok) {
+        this.emit({ type: 'world_error', message: check.reason || 'Cannot place tile here.' });
+        this.sendAck(msg, false, check.reason);
+        return;
+      }
+      if (!this.consumeInventory(profile, msg.itemId, 1)) {
+        this.emit({ type: 'world_error', message: 'Item not in inventory.' });
+        this.sendAck(msg, false, 'Item not in inventory.');
+        return;
+      }
+      const idx = tileIndexIn(world, msg.tx, msg.ty);
+      const key = `${msg.tx},${msg.ty}`;
+      const def = getItemDef(msg.itemId);
+      const now = Date.now();
+
+      if (def?.category === 'background') {
+        world.bg[idx] = msg.itemId;
+      } else if (def?.category === 'seed' || isCropSeed(msg.itemId)) {
+        const growMs = def?.growthTimeMs ?? 30_000;
+        world.plants[key] = {
+          x: msg.tx,
+          y: msg.ty,
+          seedId: msg.itemId,
+          plantedAt: now,
+          maturityAt: now + growMs,
+          ownerId: profile.id,
+        };
+      } else {
+        world.fg[idx] = msg.itemId;
+        if (isMatteragenItemId(msg.itemId)) {
+          world.matteragenEngines = world.matteragenEngines ?? {};
+          world.matteragenEngines[key] = {
+            x: msg.tx,
+            y: msg.ty,
+            typeId: msg.itemId,
+            instanceId: createMatteragenInstanceId(now),
+            level: 1,
+            cycleEfficiencyLevel: 1,
+            energeticEfficiencyLevel: 1,
+            resourcefulYieldLevel: 1,
+            placedAtMs: now,
+            lastHarvestMs: now,
+            cycleDurationMs: getEffectiveMatteragenCycleMs(msg.itemId, 1),
+            status: 'idle',
+            isReady: false,
+            active: false,
+            reservedPowerMilliUnits: 0,
+            storedDrops: [],
+          };
+        } else if (msg.itemId === ITEM_IDS.ATM_MACHINE) {
+          world.atmMachines = world.atmMachines ?? {};
+          world.atmMachines[key] = {
+            x: msg.tx,
+            y: msg.ty,
+            ownerId: profile.id,
+            placedAtMs: now,
+            lastHarvestMs: now,
+            intervalMs: rollAtmIntervalMs(),
+            status: 'idle',
+            isReady: false,
+            active: false,
+            reservedPowerMilliUnits: 0,
+            storedGems: 0,
+          };
+        }
+      }
+      profile.stats.blocksPlaced += 1;
+      world.revision += 1;
+      await this.persistWorld();
+      await this.persistProfile();
+      this.emitTileUpdate(world, msg.tx, msg.ty);
+      if (isHomeworldV2(world)) this.emitHomeworldState(world);
+      this.emitProfile();
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.type === 'punch_tile') {
+      const { tx, ty } = msg;
+      if (!inBoundsWorld(world, tx, ty) || isBedrockRowWorld(world, ty)) {
+        this.sendAck(msg, false, 'Indestructible.');
+        return;
+      }
+      if (!hasEditPermission(world, profile.id, tx, ty, 'break')) {
+        this.emit({ type: 'world_error', message: 'You cannot break this tile.' });
+        this.sendAck(msg, false, 'No permission.');
+        return;
+      }
+      const idx = tileIndexIn(world, tx, ty);
+      const key = `${tx},${ty}`;
+      const fg = world.fg[idx];
+      const bg = world.bg[idx];
+      const plant = world.plants[key];
+
+      if (fg === ITEM_IDS.STARTER_LOOTBOX) {
+        world.fg[idx] = ITEM_IDS.AIR;
+        if (!profile.hasClaimedStarterLootbox) {
+          profile.hasClaimedStarterLootbox = true;
+          this.addInventory(profile, ITEM_IDS.FARMING_HOE, 1);
+          this.addInventory(profile, ITEM_IDS.GP_DIRT, 25);
+          this.addInventory(profile, ITEM_IDS.CROP_SEED_RADISH, 3);
+          profile.alterbits += 150;
+          profile.gems += 100;
+        }
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitProfile(
+          'Opened Starter Supply Lootbox! Received Farming Hoe, Dirt, Radish Seeds, 150 Digibits & 100 Gems.'
+        );
+        this.sendAck(msg, true);
+        return;
+      }
+
+      const atm = world.atmMachines?.[key];
+      if (fg === ITEM_IDS.ATM_MACHINE && atm && getProviderStatus(atm) === 'ready') {
+        const gems = atm.storedGems || rollAtmGems();
+        profile.gems += gems;
+        atm.storedGems = 0;
+        atm.status = 'idle';
+        atm.isReady = false;
+        atm.active = false;
+        atm.reservedPowerMilliUnits = 0;
+        atm.cycleStartedAtMs = undefined;
+        atm.intervalMs = rollAtmIntervalMs();
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitHomeworldState(world);
+        this.emitProfile(`Collected ${gems} Gems from ATM Machine!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (
+        isIndestructiblePregenTile(world, tx, ty) ||
+        isWaterReservoirAt(world, tx, ty) ||
+        getEntrancePortalAt(world, tx, ty)
+      ) {
+        this.emit({
+          type: 'world_error',
+          message: 'Sanctuary & Reservoir infrastructure is indestructible.',
+        });
+        this.sendAck(msg, false, 'Indestructible.');
+        return;
+      }
+
+      const layer: 'fg' | 'bg' | 'plant' = plant ? 'plant' : fg !== ITEM_IDS.AIR ? 'fg' : 'bg';
+      if (layer === 'bg' && bg === ITEM_IDS.BG_SKY) {
+        this.sendAck(msg, false);
+        return;
+      }
+
+      const plantProductId = plant
+        ? (getItemDef(plant.seedId)?.producesTileId ?? plant.seedId)
+        : ITEM_IDS.AIR;
+      const targetId = layer === 'plant' ? plantProductId : layer === 'fg' ? fg : bg;
+      const def = getItemDef(targetId);
+      const maxHits = Math.max(1, def?.hardness ?? 3);
+
+      const hits = (this.worldDamage.get(key) ?? 0) + 1;
+      if (hits < maxHits) {
+        this.worldDamage.set(key, hits);
+        this.emit({ type: 'tile_damaged', tx, ty, hits, maxHits, layer });
+        this.sendAck(msg, true);
+        return;
+      }
+
+      this.worldDamage.delete(key);
+      if (layer === 'plant') {
+        delete world.plants[key];
+        this.addInventory(profile, plantProductId, 1);
+        profile.stats.treesHarvested += 1;
+      } else if (layer === 'fg') {
+        world.fg[idx] = ITEM_IDS.AIR;
+        if (world.matteragenEngines?.[key]) delete world.matteragenEngines[key];
+        if (world.atmMachines?.[key]) delete world.atmMachines[key];
+        if (world.signs?.[key]) delete world.signs[key];
+        if (world.displayBlocks?.[key]) delete world.displayBlocks[key];
+        if (world.mannequinBlocks?.[key]) delete world.mannequinBlocks[key];
+        this.addInventory(profile, fg, 1);
+        if (isCropBlock(fg)) {
+          profile.alterbits += 12;
+        } else {
+          profile.gems += 2;
+        }
+        profile.stats.blocksBroken += 1;
+      } else {
+        world.bg[idx] = ITEM_IDS.BG_SKY;
+        this.addInventory(profile, bg, 1);
+        profile.stats.blocksBroken += 1;
+      }
+
+      this.awardXp(profile, world, 8);
+      world.revision += 1;
+      await this.persistWorld();
+      await this.persistProfile();
+      this.emitTileUpdate(world, tx, ty);
+      if (isHomeworldV2(world)) this.emitHomeworldState(world);
+      this.emitProfile();
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.type === 'homeworld_upgrade') {
+      await this.handleHomeworldUpgrade(profile, world, msg.track, msg);
+      return;
+    }
+    if (msg.type === 'reservoir_upgrade') {
+      await this.handleReservoirUpgrade(profile, world, msg.subtrack, msg);
+      return;
+    }
+    if (msg.type === 'toggle_generator_active') {
+      await this.handleToggleGeneratorActive(
+        profile,
+        world,
+        msg.kind,
+        msg.tx,
+        msg.ty,
+        msg.active,
+        msg
+      );
+      return;
+    }
+    if (msg.type === 'upgrade_matteragen_track') {
+      await this.handleUpgradeMatteragenTrack(
+        profile,
+        world,
+        msg.tx,
+        msg.ty,
+        msg.track,
+        msg
+      );
+      return;
+    }
+    if (msg.type === 'relocate_matteragen') {
+      await this.handleRelocateMatteragen(
+        world,
+        msg.tx,
+        msg.ty,
+        msg.targetTx,
+        msg.targetTy,
+        msg
+      );
+      return;
+    }
+    if (msg.type === 'claim_matteragen') {
+      await this.handleClaimMatteragen(profile, world, msg.tx, msg.ty, msg);
+      return;
+    }
+
+    if (msg.type === 'tile_action') {
+      const { kind, tx, ty, payload } = msg;
+      const key = `${tx},${ty}`;
+      if (kind === 'homeworld_upgrade') {
+        await this.handleHomeworldUpgrade(
+          profile,
+          world,
+          (payload as { track: 'world_size' | 'fertility' | 'power_capacity' }).track,
+          msg
+        );
+        return;
+      }
+      if (kind === 'reservoir_upgrade') {
+        await this.handleReservoirUpgrade(
+          profile,
+          world,
+          (payload as { subtrack: 'capacity' | 'replenish' }).subtrack,
+          msg
+        );
+        return;
+      }
+      if (kind === 'toggle_generator') {
+        const p = payload as { generatorKind: 'atm' | 'matteragen'; active: boolean };
+        await this.handleToggleGeneratorActive(
+          profile,
+          world,
+          p.generatorKind,
+          tx,
+          ty,
+          p.active,
+          msg
+        );
+        return;
+      }
+      if (kind === 'matteragen_upgrade_track') {
+        await this.handleUpgradeMatteragenTrack(
+          profile,
+          world,
+          tx,
+          ty,
+          (payload as { track: MatteragenUpgradeTrack }).track,
+          msg
+        );
+        return;
+      }
+      if (kind === 'matteragen_relocate') {
+        const p = payload as { targetTx: number; targetTy: number };
+        await this.handleRelocateMatteragen(world, tx, ty, p.targetTx, p.targetTy, msg);
+        return;
+      }
+      if (kind === 'claim_matteragen') {
+        await this.handleClaimMatteragen(profile, world, tx, ty, msg);
+        return;
+      }
+      if (kind === 'sign') {
+        world.signs = world.signs ?? {};
+        world.signs[key] = String((payload as { text?: string }).text ?? '').slice(0, 120);
+        world.revision += 1;
+        await this.persistWorld();
+        this.emitTileUpdate(world, tx, ty);
+        this.sendAck(msg, true);
+        return;
+      }
+      if (kind === 'configure_door') {
+        const p = payload as { targetX?: number; targetY?: number; label?: string };
+        world.doorLinks = world.doorLinks ?? {};
+        world.doorLinks[key] = {
+          x: tx,
+          y: ty,
+          targetX: Math.max(0, Math.min(world.width - 1, Math.floor(p.targetX ?? tx))),
+          targetY: Math.max(0, Math.min(world.height - 1, Math.floor(p.targetY ?? ty))),
+          ...(p.label ? { label: String(p.label).slice(0, 32) } : {}),
+        };
+        world.revision += 1;
+        await this.persistWorld();
+        this.emitTileUpdate(world, tx, ty);
+        this.sendAck(msg, true);
+        return;
+      }
+      if (kind === 'unlock_worldcore_vaultbox') {
+        const check = canPlaceWorldCoreVaultbox(world, tx, ty);
+        if (!check.ok) {
+          this.emit({ type: 'world_error', message: check.reason || 'Invalid Vaultbox tile.' });
+          return;
+        }
+        world.bg[tileIndexIn(world, tx, ty)] = ITEM_IDS.VAULTBOX;
+        world.vaultboxes = world.vaultboxes ?? {};
+        world.vaultboxes[key] = {
+          x: tx,
+          y: ty,
+          ownerId: profile.id,
+          ownerName: profile.username,
+          slots: Array.from({ length: VAULTBOX_SLOT_COUNT }, () => null),
+        };
+        world.hasVaultboxExpansion = true;
+        world.revision += 1;
+        await this.persistWorld();
+        this.emitTileUpdate(world, tx, ty);
+        this.sendAck(msg, true);
+        return;
+      }
+      if (kind === 'vaultbox') {
+        const vault = world.vaultboxes?.[key];
+        if (!vault) {
+          this.sendAck(msg, false, 'Vaultbox not found.');
+          return;
+        }
+        const p = payload as {
+          action: 'deposit' | 'withdraw';
+          itemId?: number;
+          qty?: number;
+          slotIndex?: number;
+        };
+        if (p.action === 'deposit' && typeof p.itemId === 'number' && typeof p.qty === 'number') {
+          const qty = Math.max(1, Math.floor(p.qty));
+          const slotIdx =
+            typeof p.slotIndex === 'number'
+              ? p.slotIndex
+              : vault.slots.findIndex((s) => s === null);
+          if (slotIdx < 0 || slotIdx >= vault.slots.length) {
+            this.emit({ type: 'world_error', message: 'Vaultbox is full.' });
+            return;
+          }
+          if (!this.consumeInventory(profile, p.itemId, qty)) {
+            this.emit({ type: 'world_error', message: 'Not enough items in bag.' });
+            return;
+          }
+          vault.slots[slotIdx] = { itemId: p.itemId, qty };
+        } else if (p.action === 'withdraw' && typeof p.slotIndex === 'number') {
+          const slot = vault.slots[p.slotIndex];
+          if (!slot) return;
+          const qty = Math.min(slot.qty, Math.max(1, Math.floor(p.qty ?? slot.qty)));
+          if (!this.addInventory(profile, slot.itemId, qty)) {
+            this.emit({ type: 'world_error', message: 'Inventory is full.' });
+            return;
+          }
+          slot.qty -= qty;
+          if (slot.qty <= 0) vault.slots[p.slotIndex] = null;
+        }
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitProfile();
+        this.sendAck(msg, true);
+        return;
+      }
+      if (kind === 'display_block') {
+        const p = payload as { action: 'store' | 'withdraw'; itemId?: number };
+        world.displayBlocks = world.displayBlocks ?? {};
+        if (p.action === 'store' && typeof p.itemId === 'number' && isRetainedItemId(p.itemId)) {
+          const existing = world.displayBlocks[key];
+          if (existing?.item) {
+            this.addInventory(profile, existing.item.itemId, Math.max(1, existing.item.qty));
+          }
+          if (!this.consumeInventory(profile, p.itemId, 1)) {
+            this.emit({ type: 'world_error', message: 'Item not in inventory.' });
+            return;
+          }
+          world.displayBlocks[key] = {
+            x: tx,
+            y: ty,
+            ownerId: profile.id,
+            ownerName: profile.username,
+            item: { itemId: p.itemId, qty: 1 },
+          };
+        } else if (p.action === 'withdraw') {
+          const existing = world.displayBlocks[key];
+          if (existing?.item) {
+            this.addInventory(profile, existing.item.itemId, Math.max(1, existing.item.qty));
+            world.displayBlocks[key] = {
+              x: tx,
+              y: ty,
+              ownerId: profile.id,
+              ownerName: profile.username,
+              item: null,
+            };
+          }
+        }
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitProfile();
+        this.sendAck(msg, true);
+        return;
+      }
+      if (kind === 'mannequin') {
+        world.mannequinBlocks = world.mannequinBlocks ?? {};
+        const cur = world.mannequinBlocks[key] ?? {
+          x: tx,
+          y: ty,
+          ownerId: profile.id,
+          ownerName: profile.username,
+          slots: {},
+        };
+        const p = payload as { equipped?: EquippedWearables };
+        if (p.equipped) {
+          const clean = sanitizeEquipped(p.equipped);
+          const nextSlots: typeof cur.slots = {};
+          for (const [slotKey, itemId] of Object.entries(clean)) {
+            if (typeof itemId === 'number' && isRetainedItemId(itemId)) {
+              (nextSlots as Record<string, { itemId: number; qty: number }>)[slotKey] = {
+                itemId,
+                qty: 1,
+              };
+            }
+          }
+          cur.slots = nextSlots;
+        }
+        world.mannequinBlocks[key] = cur;
+        world.revision += 1;
+        await this.persistWorld();
+        this.emitTileUpdate(world, tx, ty);
+        this.sendAck(msg, true);
+        return;
+      }
+      if (kind === 'shifter_orb') {
+        const orbId = (payload as { orbItemId?: number }).orbItemId;
+        if (typeof orbId === 'number' && isShifterOrbItem(orbId)) {
+          const theme = getSceneryThemeForOrb(orbId);
+          if (theme) {
+            world.sceneryTheme = theme;
+            world.revision += 1;
+            await this.persistWorld();
+            this.emit({
+              type: 'world_scenery_updated',
+              worldName: world.name,
+              sceneryTheme: theme,
+              orbItemId: orbId,
+              appliedByName: profile.username,
+            });
+          }
+        }
+        this.sendAck(msg, true);
+        return;
+      }
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.type === 'apply_shifter_orb' && isShifterOrbItem(msg.orbItemId)) {
+      const theme = getSceneryThemeForOrb(msg.orbItemId);
+      if (theme) {
+        world.sceneryTheme = theme;
+        world.revision += 1;
+        await this.persistWorld();
+        this.emit({
+          type: 'world_scenery_updated',
+          worldName: world.name,
+          sceneryTheme: theme,
+          orbItemId: msg.orbItemId,
+          appliedByName: profile.username,
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'use_door') {
+      const link = world.doorLinks?.[`${msg.tx},${msg.ty}`];
+      if (link && isDoorBlock(world.bg[tileIndexIn(world, msg.tx, msg.ty)])) {
+        this.emit({
+          type: 'player_teleported',
+          tx: link.targetX,
+          ty: link.targetY,
+          notice: link.label,
+        });
+      }
+      return;
+    }
+
+    this.sendAck(msg, true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Homeworld v2 Upgrade & Generator Handlers
+  // ---------------------------------------------------------------------------
+
+  private async handleHomeworldUpgrade(
+    profile: SoloProfileRecord,
+    world: WorldState,
+    track: 'world_size' | 'fertility' | 'power_capacity',
+    msg: ClientMessage
+  ): Promise<void> {
+    const curTokens = world.coreTokens ?? 0;
+
+    if (track === 'world_size') {
+      const tier = world.sizeTier ?? 1;
+      if (tier >= WORLD_SIZE_TIERS.length) {
+        this.emit({ type: 'world_error', message: 'World Size is already at max Tier 25 (80×60).' });
+        return;
+      }
+      const spec = getWorldSizeTierSpec(tier);
+      const next = getWorldSizeTierSpec(tier + 1);
+      if (profile.alterbits < spec.upgradeDigibits || curTokens < spec.upgradeCoreTokens) {
+        this.emit({
+          type: 'world_error',
+          message: `Need ${spec.upgradeDigibits.toLocaleString()} Digibits and ${spec.upgradeCoreTokens} Core Tokens.`,
+        });
+        return;
+      }
+      profile.alterbits -= spec.upgradeDigibits;
+      world.coreTokens = curTokens - spec.upgradeCoreTokens;
+      const expanded = expandHomeworldGrid(world, next.tier);
+      Object.assign(world, expanded);
+      world.revision += 1;
+      await this.persistWorld();
+      await this.persistProfile();
+      this.emit({
+        type: 'world_resized',
+        world: structuredClone(world),
+        notice: `Expanded Homeworld to Tier ${next.tier} (${next.buildWidth}×${next.buildHeight} building area)!`,
+      });
+      this.emitProfile();
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (track === 'fertility') {
+      const lv = world.fertilityLevel ?? 1;
+      if (lv >= FERTILITY_LEVELS.length) {
+        this.emit({ type: 'world_error', message: 'Ground Fertility is already at max Lv.25.' });
+        return;
+      }
+      const spec = getFertilityLevelSpec(lv);
+      const next = getFertilityLevelSpec(lv + 1);
+      if (profile.alterbits < spec.upgradeDigibits || curTokens < spec.upgradeCoreTokens) {
+        this.emit({
+          type: 'world_error',
+          message: `Need ${spec.upgradeDigibits.toLocaleString()} Digibits and ${spec.upgradeCoreTokens} Core Tokens.`,
+        });
+        return;
+      }
+      profile.alterbits -= spec.upgradeDigibits;
+      world.coreTokens = curTokens - spec.upgradeCoreTokens;
+      world.fertilityLevel = next.level;
+      world.revision += 1;
+      await this.persistWorld();
+      await this.persistProfile();
+      this.emitHomeworldState(
+        world,
+        `Ground Fertility upgraded to Lv.${next.level} (${next.maxPlowedPlots} plots)!`
+      );
+      this.emitProfile();
+      this.sendAck(msg, true);
+      return;
+    }
+
+    const lv = world.powerCapacityLevel ?? 1;
+    if (lv >= POWER_CAPACITY_LEVELS.length) {
+      this.emit({
+        type: 'world_error',
+        message: 'Production Power Capacity is already at max Lv.25.',
+      });
+      return;
+    }
+    const spec = getPowerCapacitySpec(lv);
+    const next = getPowerCapacitySpec(lv + 1);
+    if (profile.alterbits < spec.upgradeDigibits || curTokens < spec.upgradeCoreTokens) {
+      this.emit({
+        type: 'world_error',
+        message: `Need ${spec.upgradeDigibits.toLocaleString()} Digibits and ${spec.upgradeCoreTokens} Core Tokens.`,
+      });
+      return;
+    }
+    profile.alterbits -= spec.upgradeDigibits;
+    world.coreTokens = curTokens - spec.upgradeCoreTokens;
+    world.powerCapacityLevel = next.level;
+    world.revision += 1;
+    await this.persistWorld();
+    await this.persistProfile();
+    this.emitHomeworldState(
+      world,
+      `Production Power Capacity upgraded to Lv.${next.level} (${next.maxPowerUnits} U)!`
+    );
+    this.emitProfile();
+    this.sendAck(msg, true);
+  }
+
+  private async handleReservoirUpgrade(
+    profile: SoloProfileRecord,
+    world: WorldState,
+    subtrack: 'capacity' | 'replenish',
+    msg: ClientMessage
+  ): Promise<void> {
+    const now = Date.now();
+    const synced = syncReservoirState(world.reservoir ?? createDefaultReservoirState(now), now);
+    world.reservoir = synced;
+
+    if (subtrack === 'capacity') {
+      if (synced.capacityLevel >= MAX_RESERVOIR_CAPACITY_LEVEL) {
+        this.emit({ type: 'world_error', message: 'Reservoir Storage is already at max Lv.50.' });
+        return;
+      }
+      const spec = getReservoirCapacitySpec(synced.capacityLevel);
+      const next = getReservoirCapacitySpec(synced.capacityLevel + 1);
+      if (profile.alterbits < spec.upgradeDigibits || profile.pixobytes < spec.upgradePixobytes) {
+        this.emit({
+          type: 'world_error',
+          message: `Need ${spec.upgradeDigibits.toLocaleString()} Digibits and ${spec.upgradePixobytes} Pixobytes.`,
+        });
+        return;
+      }
+      profile.alterbits -= spec.upgradeDigibits;
+      profile.pixobytes -= spec.upgradePixobytes;
+      world.reservoir = {
+        ...synced,
+        capacityLevel: next.level,
+        lastUpdatedAtMs: now,
+        partialElapsedMs: synced.storedMl >= spec.maxMl ? 0 : synced.partialElapsedMs,
+      };
+      world.revision += 1;
+      await this.persistWorld();
+      await this.persistProfile();
+      this.emitHomeworldState(
+        world,
+        `Reservoir Storage upgraded to Lv.${next.level} (${next.maxLiters.toLocaleString()} L)!`
+      );
+      this.emitProfile();
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (synced.replenishLevel >= MAX_RESERVOIR_REPLENISH_LEVEL) {
+      this.emit({
+        type: 'world_error',
+        message: 'Reservoir Replenishment is already at max Lv.50.',
+      });
+      return;
+    }
+    const spec = getReservoirReplenishSpec(synced.replenishLevel);
+    const next = getReservoirReplenishSpec(synced.replenishLevel + 1);
+    if (profile.alterbits < spec.upgradeDigibits || profile.pixobytes < spec.upgradePixobytes) {
+      this.emit({
+        type: 'world_error',
+        message: `Need ${spec.upgradeDigibits.toLocaleString()} Digibits and ${spec.upgradePixobytes} Pixobytes.`,
+      });
+      return;
+    }
+    profile.alterbits -= spec.upgradeDigibits;
+    profile.pixobytes -= spec.upgradePixobytes;
+    world.reservoir = {
+      ...synced,
+      replenishLevel: next.level,
+      lastUpdatedAtMs: now,
+    };
+    world.revision += 1;
+    await this.persistWorld();
+    await this.persistProfile();
+    this.emitHomeworldState(world, `Reservoir Replenishment upgraded to Lv.${next.level}!`);
+    this.emitProfile();
+    this.sendAck(msg, true);
+  }
+
+  private async handleToggleGeneratorActive(
+    _profile: SoloProfileRecord,
+    world: WorldState,
+    kind: 'atm' | 'matteragen',
+    tx: number,
+    ty: number,
+    active: boolean,
+    msg: ClientMessage
+  ): Promise<void> {
+    const key = `${tx},${ty}`;
+    const now = Date.now();
+    const powerSummary = getHomeworldPowerSummary(world);
+
+    if (kind === 'atm') {
+      const raw = world.atmMachines?.[key];
+      if (!raw) {
+        this.emit({ type: 'world_error', message: 'ATM Machine not found.' });
+        return;
+      }
+      const atm = normalizeAtmRecord(raw);
+      const status = getProviderStatus(atm);
+      if (active) {
+        if (status === 'ready') {
+          this.emit({
+            type: 'world_error',
+            message: 'Collect ready Gems before starting a new ATM cycle.',
+          });
+          return;
+        }
+        if (status === 'active') return;
+        if (powerSummary.availableMilliUnits < ATM_POWER_MILLI_UNITS) {
+          this.emit({
+            type: 'world_error',
+            message: 'Insufficient Homeworld Production Power (ATM requires 1.25 U).',
+          });
+          return;
+        }
+        world.atmMachines![key] = {
+          ...atm,
+          status: 'active',
+          active: true,
+          isReady: false,
+          cycleStartedAtMs: now,
+          lastHarvestMs: now,
+          reservedPowerMilliUnits: ATM_POWER_MILLI_UNITS,
+        };
+      } else {
+        world.atmMachines![key] = {
+          ...atm,
+          status: 'idle',
+          active: false,
+          isReady: false,
+          cycleStartedAtMs: undefined,
+          reservedPowerMilliUnits: 0,
+        };
+      }
+      world.revision += 1;
+      await this.persistWorld();
+      this.emitTileUpdate(world, tx, ty);
+      this.emitHomeworldState(
+        world,
+        active ? 'ATM Machine activated (1.25 U reserved).' : 'ATM Machine deactivated.'
+      );
+      this.sendAck(msg, true);
+      return;
+    }
+
+    const raw = world.matteragenEngines?.[key];
+    if (!raw) {
+      this.emit({ type: 'world_error', message: 'Matteragen Engine not found.' });
+      return;
+    }
+    const eng = normalizeMatteragenRecord(raw);
+    const status = getProviderStatus(eng);
+    const drawMu = getEffectiveMatteragenPowerMilliUnits(eng.typeId, getMatteragenEnergeticLevel(eng));
+
+    if (active) {
+      if (status === 'ready') {
+        this.emit({
+          type: 'world_error',
+          message: 'Claim ready drops before starting a new Matteragen cycle.',
+        });
+        return;
+      }
+      if (status === 'active') return;
+      if (powerSummary.availableMilliUnits < drawMu) {
+        this.emit({
+          type: 'world_error',
+          message: 'Insufficient Homeworld Production Power for this Matteragen.',
+        });
+        return;
+      }
+      world.matteragenEngines![key] = {
+        ...eng,
+        status: 'active',
+        active: true,
+        isReady: false,
+        cycleStartedAtMs: now,
+        lastHarvestMs: now,
+        reservedPowerMilliUnits: drawMu,
+      };
+    } else {
+      world.matteragenEngines![key] = {
+        ...eng,
+        status: 'idle',
+        active: false,
+        isReady: false,
+        cycleStartedAtMs: undefined,
+        reservedPowerMilliUnits: 0,
+      };
+    }
+    world.revision += 1;
+    await this.persistWorld();
+    this.emitTileUpdate(world, tx, ty);
+    this.emitHomeworldState(
+      world,
+      active ? 'Matteragen activated.' : 'Matteragen deactivated and power released.'
+    );
+    this.sendAck(msg, true);
+  }
+
+  private async handleUpgradeMatteragenTrack(
+    profile: SoloProfileRecord,
+    world: WorldState,
+    tx: number,
+    ty: number,
+    track: MatteragenUpgradeTrack,
+    msg: ClientMessage
+  ): Promise<void> {
+    const key = `${tx},${ty}`;
+    const raw = world.matteragenEngines?.[key];
+    if (!raw) {
+      this.emit({ type: 'world_error', message: 'Matteragen Engine not found.' });
+      return;
+    }
+    const eng = normalizeMatteragenRecord(raw);
+    const curLv =
+      track === 'cycle'
+        ? getMatteragenCycleLevel(eng)
+        : track === 'energetic'
+          ? getMatteragenEnergeticLevel(eng)
+          : getMatteragenYieldLevel(eng);
+    const maxLv =
+      track === 'cycle'
+        ? MAX_MATTERAGEN_CYCLE_LEVEL
+        : track === 'energetic'
+          ? MAX_MATTERAGEN_ENERGETIC_LEVEL
+          : MAX_MATTERAGEN_YIELD_LEVEL;
+    if (curLv >= maxLv) {
+      this.emit({ type: 'world_error', message: 'Upgrade track is already at maximum level.' });
+      return;
+    }
+    const cost = getMatteragenTrackUpgradeCost(track, curLv);
+    if (!cost) return;
+    const curTokens = world.coreTokens ?? 0;
+    if (profile.alterbits < cost.digibits || curTokens < cost.coreTokens) {
+      this.emit({
+        type: 'world_error',
+        message: `Need ${cost.digibits.toLocaleString()} Digibits and ${cost.coreTokens} Core Tokens.`,
+      });
+      return;
+    }
+    profile.alterbits -= cost.digibits;
+    world.coreTokens = curTokens - cost.coreTokens;
+    const nextLv = curLv + 1;
+    if (track === 'cycle') {
+      eng.cycleEfficiencyLevel = nextLv;
+      eng.level = nextLv;
+      eng.cycleDurationMs = getEffectiveMatteragenCycleMs(eng.typeId, nextLv);
+    } else if (track === 'energetic') {
+      eng.energeticEfficiencyLevel = nextLv;
+    } else {
+      eng.resourcefulYieldLevel = nextLv;
+    }
+    world.matteragenEngines![key] = eng;
+    world.revision += 1;
+    await this.persistWorld();
+    await this.persistProfile();
+    this.emitTileUpdate(world, tx, ty);
+    this.emitHomeworldState(world, `Upgraded Matteragen ${track} track to Lv.${nextLv}!`);
+    this.emitProfile();
+    this.sendAck(msg, true);
+  }
+
+  private async handleRelocateMatteragen(
+    world: WorldState,
+    tx: number,
+    ty: number,
+    targetTx: number,
+    targetTy: number,
+    msg: ClientMessage
+  ): Promise<void> {
+    const srcKey = `${tx},${ty}`;
+    const dstKey = `${targetTx},${targetTy}`;
+    const raw = world.matteragenEngines?.[srcKey];
+    if (!raw) {
+      this.emit({ type: 'world_error', message: 'Source Matteragen not found.' });
+      return;
+    }
+    if (!inBoundsWorld(world, targetTx, targetTy) || isBedrockRowWorld(world, targetTy)) {
+      this.emit({ type: 'world_error', message: 'Destination tile is out of bounds.' });
+      return;
+    }
+    if (!isInHomeworldBuildArea(world, targetTx, targetTy)) {
+      this.emit({
+        type: 'world_error',
+        message: 'Destination must be inside the Homeworld building area (x ≥ 10).',
+      });
+      return;
+    }
+    if (
+      isIndestructiblePregenTile(world, targetTx, targetTy) ||
+      isHomeworldSanctuaryHeadroom(world, targetTx, targetTy) ||
+      isWaterReservoirAt(world, targetTx, targetTy)
+    ) {
+      this.emit({
+        type: 'world_error',
+        message: 'Destination tile is reserved for a world structure.',
+      });
+      return;
+    }
+    const dstIdx = tileIndexIn(world, targetTx, targetTy);
+    if (
+      world.fg[dstIdx] !== ITEM_IDS.AIR ||
+      world.plants[dstKey] ||
+      !hasPlacementSupport(world, targetTx, targetTy)
+    ) {
+      this.emit({
+        type: 'world_error',
+        message: 'Destination tile must be empty with block/background support.',
+      });
+      return;
+    }
+
+    const eng = normalizeMatteragenRecord(raw);
+    world.fg[tileIndexIn(world, tx, ty)] = ITEM_IDS.AIR;
+    world.fg[dstIdx] = eng.typeId;
+    delete world.matteragenEngines![srcKey];
+    world.matteragenEngines![dstKey] = { ...eng, x: targetTx, y: targetTy };
+    world.revision += 1;
+    await this.persistWorld();
+    this.emitTileUpdate(world, tx, ty);
+    this.emitTileUpdate(world, targetTx, targetTy);
+    this.emitHomeworldState(
+      world,
+      `Relocated Matteragen to (${targetTx}, ${targetTy}) with all upgrades preserved!`
+    );
+    this.sendAck(msg, true);
+  }
+
+  private async handleClaimMatteragen(
+    profile: SoloProfileRecord,
+    world: WorldState,
+    tx: number,
+    ty: number,
+    msg: ClientMessage
+  ): Promise<void> {
+    const key = `${tx},${ty}`;
+    const raw = world.matteragenEngines?.[key];
+    if (!raw || getProviderStatus(raw) !== 'ready') {
+      this.emit({ type: 'world_error', message: 'Matteragen is not ready to claim.' });
+      return;
+    }
+    const drops = raw.storedDrops ?? [];
+    for (const d of drops) {
+      this.addInventory(profile, d.itemId, d.count);
+    }
+    raw.storedDrops = [];
+    raw.status = 'idle';
+    raw.isReady = false;
+    raw.active = false;
+    raw.reservedPowerMilliUnits = 0;
+    raw.cycleStartedAtMs = undefined;
+    raw.lastHarvestMs = Date.now();
+    world.revision += 1;
+    await this.persistWorld();
+    await this.persistProfile();
+    this.emitTileUpdate(world, tx, ty);
+    this.emitHomeworldState(world, 'Claimed Matteragen drops! Engine returned to IDLE.');
+    this.emitProfile();
+    this.sendAck(msg, true);
+  }
+}
+
+export const localVirtualServer = new LocalVirtualServer();
