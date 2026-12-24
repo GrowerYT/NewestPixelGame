@@ -98,25 +98,25 @@ export const InventoryItemPassport: React.FC<InventoryItemPassportProps> = ({
   return (
     <div
       data-testid="inventory-selected-item-info"
-      className={`w-full overflow-hidden flex flex-col justify-between gap-2 ${
+      className={`w-full overflow-hidden flex flex-col justify-between gap-1.5 ${
         isSheetMode
-          ? 'p-3'
-          : 'rounded-[10px] border border-[#38bdf8]/65 bg-gradient-to-b from-[#0b1f3a]/95 to-[#071426]/95 p-2.5 flex-1 min-h-0 shadow-[inset_0_1px_0_rgba(186,230,253,0.2)]'
+          ? 'p-2.5'
+          : 'rounded-[9px] border border-[#38bdf8]/60 bg-gradient-to-b from-[#0b1f3a]/95 to-[#071426]/95 p-2 flex-1 min-h-0 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]'
       }`}
     >
       {activeSelectedSlot && activeSelectedDef && meta ? (
         <>
           {/* Scrollable 3-Zone Item Passport Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 flex flex-col gap-2">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 flex flex-col gap-1.5">
             {/* Zone 1: Identity Header */}
-            <div className="flex items-start gap-2.5 min-w-0">
+            <div className="flex items-start gap-2 min-w-0">
               <div
-                className={`relative w-12 h-12 rounded-[9px] border-2 flex items-center justify-center shrink-0 overflow-hidden shadow-inner ${meta.rarityTheme.pedestalClass}`}
+                className={`relative w-11 h-11 rounded-[8px] border-2 flex items-center justify-center shrink-0 overflow-hidden shadow-inner ${meta.rarityTheme.pedestalClass}`}
               >
                 <img
                   src={getItemIconUrl(activeSelectedSlot.itemId)}
                   alt={activeSelectedDef.name}
-                  className="w-8 h-8 pixelated object-contain"
+                  className="w-7 h-7 pixelated object-contain"
                   style={
                     activeIsFish
                       ? {

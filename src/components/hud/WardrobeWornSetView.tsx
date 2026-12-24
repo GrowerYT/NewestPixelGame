@@ -296,19 +296,17 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
       </div>
 
       <div
-        className={`flex ${
-          compact ? 'flex-row' : isPortrait ? 'flex-col sm:flex-row' : 'flex-row'
-        } items-stretch ${compact ? 'gap-2' : 'gap-2.5'}`}
+        className={`flex flex-row items-stretch ${compact ? 'gap-1.5' : 'gap-2'}`}
       >
         {/* Live Player Worn Set Preview with Aether Pedestal Backdrop */}
         <div
           data-testid="wardrobe-avatar-preview"
           className={`relative ${
             compact
-              ? 'w-[86px]'
+              ? 'w-[78px]'
               : isPortrait
-                ? 'w-full h-[108px] sm:w-[104px] sm:h-auto'
-                : 'w-[104px]'
+                ? 'w-[84px]'
+                : 'w-[98px]'
           } shrink-0 rounded-[9px] border-2 border-[#2c537e] bg-gradient-to-b from-[#0a1c36] via-[#071428] to-[#040a16] flex items-center justify-center overflow-hidden shadow-[inset_0_2px_10px_rgba(56,189,248,0.16)]`}
         >
           <svg
@@ -335,18 +333,18 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
             width={104}
             height={112}
             className={`relative z-[1] ${
-              compact ? 'w-[76px] h-[84px]' : 'w-[88px] h-[96px]'
+              compact ? 'w-[70px] h-[76px]' : isPortrait ? 'w-[76px] h-[84px]' : 'w-[84px] h-[92px]'
             } pixelated pointer-events-none`}
           />
           {equippedHandId ? (
             <div
               title={getItemDef(equippedHandId)?.name ?? 'Equipped Tool'}
-              className="absolute bottom-1.5 right-1.5 z-[2] w-6 h-6 rounded-[6px] border border-[#34d399]/75 bg-[#052e16]/90 flex items-center justify-center shadow"
+              className="absolute bottom-1 right-1 z-[2] w-5 h-5 rounded-[5px] border border-[#34d399]/75 bg-[#052e16]/90 flex items-center justify-center shadow"
             >
               <img
                 src={getItemIconUrl(equippedHandId)}
                 alt={getItemDef(equippedHandId)?.name ?? 'Equipped Tool'}
-                className="w-4 h-4 pixelated"
+                className="w-3.5 h-3.5 pixelated"
                 referrerPolicy="no-referrer"
               />
             </div>
@@ -360,8 +358,10 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
             compact
               ? 'grid-cols-3 gap-1'
               : activeCategories.length === 9
-                ? 'grid-cols-3 gap-1.5'
-                : 'grid-cols-4 gap-1.5'
+                ? 'grid-cols-3 gap-1'
+                : isPortrait
+                  ? 'grid-cols-4 gap-1'
+                  : 'grid-cols-4 gap-1.5'
           }`}
         >
           {activeCategories.map((cat) => {
@@ -415,7 +415,7 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
                     onSelectEmptySlot(cat.key);
                   }
                 }}
-                className={`alteria-wardrobe-socket pixel-slot relative min-h-[56px] sm:min-h-[60px] rounded-[8px] border flex flex-col items-center justify-between px-1.5 py-1.5 transition-colors cursor-pointer select-none ${
+                className={`alteria-wardrobe-socket pixel-slot relative min-h-[48px] sm:min-h-[54px] rounded-[7px] border flex flex-col items-center justify-between px-1 py-1 transition-colors cursor-pointer select-none ${
                   isAssortmentActive
                     ? 'alteria-slot-active-cyan text-[#e0f2fe]'
                     : isEquipped

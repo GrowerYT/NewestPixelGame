@@ -121,20 +121,20 @@ function resolvePlayerInventoryLayout(
     ? 'portrait-sheet'
     : 'landscape-dialog';
   const shellFrameClass = isPortrait
-    ? 'w-full max-w-[540px] max-h-[86dvh]'
-    : 'w-[min(96vw,920px)] h-[min(90dvh,640px)]';
-  const backpackCols = isPortrait ? (viewportWidth < 400 ? 4 : 5) : 6;
-  const wardrobeCols = isPortrait ? (viewportWidth < 400 ? 4 : 5) : 5;
+    ? 'w-full max-w-[540px] max-h-[84dvh]'
+    : 'w-[min(96vw,900px)] h-[min(88dvh,610px)]';
+  const backpackCols = isPortrait ? (viewportWidth < 360 ? 4 : 5) : 6;
+  const wardrobeCols = isPortrait ? (viewportWidth < 360 ? 4 : 5) : 5;
   const backpackGridClass = isPortrait
-    ? viewportWidth < 400
-      ? 'grid-cols-4'
-      : 'grid-cols-5'
-    : 'grid-cols-6';
+    ? viewportWidth < 360
+      ? 'grid-cols-4 gap-1'
+      : 'grid-cols-5 gap-1'
+    : 'grid-cols-6 gap-1.5';
   const wardrobeGridClass = isPortrait
-    ? viewportWidth < 400
-      ? 'grid-cols-4'
-      : 'grid-cols-5'
-    : 'grid-cols-5';
+    ? viewportWidth < 360
+      ? 'grid-cols-4 gap-1'
+      : 'grid-cols-5 gap-1'
+    : 'grid-cols-5 gap-1.5';
   return {
     shellMode,
     shellFrameClass,
@@ -1794,7 +1794,7 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
                       key={`wardrobe-empty-slot-${slotIdx}`}
                       data-testid={`wardrobe-empty-slot-${slotIdx}`}
                       aria-hidden="true"
-                      className="alteria-empty-slot h-[76px] sm:h-[82px] w-full"
+                      className="alteria-empty-slot h-[66px] sm:h-[74px] w-full"
                     />
                   );
                 }
@@ -1856,7 +1856,7 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
                         onEquipWearable(slot.itemId);
                       }
                     }}
-                    className={`pixel-slot relative h-[76px] sm:h-[82px] w-full min-w-0 rounded-[8px] border flex flex-col items-center justify-between px-1 py-1.5 cursor-pointer transition-colors overflow-hidden select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
+                    className={`pixel-slot relative h-[66px] sm:h-[74px] w-full min-w-0 rounded-[7px] border flex flex-col items-center justify-between px-1 py-1 cursor-pointer transition-colors overflow-hidden select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
                       isSelectedWardrobeSlot
                         ? 'alteria-slot-active-cyan'
                         : isEquippedWearable
@@ -2078,17 +2078,17 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className={`relative ${invLayout.shellFrameClass} ${
           isPortraitSheet ? 'rounded-t-[14px]' : ''
-        } pixel-wood-box p-3 flex flex-col gap-2 text-[#ecf6ff] overflow-hidden shadow-[0_16px_42px_rgba(0,0,0,0.75)] hud-subview-enter`}
+        } pixel-wood-box p-2.5 flex flex-col gap-1.5 text-[#ecf6ff] overflow-hidden shadow-[0_16px_42px_rgba(0,0,0,0.75)] hud-subview-enter`}
       >
         <PixelCornerRivets accent={invView === 'wardrobe' ? 'gold' : 'cyan'} />
         {isPortraitSheet && (
-          <div className="-mt-1.5 mb-0.5 flex justify-center shrink-0" aria-hidden="true">
+          <div className="-mt-1 mb-0.5 flex justify-center shrink-0" aria-hidden="true">
             <div className="w-10 h-1 rounded-[3px] bg-[#38bdf8]/45" />
           </div>
         )}
 
         {/* Pinned Top Header Bar: Segmented Root Switcher (Backpack | Wardrobe) + Slot Capacity + Close */}
-        <div className="pixel-wood-header -mx-3 -mt-3 px-2.5 py-2 flex items-center justify-between gap-2 flex-nowrap shrink-0">
+        <div className="pixel-wood-header -mx-2.5 -mt-2.5 px-2.5 py-1.5 flex items-center justify-between gap-2 flex-nowrap shrink-0">
           <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
             {/* Segmented Root Switcher */}
             <div className="inline-flex items-center rounded-[8px] bg-[#061224]/90 p-0.5 border border-[#2c537e]">

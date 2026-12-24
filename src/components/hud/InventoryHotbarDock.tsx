@@ -51,21 +51,21 @@ export const InventoryHotbarDock: React.FC<InventoryHotbarDockProps> = ({
       data-testid="inventory-hotbar-dock"
       data-variant={variant}
       className={`${
-        isSheet ? 'p-3 flex flex-col gap-2.5' : `hud-subpanel shrink-0 flex flex-col ${isPortrait ? 'px-2 py-1.5 gap-1.5' : 'px-2.5 py-2 gap-1.5'}`
+        isSheet ? 'p-2.5 flex flex-col gap-2' : `hud-subpanel shrink-0 flex flex-col ${isPortrait ? 'px-2 py-1.5 gap-1' : 'px-2 py-1.5 gap-1'}`
       }`}
     >
-      <div className="flex items-center justify-between gap-2 text-[10px] leading-none">
-        <span className="font-bold text-[#7dd3fc] whitespace-nowrap shrink-0">
-          Toolbar Slots (#2–#5)
+      <div className="flex items-center justify-between gap-2 text-[9.5px] leading-none">
+        <span className="font-bold text-[#7dd3fc] whitespace-nowrap shrink-0 uppercase tracking-wider">
+          Toolbar #2–#5
         </span>
         <span className="text-[#96b7d8] truncate">
           {selectedDef
-            ? `Tap #2–#5 to place ${selectedDef.name}`
-            : `Next target: Slot #${targetSlotIndex + 1}`}
+            ? `Tap slot → ${selectedDef.name}`
+            : `Target: #${targetSlotIndex + 1}`}
         </span>
       </div>
 
-      <div className={`grid ${isSheet ? 'grid-cols-2 gap-2' : 'grid-cols-4 gap-1.5'}`}>
+      <div className={`grid ${isSheet ? 'grid-cols-2 gap-1.5' : 'grid-cols-4 gap-1'}`}>
         {assignableSlots.map(({ slotIndex, slotNumber, itemId }) => {
           const def = itemId !== ITEM_IDS.AIR ? getItemDef(itemId) : undefined;
           const qty = def ? getQtyForItem(itemId) : 0;
@@ -105,9 +105,9 @@ export const InventoryHotbarDock: React.FC<InventoryHotbarDockProps> = ({
               }}
               className={`pixel-slot relative ${
                 isSheet
-                  ? 'min-h-[60px] px-2.5 py-2 flex-row justify-start gap-2.5'
-                  : `min-h-[44px] ${isPortrait ? 'h-[44px]' : 'h-[48px]'} justify-center`
-              } w-full rounded-[8px] border flex items-center cursor-pointer transition-colors select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
+                  ? 'min-h-[54px] px-2 py-1.5 flex-row justify-start gap-2'
+                  : `min-h-[42px] ${isPortrait ? 'h-[42px]' : 'h-[44px]'} justify-center`
+              } w-full rounded-[6px] border flex items-center cursor-pointer transition-colors select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
                 holdsSelected
                   ? 'alteria-slot-equipped'
                   : isTarget

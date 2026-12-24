@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, ChevronDown, ChevronUp, Shield, Wallet, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Award, ChevronDown, ChevronUp, Compass, Wallet, X } from 'lucide-react';
 import { ACHIEVEMENTS, type PlayerStatKey } from '../../game/catalog.ts';
 import type { GameConfig } from '../../game/config.ts';
 import { formatHudNumber } from '../../game/format.ts';
@@ -15,11 +15,13 @@ import {
   type MasteryCoinDisciplineKind,
 } from './masteryCoinIcons.tsx';
 import {
+  CompactLevelProgressRail,
   ExperienceDisciplineTexture,
+  MainLevelCrestIcon,
+  ProfileMenuOpenerTexture,
   SegmentedExperienceBar,
 } from './profileHudTextures.tsx';
-import { ProfileGearQuickView } from './ProfileGearQuickView.tsx';
-import { getEquipmentQuickViewState } from './profileWindowLogic.ts';
+import { DEFAULT_QUEST_ENTRIES, ProfileQuestPadView } from './profileQuestPadView.tsx';
 import { RoleBadgeIcon } from './RoleBadgeIcon.tsx';
 import { validateProgressRatio } from './topHudReactiveValues.ts';
 
@@ -122,12 +124,12 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
   farmablockMasteryXp,
   farmablockMasteryLevel,
   gameConfig,
-  inventory,
-  equipped,
+  inventory: _inventory,
+  equipped: _equipped,
   stats,
   claimedAchievements,
   onClaimAchievement,
-  onEquipWearable,
+  onEquipWearable: _onEquipWearable,
   onClose,
   xpPulseActive = false,
   lastXpPulseKind: _lastXpPulseKind = 'player_xp',
@@ -138,9 +140,12 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
   triggerButtonRef,
   drawerShellRef,
 }) => {
+  void _inventory;
+  void _equipped;
+  void _onEquipWearable;
   void _lastXpPulseKind;
   const isAdmin = role === 'admin';
-  const [profileTab, setProfileTab] = useState<'wallet' | 'achievements' | 'wardrobe'>('wallet');
+  const [profileTab, setProfileTab] = useState<'wallet' | 'quests' | 'achievements'>('wallet');
   const [panelMounted, setPanelMounted] = useState<boolean>(expanded);
   const [panelOpenVisual, setPanelOpenVisual] = useState<boolean>(expanded);
   const [openCycleSeq, setOpenCycleSeq] = useState<number>(0);
@@ -241,13 +246,13 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
     onClose();
   };
 
-  const PROFILE_TABS: ReadonlyArray<'wallet' | 'achievements' | 'wardrobe'> = [
+  const PROFILE_TABS: ReadonlyArray<'wallet' | 'quests' | 'achievements'> = [
     'wallet',
+    'quests',
     'achievements',
-    'wardrobe',
   ];
 
-  const handleSelectTab = (tab: 'wallet' | 'achievements' | 'wardrobe') => {
+  const handleSelectTab = (tab: 'wallet' | 'quests' | 'achievements') => {
     setProfileTab(tab);
     if (tab !== 'wallet' && inspectedMastery !== null) {
       clearHighlightTimer();
@@ -260,11 +265,6 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
     const nextTab = PROFILE_TABS[(idx + delta + PROFILE_TABS.length) % PROFILE_TABS.length];
     handleSelectTab(nextTab);
   };
-
-  const equipmentSummary = useMemo(
-    () => getEquipmentQuickViewState(equipped, inventory),
-    [equipped, inventory]
-  );
 
   const nextCropXp = masteryXpForNextLevel(
     cropMasteryLevel,
@@ -281,25 +281,19 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
   const mainProgress = validateProgressRatio(xp, nextXp);
   const hairlineFillPct = mainProgress.pct;
 
-  const hairlineColorClass = playerLevelUpActive
-    ? 'bg-[#fde047] shadow-[0_0_10px_#fde047]'
-    : xpPulseActive
-      ? 'bg-[#facc15] shadow-[0_0_8px_#facc15]'
-      : isAdmin
-        ? 'bg-[#f5b942]/85'
-        : 'bg-[#38bdf8]/85';
-
-  const profileWidthClass = isPortrait ? 'w-[190px]' : 'w-[214px]';
+  // Compact minimalistic Profile Plate footprint
+  const profileWidthClass = isPortrait ? 'w-[116px]' : 'w-[132px]';
   const highlightedKind = expanded ? inspectedMastery?.kind ?? null : null;
   const badgeKind = isAdmin ? 'admin' : worldOwner === playerId ? 'owner' : 'guest';
+  const readyQuestCount = DEFAULT_QUEST_ENTRIES.filter((q) => q.status === 'ready').length;
 
-  // Sideview downward-expanding panel width: docked neatly along the left edge so the live world remains visible on the right
+  // Sideview downward-expanding panel width: full player-profile dimensional scale docked neatly top-left
   const sidePanelWidthClass = isPortrait
     ? 'w-[min(23.5rem,calc(100vw-0.75rem))]'
     : 'w-[min(29.5rem,calc(100vw-2rem))]';
 
   const categories: ReadonlyArray<{
-    id: 'wallet' | 'achievements' | 'wardrobe';
+    id: 'wallet' | 'quests' | 'achievements';
     testId: string;
     label: string;
     shortLabel: string;
@@ -309,10 +303,18 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
     {
       id: 'wallet',
       testId: 'profile-tab-wallet',
-      label: 'Wallet & XP',
+      label: 'Wallet',
       shortLabel: 'Wallet',
       meta: `Lv.${formatHudNumber(level)}`,
       icon: <Wallet className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'quests',
+      testId: 'profile-tab-quests',
+      label: 'Quest Pad',
+      shortLabel: 'Quests',
+      meta: readyQuestCount > 0 ? `${readyQuestCount} Ready` : `${DEFAULT_QUEST_ENTRIES.length} Open`,
+      icon: <Compass className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'achievements',
@@ -322,14 +324,6 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
       meta: `${claimedAchievements.length}/${ACHIEVEMENTS.length}`,
       icon: <Award className="w-3.5 h-3.5 shrink-0" />,
     },
-    {
-      id: 'wardrobe',
-      testId: 'profile-tab-wardrobe',
-      label: 'Gear',
-      shortLabel: 'Gear',
-      meta: `${equipmentSummary.wornCoreCount}/${equipmentSummary.totalCoreSlots}`,
-      icon: <Shield className="w-3.5 h-3.5 shrink-0" />,
-    },
   ];
 
   return (
@@ -338,7 +332,7 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
         panelMounted ? 'relative z-30' : 'relative z-20'
       }`}
     >
-      {/* Collapsed Top-Left Role-Themed Nameplate Trigger */}
+      {/* Collapsed Top-Left Compact Minimalistic Profile Plate (Visual Texture Core + Embedded Level Progression) */}
       <div
         className={`${profileWidthClass} rounded-[10px] transition-[opacity,transform] duration-200 ${
           expanded ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'
@@ -353,6 +347,7 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
           data-level-up-active={playerLevelUpActive}
           aria-label="Profile"
           aria-expanded={expanded}
+          title={`${playerName} · Lv.${formatHudNumber(level)} (${Math.round(hairlineFillPct)}%) — Tap to open Profile Pages`}
           onClick={(e) => {
             e.currentTarget.blur();
             if (expanded) {
@@ -361,7 +356,7 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
             }
             onToggleExpand();
           }}
-          className={`relative w-full flex items-center justify-between gap-1.5 transition-all duration-150 cursor-pointer text-left rounded-[10px] px-2.5 py-1.5 overflow-hidden ${
+          className={`group relative w-full flex flex-col gap-1 transition-all duration-150 cursor-pointer text-left rounded-[10px] px-2 py-1.5 overflow-hidden ${
             isAdmin ? 'pw-trigger-admin' : 'pw-trigger-player'
           } ${playerLevelUpActive ? 'hud-profile-window-levelup-glow' : ''}`}
         >
@@ -370,65 +365,43 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
             aria-hidden="true"
             className={`pointer-events-none absolute inset-x-2 top-0 h-[1px] ${
               isAdmin
-                ? 'bg-gradient-to-r from-transparent via-[#fef08a]/60 to-transparent'
-                : 'bg-gradient-to-r from-transparent via-[#bae6fd]/55 to-transparent'
+                ? 'bg-gradient-to-r from-transparent via-[#fef08a]/65 to-transparent'
+                : 'bg-gradient-to-r from-transparent via-[#bae6fd]/60 to-transparent'
             }`}
           />
 
-          <span className="flex items-center gap-1.5 min-w-0 flex-1">
+          {/* Visual Texture Core Row */}
+          <span className="w-full flex items-center justify-between gap-1.5 min-w-0">
             <span
               data-testid="hud-profile-icon-box"
-              className="flex items-center justify-center shrink-0"
+              className="flex items-center gap-1 shrink-0"
             >
-              <RoleBadgeIcon
-                kind={badgeKind}
-                className={isPortrait ? 'w-5 h-5 shrink-0' : 'w-6 h-6 shrink-0'}
+              <ProfileMenuOpenerTexture isAdmin={isAdmin} expanded={expanded} />
+            </span>
+
+            <span
+              key={playerLevelUpActive ? `lvl-warp-${level}-${playerLevelUpSeq}` : 'lvl-steady'}
+              data-testid="hud-profile-level-badge"
+              data-level-up-active={playerLevelUpActive}
+              className={`inline-flex items-center justify-end shrink-0 ${
+                playerLevelUpActive ? 'hud-profile-level-warp' : ''
+              }`}
+            >
+              <MainLevelCrestIcon
+                level={level}
+                isAdmin={isAdmin}
+                pulseActive={xpPulseActive || playerLevelUpActive}
               />
             </span>
-            <span
-              data-testid="hud-profile-nameplate-box"
-              className="flex-1 min-w-0 flex items-center"
-            >
-              <span
-                className={`hud-nameplate-text ${isAdmin ? 'hud-nameplate-text--admin' : ''} ${
-                  isPortrait ? 'text-[14px]' : 'text-[15.5px]'
-                } font-extrabold tracking-wide whitespace-nowrap truncate leading-snug`}
-              >
-                {playerName}
-              </span>
-            </span>
           </span>
 
-          <span
-            key={playerLevelUpActive ? `lvl-warp-${level}-${playerLevelUpSeq}` : 'lvl-steady'}
-            data-testid="hud-profile-level-badge"
-            data-level-up-active={playerLevelUpActive}
-            className={`text-[10px] font-mono-num tabular-nums font-bold leading-none shrink-0 px-1.5 py-0.5 rounded-[5px] border ${
-              playerLevelUpActive
-                ? 'border-[#fde047] bg-[#332005]/95 text-[#fef08a] shadow-[0_0_10px_rgba(250,204,21,0.85)] hud-profile-level-warp'
-                : isAdmin
-                  ? 'bg-[#1a0a10]/80 border-[#f5b942]/55 text-[#fde68a]'
-                  : 'bg-[#040d1c]/80 border-[#38bdf8]/45 text-[#e0f2fe]'
-            }`}
-          >
-            Lv.{formatHudNumber(level)}
-          </span>
-
-          {/* Main Player Experience Reaction Hairline along bottom rim */}
-          <span
-            data-testid="hud-profile-xp-hairline"
-            data-pulse-active={xpPulseActive}
-            data-progress-pct={hairlineFillPct}
-            className="pointer-events-none absolute inset-x-1.5 bottom-[1.5px] h-[2.5px] rounded-full bg-[#030812]/90 overflow-hidden"
-          >
-            <span
-              data-testid="hud-profile-xp-hairline-fill"
-              className={`block h-full rounded-full transition-all duration-500 ${hairlineColorClass} ${
-                xpPulseActive || playerLevelUpActive ? 'opacity-100' : 'opacity-85'
-              }`}
-              style={{ width: `${hairlineFillPct}%` }}
-            />
-          </span>
+          {/* Incorporated Level Progression Rail */}
+          <CompactLevelProgressRail
+            pct={hairlineFillPct}
+            isAdmin={isAdmin}
+            xpPulseActive={xpPulseActive}
+            playerLevelUpActive={playerLevelUpActive}
+          />
         </button>
       </div>
 
@@ -1009,15 +982,8 @@ export const ProfileDrawerModal: React.FC<ProfileDrawerModalProps> = ({
                 </div>
               )}
 
-              {profileTab === 'wardrobe' && (
-                <ProfileGearQuickView
-                  role={role}
-                  isPortrait={isPortrait}
-                  compactSideView={true}
-                  equipped={equipped}
-                  inventory={inventory}
-                  onEquipWearable={onEquipWearable}
-                />
+              {profileTab === 'quests' && (
+                <ProfileQuestPadView isAdmin={isAdmin} />
               )}
             </div>
           </div>

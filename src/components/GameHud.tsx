@@ -59,6 +59,11 @@ import { AnimatedCurrencyValue } from './AnimatedCurrencyValue.tsx';
 import { WindowCloseButton } from './WindowCloseButton.tsx';
 import { InventoryDrawerModal } from './hud/InventoryDrawerModal.tsx';
 import { PauseMenuModal } from './hud/PauseMenuModal.tsx';
+import {
+  PixelJumpActionTexture,
+  PixelMoveArrowTexture,
+  PixelPunchJoystickHousing,
+} from './hud/movementControlTextures.tsx';
 import { HudValueIndicatorsOverlay } from './hud/HudValueIndicatorsOverlay.tsx';
 import type { MasteryCoinDisciplineKind } from './hud/masteryCoinIcons.tsx';
 import {
@@ -348,28 +353,22 @@ const PunchJoystick: React.FC<PunchJoystickProps> = ({ selectedItemId, isPortrai
       }}
       className={`relative ${
         isPortrait ? 'w-14 h-14' : 'w-[68px] h-[68px]'
-      } rounded-[12px] border-[2px] flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing shadow-[0_4px_14px_rgba(3,7,18,0.55)] transition-colors ${
-        active
-          ? 'bg-[#0ea5e9]/[0.32] border-[#38bdf8]'
-          : 'bg-[#0a162b]/[0.86] border-[#38bdf8]/65'
+      } flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing transition-transform ${
+        active ? 'scale-[1.03]' : ''
       }`}
     >
-      {/* Directional ring crosshair guides */}
-      <div className="pointer-events-none absolute inset-2 rounded-[9px] border border-dashed border-[#38bdf8]/40" />
-      <span className="pointer-events-none absolute top-1 text-[8px] font-bold text-[#7dd3fc] leading-none">▲</span>
-      <span className="pointer-events-none absolute bottom-1 text-[8px] font-bold text-[#7dd3fc] leading-none">▼</span>
-      <span className="pointer-events-none absolute left-1.5 text-[8px] font-bold text-[#7dd3fc] leading-none">◀</span>
-      <span className="pointer-events-none absolute right-1.5 text-[8px] font-bold text-[#7dd3fc] leading-none">▶</span>
+      {/* Custom Pixel-Art Housing Template */}
+      <PixelPunchJoystickHousing active={active} />
 
       {/* Movable thumb knob */}
       <div
         ref={knobElRef}
-        className={`pointer-events-none ${
+        className={`pointer-events-none relative z-[1] ${
           isPortrait ? 'w-8 h-8' : 'w-10 h-10'
-        } rounded-xl border-2 flex flex-col items-center justify-center shadow-[0_2px_8px_rgba(2,132,199,0.5)] will-change-transform ${
+        } rounded-[8px] border-2 flex flex-col items-center justify-center shadow-[0_2px_8px_rgba(2,132,199,0.55)] will-change-transform ${
           active
             ? 'bg-[#0ea5e9] border-[#e0f2fe]'
-            : 'bg-[#0369a1] border-[#38bdf8]/80'
+            : 'bg-[#0369a1] border-[#7dd3fc]/85'
         }`}
         style={{
           transform: 'translate3d(0px, 0px, 0)',
@@ -639,6 +638,11 @@ export const GameHud: React.FC<GameHudProps> = ({
   const isFishingActive = false;
   const isMacroFishing = false;
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
+  const [pressedMove, setPressedMove] = useState<{ left: boolean; right: boolean; jump: boolean }>({
+    left: false,
+    right: false,
+    jump: false,
+  });
 
   const onTouchMoveRef = useRef(onTouchMove);
   onTouchMoveRef.current = onTouchMove;
@@ -1538,18 +1542,22 @@ export const GameHud: React.FC<GameHudProps> = ({
                       // Ignore synthetic pointer capture failure
                     }
                     if (activePanel === 'profile') setActivePanel('none');
+                    setPressedMove((prev) => ({ ...prev, left: true }));
                     onTouchMove('left', true);
                   }}
-                  onPointerUp={() => onTouchMove('left', false)}
-                  onPointerCancel={() => onTouchMove('left', false)}
-                  className={`hud-touch-arrow-btn ${
-                    isPortrait ? 'w-14 h-14' : 'w-[68px] h-[68px]'
-                  } flex items-center justify-center touch-none select-none cursor-pointer`}
+                  onPointerUp={() => {
+                    setPressedMove((prev) => ({ ...prev, left: false }));
+                    onTouchMove('left', false);
+                  }}
+                  onPointerCancel={() => {
+                    setPressedMove((prev) => ({ ...prev, left: false }));
+                    onTouchMove('left', false);
+                  }}
+                  className={`${
+                    isPortrait ? 'w-14 h-14' : 'w-[66px] h-[66px]'
+                  } flex items-center justify-center touch-none select-none cursor-pointer transition-transform active:scale-[0.96]`}
                 >
-                  <PixelArrowIcon
-                    direction="left"
-                    className={isPortrait ? 'w-9 h-9' : 'w-11 h-11'}
-                  />
+                  <PixelMoveArrowTexture direction="left" pressed={pressedMove.left} />
                 </button>
                 <button
                   type="button"
@@ -1561,18 +1569,22 @@ export const GameHud: React.FC<GameHudProps> = ({
                       // Ignore synthetic pointer capture failure
                     }
                     if (activePanel === 'profile') setActivePanel('none');
+                    setPressedMove((prev) => ({ ...prev, right: true }));
                     onTouchMove('right', true);
                   }}
-                  onPointerUp={() => onTouchMove('right', false)}
-                  onPointerCancel={() => onTouchMove('right', false)}
-                  className={`hud-touch-arrow-btn ${
-                    isPortrait ? 'w-14 h-14' : 'w-[68px] h-[68px]'
-                  } flex items-center justify-center touch-none select-none cursor-pointer`}
+                  onPointerUp={() => {
+                    setPressedMove((prev) => ({ ...prev, right: false }));
+                    onTouchMove('right', false);
+                  }}
+                  onPointerCancel={() => {
+                    setPressedMove((prev) => ({ ...prev, right: false }));
+                    onTouchMove('right', false);
+                  }}
+                  className={`${
+                    isPortrait ? 'w-14 h-14' : 'w-[66px] h-[66px]'
+                  } flex items-center justify-center touch-none select-none cursor-pointer transition-transform active:scale-[0.96]`}
                 >
-                  <PixelArrowIcon
-                    direction="right"
-                    className={isPortrait ? 'w-9 h-9' : 'w-11 h-11'}
-                  />
+                  <PixelMoveArrowTexture direction="right" pressed={pressedMove.right} />
                 </button>
               </div>
             )}
@@ -1605,18 +1617,22 @@ export const GameHud: React.FC<GameHudProps> = ({
                       // Ignore synthetic pointer capture failure
                     }
                     if (activePanel === 'profile') setActivePanel('none');
+                    setPressedMove((prev) => ({ ...prev, jump: true }));
                     onTouchJump(true);
                   }}
-                  onPointerUp={() => onTouchJump(false)}
-                  onPointerCancel={() => onTouchJump(false)}
-                  className={`hud-touch-arrow-btn ${
-                    isPortrait ? 'w-14 h-14' : 'w-[68px] h-[68px]'
-                  } flex items-center justify-center touch-none select-none cursor-pointer`}
+                  onPointerUp={() => {
+                    setPressedMove((prev) => ({ ...prev, jump: false }));
+                    onTouchJump(false);
+                  }}
+                  onPointerCancel={() => {
+                    setPressedMove((prev) => ({ ...prev, jump: false }));
+                    onTouchJump(false);
+                  }}
+                  className={`${
+                    isPortrait ? 'w-14 h-14' : 'w-[66px] h-[66px]'
+                  } flex items-center justify-center touch-none select-none cursor-pointer transition-transform active:scale-[0.96]`}
                 >
-                  <PixelArrowIcon
-                    direction="up"
-                    className={isPortrait ? 'w-9 h-9' : 'w-11 h-11'}
-                  />
+                  <PixelJumpActionTexture pressed={pressedMove.jump} />
                 </button>
               </div>
             )}
