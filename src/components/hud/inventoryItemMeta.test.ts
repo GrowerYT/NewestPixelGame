@@ -24,46 +24,24 @@ test('resolveInventoryItemMeta derives clear role labels, grid tags, description
   assert.ok(iceMeta.description.length > 10);
   assert.equal(iceMeta.stackFillRatio, 100 / iceDef.stackLimit);
 
-  // 3. Crop seed displays SEED tag, grow duration, and connected farming/sell loop
-  const seedMeta = resolveInventoryItemMeta({ itemId: ITEM_IDS.CROP_SEED_RADISH, qty: 12 });
+  // 3. Crop seed displays SEED tag, grow duration, and connected Farmer's Market farming loop
+  const seedMeta = resolveInventoryItemMeta({ itemId: ITEM_IDS.CROP_SEED_TURNIP, qty: 12 });
   assert.equal(seedMeta.gridTag?.code, 'SEED');
   assert.ok(seedMeta.roleLabel.includes('Crop Seed'));
   assert.ok(seedMeta.connectedLoop && seedMeta.connectedLoop.heading === 'Farming Loop');
-  assert.ok(seedMeta.connectedLoop.steps.some((s) => s.includes('DigiBits')));
+  assert.ok(seedMeta.connectedLoop.steps.some((s) => s.includes('DigiBits') || s.includes("Farmer's Market")));
 
-  // 4. Raw ore links directly to Ore Crusher -> Fragment -> Furnace Ingot pipeline
-  const oreMeta = resolveInventoryItemMeta({ itemId: ITEM_IDS.RAW_COPPER_ORE, qty: 15 });
-  assert.equal(oreMeta.roleLabel, 'Raw Ore Material');
-  assert.ok(oreMeta.connectedLoop && oreMeta.connectedLoop.heading === 'Refining Pipeline');
-  assert.ok(oreMeta.connectedLoop.steps.includes('Ore Crusher'));
+  // 4. Fertilizer consumable displays USE tag
+  const fertMeta = resolveInventoryItemMeta({ itemId: ITEM_IDS.FERTILIZER_RAPID_BLOOM, qty: 5 });
+  assert.equal(fertMeta.gridTag?.code, 'USE');
+  assert.ok(fertMeta.description.length > 10);
 
-  // 5. Fragment links to Stone Furnace ingot smelting
-  const fragMeta = resolveInventoryItemMeta({ itemId: ITEM_IDS.COPPER_FRAGMENT, qty: 8 });
-  assert.equal(fragMeta.roleLabel, 'Refining Material');
-  assert.ok(fragMeta.connectedLoop && fragMeta.connectedLoop.heading === 'Smelting Pipeline');
+  // 5. Interactive station (ATM Machine) receives MACH tag
+  const atmMeta = resolveInventoryItemMeta({ itemId: ITEM_IDS.ATM_MACHINE, qty: 1 });
+  assert.equal(atmMeta.gridTag?.code, 'MACH');
+  assert.equal(atmMeta.roleLabel, 'Interactive Station');
 
-  // 6. Individual caught fish displays depth, weight, gem value, and null stackFillRatio
-  const fishMeta = resolveInventoryItemMeta({
-    itemId: 260,
-    qty: 1,
-    fishInstanceId: 'fish_unit_1',
-    fishWeightGrams: 1850,
-    fishSizeTier: 'large',
-    caughtDepth: 2,
-    fishGemValue: 64,
-  });
-  assert.equal(fishMeta.gridTag, null);
-  assert.equal(fishMeta.stackFillRatio, null);
-  assert.equal(fishMeta.sortValue, 64);
-  assert.ok(fishMeta.roleLabel.includes('Caught Fish'));
-  assert.ok(fishMeta.connectedLoop?.steps.some((s) => s.includes('64 Gems')));
-
-  // 7. Interactive machine receives MACH tag
-  const furnaceMeta = resolveInventoryItemMeta({ itemId: ITEM_IDS.STONE_FURNACE, qty: 1 });
-  assert.equal(furnaceMeta.gridTag?.code, 'MACH');
-  assert.equal(furnaceMeta.roleLabel, 'Interactive Station');
-
-  // 8. Scenery Shifter Orb receives ORB tag and sky theme loop
+  // 6. Scenery Shifter Orb receives ORB tag and sky theme loop
   const orbMeta = resolveInventoryItemMeta({
     itemId: ITEM_IDS.SHIFTER_ORB_AURORA_HORIZON,
     qty: 1,
@@ -78,12 +56,12 @@ test('togglePinnedItemId adds, removes, deduplicates, and caps pinned items clea
   pins = togglePinnedItemId(pins, ITEM_IDS.GP_DIRT);
   assert.deepEqual(pins, [ITEM_IDS.GP_DIRT]);
 
-  pins = togglePinnedItemId(pins, ITEM_IDS.STONE_FURNACE);
-  assert.deepEqual(pins, [ITEM_IDS.STONE_FURNACE, ITEM_IDS.GP_DIRT]);
+  pins = togglePinnedItemId(pins, ITEM_IDS.ATM_MACHINE);
+  assert.deepEqual(pins, [ITEM_IDS.ATM_MACHINE, ITEM_IDS.GP_DIRT]);
 
   // Toggling an existing pin removes it
   pins = togglePinnedItemId(pins, ITEM_IDS.GP_DIRT);
-  assert.deepEqual(pins, [ITEM_IDS.STONE_FURNACE]);
+  assert.deepEqual(pins, [ITEM_IDS.ATM_MACHINE]);
 
   // Capped at MAX_PINNED_INVENTORY_ITEMS
   let many: number[] = [];

@@ -213,7 +213,6 @@ interface GameHudProps {
   onStartWorldCoreFishArchivePlacement?: () => void;
   onCancelWorldCoreFishArchivePlacement?: () => void;
   onOpenHomeworldOverview?: () => void;
-  onOpenReservoir?: () => void;
   onInspectTileCoords?: (tx: number, ty: number) => void;
   onStartMatteragenRelocatePick?: (tx: number, ty: number) => void;
   onCancelMatteragenRelocate?: () => void;
@@ -602,7 +601,6 @@ export const GameHud: React.FC<GameHudProps> = ({
   onStartWorldCoreFishArchivePlacement,
   onCancelWorldCoreFishArchivePlacement,
   onOpenHomeworldOverview,
-  onOpenReservoir,
   onInspectTileCoords,
   onStartMatteragenRelocatePick,
   onCancelMatteragenRelocate,
@@ -1205,7 +1203,6 @@ export const GameHud: React.FC<GameHudProps> = ({
           onDismissInspect={onDismissInspect}
           currentWorld={currentWorld}
           onStartWorldCoreVaultboxPlacement={onStartWorldCoreVaultboxPlacement}
-          onOpenReservoir={onOpenReservoir}
           onInspectTileCoords={onInspectTileCoords}
           onStartMatteragenRelocatePick={onStartMatteragenRelocatePick}
         />

@@ -1,18 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACHIEVEMENTS, ITEM_IDS, RETIRED_ITEM_IDS } from '../../game/catalog.ts';
+import { ACHIEVEMENTS, GEM_STORE_LISTINGS, ITEM_IDS, RETIRED_ITEM_IDS } from '../../game/catalog.ts';
 import {
   countReadyAchievements,
   filterSoloAchievements,
+  getListingsForMarketplaceStore,
   HUB_PAGE_ORDER,
   isSoloDisplayableItem,
+  MARKETPLACE_STORES,
   resolveSlideDirection,
 } from './hubLogic.ts';
 
-test('HUB_PAGE_ORDER exposes strictly World and Profile tabs', () => {
-  assert.deepEqual(HUB_PAGE_ORDER, ['world', 'profile']);
-  assert.equal(resolveSlideDirection(HUB_PAGE_ORDER, 'world', 'profile'), 'right');
-  assert.equal(resolveSlideDirection(HUB_PAGE_ORDER, 'profile', 'world'), 'left');
+test('HUB_PAGE_ORDER exposes World, Marketplace, and Profile tabs in spatial order', () => {
+  assert.deepEqual(HUB_PAGE_ORDER, ['world', 'marketplace', 'profile']);
+  assert.equal(resolveSlideDirection(HUB_PAGE_ORDER, 'world', 'marketplace'), 'right');
+  assert.equal(resolveSlideDirection(HUB_PAGE_ORDER, 'marketplace', 'profile'), 'right');
+  assert.equal(resolveSlideDirection(HUB_PAGE_ORDER, 'profile', 'marketplace'), 'left');
+  assert.equal(resolveSlideDirection(HUB_PAGE_ORDER, 'marketplace', 'world'), 'left');
+});
+
+test('Marketplace storefront helpers partition listings cleanly across the four stores', () => {
+  assert.equal(MARKETPLACE_STORES.length, 4);
+  const farmListings = getListingsForMarketplaceStore(GEM_STORE_LISTINGS, 'farmers_market');
+  const utilityListings = getListingsForMarketplaceStore(GEM_STORE_LISTINGS, 'world_utilities');
+  const smithyListings = getListingsForMarketplaceStore(GEM_STORE_LISTINGS, 'equipment_smithy');
+  const tradesmanListings = getListingsForMarketplaceStore(GEM_STORE_LISTINGS, 'adventure_tradesman');
+
+  assert.ok(farmListings.some((l) => l.id === 'store_seed_pot'));
+  assert.ok(utilityListings.some((l) => l.id === 'store_matteragen_botanical'));
+  assert.ok(smithyListings.some((l) => l.id === 'store_explorer_set'));
+  assert.ok(tradesmanListings.some((l) => l.id === 'store_scifi_infusion_hull'));
+  assert.equal(
+    farmListings.length + utilityListings.length + smithyListings.length + tradesmanListings.length,
+    GEM_STORE_LISTINGS.length
+  );
 });
 
 test('filterSoloAchievements excludes retired multiplayer/fishing/mining stat keys', () => {

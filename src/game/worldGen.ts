@@ -1,16 +1,9 @@
 import { BEDROCK_ROWS, WORLD_HEIGHT, WORLD_TILE_COUNT, WORLD_WIDTH } from './constants.ts';
 import { ITEM_IDS, type WorldSceneryTheme } from './catalog.ts';
 import {
-  HOMEWORLD_CORE_X,
-  HOMEWORLD_CORE_Y,
-  HOMEWORLD_LOOTBOX_X,
-  HOMEWORLD_LOOTBOX_Y,
-  HOMEWORLD_PORTAL_X,
-  HOMEWORLD_PORTAL_Y,
   HOMEWORLD_SCHEMA_VERSION,
-  HOMEWORLD_SURFACE_Y,
-  HOMEWORLD_SYSTEM_STRIP_WIDTH,
-  createDefaultReservoirState,
+  generateHomeworldTerrainCell,
+  getHomeworldCenteredLayout,
   getWorldSizeTierSpec,
   type HomeworldReservoirState,
   type ProviderStatus,
@@ -23,6 +16,7 @@ export interface PlantedTree {
   plantedAt: number;
   maturityAt: number;
   ownerId: string;
+  fertilizerKind?: 'speed' | 'yield';
 }
 
 export interface WorldLockRecord {
@@ -441,51 +435,35 @@ export function generateWorld(
   const seed = hashWorldSeed(normalized);
   const rand = createRng(seed);
 
-  // Personal Homeworld v2 Generation: West-Anchored Reserved System Strip (x=0..9) + Tier 1 21×20 Building Area (x=10..30)
-  // Total actual dimensions at Tier 1: 31 × 26 (10 reserved + 21 buildable wide; 20 playable + 6 bedrock tall)
+  // Personal Homeworld v2 Generation: Centered 7-Wide System Plaza + Tier 1 21×20 Split Buildable Wings
+  // Total actual dimensions at Tier 1: 28 × 26 (left 0..9 + center system 10..16 + right 17..27; 20 playable + 6 bedrock tall)
   if (options?.isPersonalWorld) {
     const tier1 = getWorldSizeTierSpec(1);
-    const pWidth = tier1.actualWidth; // 31
-    const pHeight = tier1.actualHeight; // 26
-    const pPlayableRows = tier1.buildHeight; // 20 (bottom 6 rows y=20..25 are bedrock)
+    const layout = getHomeworldCenteredLayout(tier1.buildWidth, tier1.buildHeight);
+    const pWidth = layout.actualWidth; // 28
+    const pHeight = layout.actualHeight; // 26
     const pTileCount = pWidth * pHeight;
     const pFg = new Array<number>(pTileCount).fill(ITEM_IDS.AIR);
     const pBg = new Array<number>(pTileCount).fill(ITEM_IDS.BG_SKY);
     const pFluidType = new Array<number>(pTileCount).fill(0);
     const pFluidLevel = new Array<number>(pTileCount).fill(0);
 
-    for (let x = 0; x < pWidth; x++) {
-      for (let y = 0; y < pHeight; y++) {
+    for (let y = 0; y < pHeight; y++) {
+      for (let x = 0; x < pWidth; x++) {
         const idx = y * pWidth + x;
-        if (y >= pPlayableRows) {
-          pFg[idx] = ITEM_IDS.BEDROCK;
-          pBg[idx] = ITEM_IDS.GP_CAVE_BACKGROUND;
-        } else if (y >= HOMEWORLD_SURFACE_Y) {
-          if (x < HOMEWORLD_SYSTEM_STRIP_WIDTH) {
-            // Indestructible west-side Sanctuary Plaza (0..6), Walkway (7), and Water Reservoir foundation (8..9)
-            pFg[idx] = ITEM_IDS.GP_ROCK;
-            pBg[idx] = ITEM_IDS.GP_ROCK_BACKGROUND;
-          } else {
-            // Purchased building-area soil (x = 10..30, y = 10..19)
-            pFg[idx] = ITEM_IDS.GP_DIRT;
-            pBg[idx] = ITEM_IDS.GP_CAVE_BACKGROUND;
-          }
-        } else {
-          pFg[idx] = ITEM_IDS.AIR;
-          pBg[idx] = ITEM_IDS.BG_SKY;
-        }
+        const cell = generateHomeworldTerrainCell(x, y, layout, seed);
+        pFg[idx] = cell.fg;
+        pBg[idx] = cell.bg;
       }
     }
 
-    // Entrance Portal (1×2 anchored at (2, 9), occupying (2, 8) and (2, 9))
-    pFg[HOMEWORLD_PORTAL_Y * pWidth + HOMEWORLD_PORTAL_X] = ITEM_IDS.ENTRANCE_PORTAL;
+    // Entrance Portal (1×2 anchored at (portalX, portalY = 9), directly atop floor-mounted WORLD_CORE at (coreX, 10))
+    pFg[layout.portalY * pWidth + layout.portalX] = ITEM_IDS.ENTRANCE_PORTAL;
+    pFg[layout.coreY * pWidth + layout.coreX] = ITEM_IDS.WORLD_CORE;
 
-    // Homeworld Core Console directly beside Entrance Portal at (3, 9)
-    pFg[HOMEWORLD_CORE_Y * pWidth + HOMEWORLD_CORE_X] = ITEM_IDS.WORLD_CORE;
-
-    // One-Time Starter Supply Lootbox on Sanctuary Plaza at (5, 9) — unobstructed from Portal/Core/movement
+    // One-Time Starter Supply Lootbox on Sanctuary Plaza to the right of Entrance Portal
     if (options.includeStarterLootbox !== false) {
-      pFg[HOMEWORLD_LOOTBOX_Y * pWidth + HOMEWORLD_LOOTBOX_X] = ITEM_IDS.STARTER_LOOTBOX;
+      pFg[layout.lootboxY * pWidth + layout.lootboxX] = ITEM_IDS.STARTER_LOOTBOX;
     }
 
     return {
@@ -503,9 +481,8 @@ export function generateWorld(
       buildHeight: tier1.buildHeight,
       fertilityLevel: 1,
       powerCapacityLevel: 1,
-      reservoir: createDefaultReservoirState(Date.now()),
-      spawnX: HOMEWORLD_PORTAL_X,
-      spawnY: HOMEWORLD_PORTAL_Y,
+      spawnX: layout.portalX,
+      spawnY: layout.portalY,
       fg: pFg,
       bg: pBg,
       fluidType: pFluidType,

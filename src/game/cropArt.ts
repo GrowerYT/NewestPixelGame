@@ -169,16 +169,18 @@ function line30(
 
 function getLeafPalette(spec: CropSpec): { dark: string; mid: string; bright: string; tip: string } {
   switch (spec.keyBase) {
-    case 'frostberry':
-      return { dark: '#0e7490', mid: '#06b6d4', bright: '#67e8f9', tip: '#ecfeff' };
-    case 'lotus':
-      return { dark: '#0f766e', mid: '#14b8a6', bright: '#5eead4', tip: '#ccfbf1' };
-    case 'elderberry':
-      return { dark: '#3b0764', mid: '#6b21a8', bright: '#a855f7', tip: '#e9d5ff' };
-    case 'ambrosia':
-      return { dark: '#4c1d95', mid: '#0ea5e9', bright: '#38bdf8', tip: '#fef08a' };
-    case 'dragonfruit':
-      return { dark: '#14532d', mid: '#16a34a', bright: '#84cc16', tip: '#d9f99d' };
+    case 'chive':
+    case 'leek':
+      return { dark: '#14532d', mid: '#22c55e', bright: '#86efac', tip: '#f0fdf4' };
+    case 'beet':
+    case 'turnip':
+      return { dark: '#14532d', mid: '#16a34a', bright: '#4ade80', tip: '#fda4af' };
+    case 'bok_choy':
+      return { dark: '#065f46', mid: '#10b981', bright: '#6ee7b7', tip: '#ecfdf5' };
+    case 'morel':
+      return { dark: '#451a03', mid: '#78350f', bright: '#b45309', tip: '#fef3c7' };
+    case 'saffron':
+      return { dark: '#164e63', mid: '#059669', bright: '#34d399', tip: '#e9d5ff' };
     default:
       return { dark: '#14532d', mid: '#16a34a', bright: '#4ade80', tip: '#bbf7d0' };
   }
@@ -200,7 +202,7 @@ function getRarityTrim(rarity: CropSpec['rarity']): { trim: string; trimHi: stri
 }
 
 /**
- * Draws a bespoke 30x30 botanical emblem for seed packets & crop beds.
+ * Draws a bespoke 30x30 botanical produce illustration for all 20 crops.
  */
 function drawCropProduceCore30(
   ctx: CanvasRenderingContext2D,
@@ -213,242 +215,262 @@ function drawCropProduceCore30(
   const p = spec.colorPrimary;
   const s = spec.colorSecondary;
   const a = spec.colorAccent;
-  const hi = shadeHex(p, 0.25);
-  const sh = shadeHex(s, -0.15);
+  const hi = shadeHex(p, 0.28);
+  const sh = shadeHex(s, -0.18);
   const leaves = getLeafPalette(spec);
 
   switch (spec.keyBase) {
-    case 'radish': {
-      // Feathered greens + plump ruby-rose bulb + crisp white root tail
-      disc(ctx, cx - 2 * scale, cy - 8 * scale, 2.6 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
-      disc(ctx, cx + 2 * scale, cy - 8 * scale, 2.6 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
-      disc(ctx, cx, cy - 9.5 * scale, 2.3 * scale, leaves.bright, leaves.tip, leaves.mid, out, false);
-      oval(ctx, cx, cy, 6.2 * scale, 5.5 * scale, p, hi, sh, out, true);
-      diamond(ctx, cx, cy + 7.2 * scale, 2.8 * scale, 3.8 * scale, '#f8fafc', '#ffffff', '#fbcfe8', out);
+    case 'turnip': {
+      // Plump creamy-white turnip bulb with violet-purple shoulder blush & leafy top
+      disc(ctx, cx - 2.3 * scale, cy - 8.2 * scale, 2.5 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
+      disc(ctx, cx + 2.3 * scale, cy - 8.2 * scale, 2.5 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
+      disc(ctx, cx, cy - 9.8 * scale, 2.2 * scale, leaves.bright, leaves.tip, leaves.mid, out, false);
+      // Lower cream bulb & upper purple crown
+      oval(ctx, cx, cy + 1.2 * scale, 6.4 * scale, 5.4 * scale, '#f8fafc', '#ffffff', '#e2e8f0', out, false);
+      oval(ctx, cx, cy - 2.2 * scale, 6.0 * scale, 3.2 * scale, p, a, s, out, true);
+      diamond(ctx, cx, cy + 7.2 * scale, 2.2 * scale, 3.4 * scale, '#f8fafc', '#ffffff', '#cbd5e1', out);
       break;
     }
-    case 'carrot': {
-      // Feathered fern fronds + ridged tapered orange root
-      line30(ctx, cx, cy - 5 * scale, cx - 3.5 * scale, cy - 11 * scale, leaves.bright, 1);
-      line30(ctx, cx, cy - 5 * scale, cx, cy - 12 * scale, leaves.mid, 1);
-      line30(ctx, cx, cy - 5 * scale, cx + 3.5 * scale, cy - 11 * scale, leaves.bright, 1);
-      disc(ctx, cx - 2.2 * scale, cy - 9 * scale, 2.0 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
-      disc(ctx, cx + 2.2 * scale, cy - 9 * scale, 2.0 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
-      // Tapered carrot body (wide top -> sharp bottom)
+    case 'chive': {
+      // Bound bundle of crisp slender hollow green chive stalks crowned with tiny lilac-pink chive blossoms
+      for (const ox of [-3.5, 0, 3.5]) {
+        const bx = Math.round(cx + ox * scale);
+        rect(ctx, bx - 1, cy - 7 * scale, Math.max(2, Math.round(3 * scale)), Math.round(15 * scale), out);
+        rect(ctx, bx, cy - 6 * scale, Math.max(1, Math.round(2 * scale)), Math.round(13 * scale), ox < 0 ? leaves.bright : leaves.mid);
+      }
+      // Twine wrap in middle
+      rect(ctx, cx - 5 * scale, cy + 2 * scale, 10 * scale, Math.max(2, Math.round(2 * scale)), '#d97706');
+      // Delicate round chive pom-pom flowers
+      disc(ctx, cx - 3 * scale, cy - 7.5 * scale, 2.5 * scale, a, '#ffffff', '#c084fc', out, false);
+      disc(ctx, cx + 3 * scale, cy - 6.5 * scale, 2.3 * scale, a, '#ffffff', '#c084fc', out, false);
+      break;
+    }
+    case 'pea_pod': {
+      // Curved split-open bright green pod revealing 3 plump glossy peas & curling tendril
+      for (let i = 0; i < 12; i++) {
+        const t = i / 11;
+        const px0 = cx - 6 * scale + i * 1.1 * scale;
+        const py0 = cy + 3 * scale - Math.sin(t * Math.PI) * 5 * scale;
+        disc(ctx, px0, py0, 2.9 * scale, s, p, '#14532d', out, false);
+      }
+      for (const [ox, oy] of [
+        [-3.2, 0.2],
+        [0, -1.3],
+        [3.3, 0.1],
+      ]) {
+        disc(ctx, cx + ox * scale, cy + oy * scale, 2.2 * scale, p, a, s, out, true);
+      }
+      px(ctx, cx + 6 * scale, cy - 3 * scale, leaves.bright);
+      px(ctx, cx + 7 * scale, cy - 4 * scale, a);
+      break;
+    }
+    case 'beet': {
+      // Deep crimson ruby globe root with red-veined leaves & taproot tip
+      line30(ctx, cx, cy - 5 * scale, cx - 3.5 * scale, cy - 11 * scale, '#be123c', 1);
+      line30(ctx, cx, cy - 5 * scale, cx + 3.5 * scale, cy - 11 * scale, '#be123c', 1);
+      disc(ctx, cx - 3 * scale, cy - 9 * scale, 2.7 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
+      disc(ctx, cx + 3 * scale, cy - 9 * scale, 2.7 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
+      oval(ctx, cx, cy + 0.5 * scale, 6.4 * scale, 5.8 * scale, p, '#fb7185', sh, out, true);
+      diamond(ctx, cx, cy + 7.2 * scale, 2.3 * scale, 3.6 * scale, p, '#fda4af', sh, out);
+      break;
+    }
+    case 'spinach': {
+      // Crisp heart-shaped layered dark emerald spinach leaves tied into a fresh bunch
+      oval(ctx, cx - 3.8 * scale, cy - 1 * scale, 4.4 * scale, 6.2 * scale, leaves.dark, leaves.mid, '#052e16', out, false);
+      oval(ctx, cx + 3.8 * scale, cy - 1 * scale, 4.4 * scale, 6.2 * scale, leaves.dark, leaves.mid, '#052e16', out, false);
+      oval(ctx, cx, cy - 2.4 * scale, 5.2 * scale, 6.8 * scale, p, leaves.bright, s, out, true);
+      line30(ctx, cx, cy + 4 * scale, cx, cy - 7 * scale, a, 1);
+      rect(ctx, cx - 2 * scale, cy + 5 * scale, 4 * scale, 4 * scale, leaves.bright);
+      break;
+    }
+    case 'shallot': {
+      // Twin copper-violet teardrop bulbs bundled in papery skins
+      oval(ctx, cx - 3.2 * scale, cy + 2 * scale, 4.2 * scale, 5.8 * scale, p, a, s, out, true);
+      oval(ctx, cx + 3.0 * scale, cy + 1.5 * scale, 4.0 * scale, 5.5 * scale, shadeHex(p, -0.08), a, s, out, true);
+      diamond(ctx, cx - 3.2 * scale, cy - 4.2 * scale, 1.8 * scale, 3.0 * scale, a, '#ffffff', p, out);
+      diamond(ctx, cx + 3.0 * scale, cy - 4.4 * scale, 1.8 * scale, 3.0 * scale, a, '#ffffff', p, out);
+      line30(ctx, cx - 3 * scale, cy - 7 * scale, cx - 4 * scale, cy - 11 * scale, leaves.bright, 1);
+      line30(ctx, cx + 3 * scale, cy - 7 * scale, cx + 4 * scale, cy - 11 * scale, leaves.mid, 1);
+      break;
+    }
+    case 'green_bean': {
+      // Trio of slender curved snap green beans tied cleanly at stem cap
+      for (const [ox, dy, col] of [
+        [-3.5, 0, s],
+        [0.2, -1, p],
+        [3.8, 0.5, shadeHex(p, 0.1)],
+      ] as const) {
+        line30(ctx, cx + ox * scale, cy - 7 * scale + dy * scale, cx + (ox + 0.8) * scale, cy + 6 * scale + dy * scale, out, Math.max(3, Math.round(3.5 * scale)));
+        line30(ctx, cx + ox * scale, cy - 6.5 * scale + dy * scale, cx + (ox + 0.6) * scale, cy + 5.5 * scale + dy * scale, col, Math.max(2, Math.round(2 * scale)));
+        px(ctx, cx + ox * scale, cy - 2 * scale, a);
+      }
+      rect(ctx, cx - 4 * scale, cy - 8 * scale, 8 * scale, 2 * scale, '#78350f');
+      break;
+    }
+    case 'okra': {
+      // Faceted pentagonal tapered green okra pods with cream calyx collar
       for (let i = 0; i < 14; i++) {
         const t = i / 13;
-        const halfW = Math.max(1, Math.round((5.2 * (1 - t * 0.82)) * scale));
+        const halfW = Math.max(1, Math.round(4.4 * (1 - t * 0.72) * scale));
         const ry = Math.round(cy - 5 * scale + i * scale);
         rect(ctx, cx - halfW - 1, ry, halfW * 2 + 2, 1, out);
-        rect(ctx, cx - halfW, ry, halfW * 2, 1, i < 4 ? hi : i > 9 ? sh : p);
-        if (halfW > 1) px(ctx, cx - halfW + 1, ry, a);
+        rect(ctx, cx - halfW, ry, halfW * 2, 1, i % 3 === 0 ? leaves.bright : p);
+        if (halfW > 1) px(ctx, cx, ry, a);
       }
-      rect(ctx, cx - 2 * scale, cy - 2 * scale, 3 * scale, 1, sh);
-      rect(ctx, cx - 1 * scale, cy + 2 * scale, 2 * scale, 1, sh);
+      rect(ctx, cx - 4 * scale, cy - 7 * scale, 8 * scale, 2.5 * scale, '#d9f99d');
+      rect(ctx, cx - 1 * scale, cy - 10 * scale, 2 * scale, 3 * scale, s);
       break;
     }
-    case 'cabbage': {
-      // Cupped outer leaves + ribbed swirling emerald head
-      disc(ctx, cx - 4.5 * scale, cy + 1 * scale, 5.5 * scale, leaves.dark, leaves.mid, '#052e16', out, false);
-      disc(ctx, cx + 4.5 * scale, cy + 1 * scale, 5.5 * scale, leaves.dark, leaves.mid, '#052e16', out, false);
-      oval(ctx, cx, cy, 6.8 * scale, 6.2 * scale, p, a, s, out, true);
-      line30(ctx, cx - 3 * scale, cy + 3 * scale, cx, cy - 3 * scale, a, 1);
-      line30(ctx, cx + 3 * scale, cy + 2 * scale, cx + 1 * scale, cy - 2 * scale, a, 1);
-      break;
-    }
-    case 'tomato': {
-      // Glossy plump crimson orb + 5-point calyx crown
-      oval(ctx, cx, cy + 1 * scale, 7.6 * scale, 6.8 * scale, p, hi, sh, out, true);
-      px(ctx, cx - 3 * scale, cy - 1 * scale, '#ffffff');
-      px(ctx, cx - 2 * scale, cy - 2 * scale, a);
-      rect(ctx, cx - 4 * scale, cy - 7 * scale, 8 * scale, 2 * scale, leaves.mid);
-      px(ctx, cx - 5 * scale, cy - 6 * scale, leaves.bright);
-      px(ctx, cx + 4 * scale, cy - 6 * scale, leaves.bright);
-      rect(ctx, cx - 1 * scale, cy - 9 * scale, 2 * scale, 3 * scale, leaves.dark);
-      break;
-    }
-    case 'corn': {
-      // Curved golden cob + kernel mosaic + fanned green husk leaves
-      oval(ctx, cx, cy - 1 * scale, 4.4 * scale, 8.6 * scale, p, a, s, out, false);
-      for (let ky = -7; ky <= 4; ky += 2) {
-        px(ctx, cx - 2 * scale, cy + ky * scale, ky % 4 === 0 ? '#fef9c3' : '#eab308');
-        px(ctx, cx, cy + ky * scale, '#ffffff');
-        px(ctx, cx + 2 * scale, cy + ky * scale, s);
-      }
-      diamond(ctx, cx - 4.8 * scale, cy + 4 * scale, 3.2 * scale, 5.8 * scale, leaves.mid, leaves.bright, leaves.dark, out);
-      diamond(ctx, cx + 4.8 * scale, cy + 4 * scale, 3.2 * scale, 5.8 * scale, leaves.mid, leaves.bright, leaves.dark, out);
-      px(ctx, cx, cy - 11 * scale, '#fde047');
-      break;
-    }
-    case 'eggplant': {
-      // Pear-shaped glossy aubergine with flared purple/green cap
-      oval(ctx, cx, cy + 2.5 * scale, 5.8 * scale, 6.4 * scale, p, hi, sh, out, true);
-      oval(ctx, cx, cy - 2.5 * scale, 4.0 * scale, 4.2 * scale, p, hi, sh, out, false);
-      rect(ctx, cx - 3 * scale, cy - 7 * scale, 6 * scale, 2.5 * scale, leaves.mid);
-      rect(ctx, cx - 1 * scale, cy - 10 * scale, 2 * scale, 3 * scale, leaves.bright);
-      px(ctx, cx - 3 * scale, cy + 2 * scale, a);
-      break;
-    }
-    case 'chili': {
-      // Curved fiery flame-red pepper pod + charred orange tip + green stem
+    case 'cayenne': {
+      // Sleek curved glossy scarlet cayenne chili pepper with fiery orange tip highlight
       for (let i = 0; i < 14; i++) {
         const t = i / 13;
-        const curveX = cx - 2 * scale + Math.pow(t, 1.5) * 6 * scale;
+        const curveX = cx - 2.5 * scale + Math.pow(t, 1.45) * 6.5 * scale;
         const curveY = cy - 6 * scale + i * 0.95 * scale;
-        const rad = Math.max(1.2, (3.6 - t * 2.4) * scale);
-        disc(ctx, curveX, curveY, rad, t > 0.72 ? '#f97316' : p, a, sh, out, i === 2);
+        const rad = Math.max(1.1, (3.4 - t * 2.2) * scale);
+        disc(ctx, curveX, curveY, rad, t > 0.74 ? '#f97316' : p, a, sh, out, i === 2);
       }
-      rect(ctx, cx - 3 * scale, cy - 9 * scale, 4 * scale, 2 * scale, leaves.mid);
-      line30(ctx, cx - 1 * scale, cy - 9 * scale, cx - 3 * scale, cy - 12 * scale, leaves.bright, 1);
+      rect(ctx, cx - 4 * scale, cy - 8.5 * scale, 4 * scale, 2 * scale, leaves.mid);
+      line30(ctx, cx - 2 * scale, cy - 8.5 * scale, cx - 4 * scale, cy - 12 * scale, leaves.bright, 1);
       break;
     }
-    case 'squash': {
-      // Scalloped golden-amber bell/acorn gourd with warm cream ribs
-      oval(ctx, cx, cy + 1.5 * scale, 7.2 * scale, 6.2 * scale, p, a, s, out, true);
-      line30(ctx, cx - 3 * scale, cy - 4 * scale, cx - 4 * scale, cy + 6 * scale, s, 1);
-      line30(ctx, cx + 3 * scale, cy - 4 * scale, cx + 4 * scale, cy + 6 * scale, s, 1);
-      line30(ctx, cx, cy - 4 * scale, cx, cy + 6 * scale, a, 1);
-      rect(ctx, cx - 1.5 * scale, cy - 8 * scale, 3 * scale, 4 * scale, '#78350f');
+    case 'gold_spud': {
+      // Lumpy golden Yukon-gold potato tuber with warm russet dimples & crisp sprout bud
+      oval(ctx, cx - 1.5 * scale, cy + 1 * scale, 6.4 * scale, 5.2 * scale, p, a, s, out, true);
+      oval(ctx, cx + 2.8 * scale, cy - 0.5 * scale, 4.6 * scale, 4.2 * scale, p, a, s, out, false);
+      px(ctx, cx - 3 * scale, cy + 2 * scale, s);
+      px(ctx, cx + 2 * scale, cy - 1 * scale, s);
+      px(ctx, cx + 4 * scale, cy + 2 * scale, s);
+      // Tiny fresh sprout eye at crown
+      px(ctx, cx, cy - 5 * scale, '#84cc16');
+      px(ctx, cx - 1 * scale, cy - 6 * scale, '#bef264');
       break;
     }
-    case 'strawberry': {
-      // Heart-berry silhouette with golden achenes & leafy collar
-      oval(ctx, cx, cy - 0.5 * scale, 6.8 * scale, 5.4 * scale, p, hi, sh, out, true);
-      diamond(ctx, cx, cy + 3.5 * scale, 5.4 * scale, 5.2 * scale, p, hi, sh, out);
-      px(ctx, cx - 3 * scale, cy, '#fef08a');
-      px(ctx, cx + 2 * scale, cy + 1 * scale, '#fef08a');
-      px(ctx, cx - 1 * scale, cy + 4 * scale, '#fef08a');
-      px(ctx, cx + 1 * scale, cy - 3 * scale, '#fef08a');
-      rect(ctx, cx - 5 * scale, cy - 6.5 * scale, 10 * scale, 2 * scale, leaves.mid);
-      rect(ctx, cx - 1 * scale, cy - 9 * scale, 2 * scale, 3 * scale, leaves.bright);
+    case 'bok_choy': {
+      // Bulbous porcelain-white stalk base fanning into crisp cupped jade spoon leaves
+      oval(ctx, cx - 4.2 * scale, cy - 4 * scale, 3.8 * scale, 5.2 * scale, p, '#6ee7b7', s, out, false);
+      oval(ctx, cx + 4.2 * scale, cy - 4 * scale, 3.8 * scale, 5.2 * scale, p, '#6ee7b7', s, out, false);
+      oval(ctx, cx, cy - 5 * scale, 4.2 * scale, 5.6 * scale, '#10b981', p, s, out, true);
+      // Crisply sculpted ivory stem ribs
+      oval(ctx, cx, cy + 3.5 * scale, 5.6 * scale, 5.2 * scale, a, '#ffffff', '#cbd5e1', out, true);
+      line30(ctx, cx - 2 * scale, cy, cx - 2 * scale, cy + 7 * scale, '#cbd5e1', 1);
+      line30(ctx, cx + 2 * scale, cy, cx + 2 * scale, cy + 7 * scale, '#cbd5e1', 1);
       break;
     }
-    case 'pumpkin': {
-      // Deep-ribbed royal pumpkin with curled vine tendril
-      oval(ctx, cx - 3.8 * scale, cy + 1.5 * scale, 4.4 * scale, 5.8 * scale, s, p, sh, out, false);
-      oval(ctx, cx + 3.8 * scale, cy + 1.5 * scale, 4.4 * scale, 5.8 * scale, s, p, sh, out, false);
-      oval(ctx, cx, cy + 1.5 * scale, 4.6 * scale, 6.2 * scale, p, a, s, out, true);
-      rect(ctx, cx - 1.5 * scale, cy - 8 * scale, 3 * scale, 4 * scale, '#15803d');
-      px(ctx, cx + 3 * scale, cy - 7 * scale, leaves.bright);
-      px(ctx, cx + 4 * scale, cy - 6 * scale, leaves.mid);
+    case 'broccoli': {
+      // Stout pale-green stalk supporting densely clustered forest-emerald florets
+      rect(ctx, cx - 2.5 * scale, cy + 1 * scale, 5 * scale, 8 * scale, '#86efac');
+      rect(ctx, cx - 2.5 * scale, cy + 1 * scale, 1.5 * scale, 8 * scale, '#bbf7d0');
+      disc(ctx, cx - 4.5 * scale, cy - 1 * scale, 3.8 * scale, s, p, '#052e16', out, false);
+      disc(ctx, cx + 4.5 * scale, cy - 1 * scale, 3.8 * scale, s, p, '#052e16', out, false);
+      disc(ctx, cx - 2.5 * scale, cy - 4.5 * scale, 4.0 * scale, p, a, s, out, false);
+      disc(ctx, cx + 2.5 * scale, cy - 4.5 * scale, 4.0 * scale, p, a, s, out, false);
+      disc(ctx, cx, cy - 5.5 * scale, 4.2 * scale, p, a, s, out, true);
       break;
     }
-    case 'pineapple': {
-      // Spiky tropical crown + crosshatched golden-amber body
-      line30(ctx, cx, cy - 4 * scale, cx - 4 * scale, cy - 11 * scale, leaves.bright, 2);
-      line30(ctx, cx, cy - 4 * scale, cx, cy - 12 * scale, leaves.mid, 2);
-      line30(ctx, cx, cy - 4 * scale, cx + 4 * scale, cy - 11 * scale, leaves.bright, 2);
-      oval(ctx, cx, cy + 2.5 * scale, 5.8 * scale, 6.8 * scale, p, a, s, out, false);
-      for (let py = -2; py <= 6; py += 2) {
-        px(ctx, cx - 2 * scale, cy + py * scale, s);
-        px(ctx, cx + 2 * scale, cy + py * scale, s);
-        px(ctx, cx, cy + (py + 1) * scale, a);
+    case 'cantaloupe': {
+      // Round golden-rind melon netted with cream webbing ribs
+      oval(ctx, cx, cy + 0.5 * scale, 7.6 * scale, 7.2 * scale, '#d97706', '#fbbf24', '#92400e', out, true);
+      // Netted rind lattice
+      line30(ctx, cx - 5 * scale, cy - 3 * scale, cx + 4 * scale, cy + 5 * scale, a, 1);
+      line30(ctx, cx - 4 * scale, cy + 4 * scale, cx + 5 * scale, cy - 3 * scale, a, 1);
+      line30(ctx, cx, cy - 6 * scale, cx, cy + 7 * scale, '#fef3c7', 1);
+      rect(ctx, cx - 1 * scale, cy - 9 * scale, 2 * scale, 2.5 * scale, leaves.mid);
+      break;
+    }
+    case 'leek': {
+      // Crisp cylindrical pearl-white leek shaft branching into tall layered flat sea-green leaves
+      oval(ctx, cx - 3 * scale, cy - 6 * scale, 2.8 * scale, 6.2 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
+      oval(ctx, cx + 3 * scale, cy - 6 * scale, 2.8 * scale, 6.2 * scale, leaves.mid, leaves.bright, leaves.dark, out, false);
+      oval(ctx, cx, cy - 7 * scale, 2.8 * scale, 6.5 * scale, leaves.bright, p, leaves.mid, out, false);
+      rect(ctx, cx - 3.2 * scale, cy - 2 * scale, 6.4 * scale, 10.5 * scale, out);
+      rect(ctx, cx - 2.2 * scale, cy - 1 * scale, 4.4 * scale, 8.5 * scale, a);
+      rect(ctx, cx - 2.2 * scale, cy - 1 * scale, 1.5 * scale, 8.5 * scale, '#ffffff');
+      // Fine root whiskers at bulb end
+      px(ctx, cx - 1.5 * scale, cy + 9 * scale, '#cbd5e1');
+      px(ctx, cx + 1.5 * scale, cy + 9 * scale, '#cbd5e1');
+      break;
+    }
+    case 'ginger': {
+      // Knobby branched golden-tan ginger rhizome with cream cut tips
+      oval(ctx, cx - 2 * scale, cy + 2 * scale, 5.4 * scale, 4.0 * scale, p, a, s, out, false);
+      disc(ctx, cx + 4.2 * scale, cy + 0.5 * scale, 3.2 * scale, p, a, s, out, false);
+      disc(ctx, cx - 4.5 * scale, cy - 2.2 * scale, 2.8 * scale, p, a, s, out, false);
+      disc(ctx, cx + 0.8 * scale, cy - 3.8 * scale, 3.0 * scale, p, '#fef3c7', s, out, true);
+      px(ctx, cx + 1 * scale, cy - 5 * scale, '#84cc16');
+      px(ctx, cx - 2 * scale, cy + 2 * scale, s);
+      break;
+    }
+    case 'butternut': {
+      // Sculpted bell-necked golden-butter squash
+      oval(ctx, cx, cy + 3.2 * scale, 6.2 * scale, 5.0 * scale, p, a, s, out, true);
+      oval(ctx, cx, cy - 2.6 * scale, 3.8 * scale, 4.6 * scale, p, a, s, out, false);
+      rect(ctx, cx - 1.5 * scale, cy - 9 * scale, 3 * scale, 3 * scale, '#78350f');
+      px(ctx, cx - 2 * scale, cy + 2 * scale, '#ffffff');
+      break;
+    }
+    case 'vanilla': {
+      // Crossed aromatic dark-mahogany vanilla beans crowned with an ivory orchid blossom
+      line30(ctx, cx - 4 * scale, cy - 4 * scale, cx + 5 * scale, cy + 8 * scale, out, Math.max(3, Math.round(3.5 * scale)));
+      line30(ctx, cx - 4 * scale, cy - 4 * scale, cx + 5 * scale, cy + 8 * scale, s, Math.max(2, Math.round(2 * scale)));
+      line30(ctx, cx + 4 * scale, cy - 4 * scale, cx - 4 * scale, cy + 8 * scale, out, Math.max(3, Math.round(3.5 * scale)));
+      line30(ctx, cx + 4 * scale, cy - 4 * scale, cx - 4 * scale, cy + 8 * scale, p, Math.max(2, Math.round(2 * scale)));
+      // Creamy vanilla orchid blossom at crown
+      disc(ctx, cx - 3.5 * scale, cy - 4.5 * scale, 2.5 * scale, a, '#ffffff', '#fde68a', out, false);
+      disc(ctx, cx + 3.5 * scale, cy - 4.5 * scale, 2.5 * scale, a, '#ffffff', '#fde68a', out, false);
+      disc(ctx, cx, cy - 6.8 * scale, 2.7 * scale, '#ffffff', '#ffffff', a, out, false);
+      px(ctx, cx, cy - 4.5 * scale, '#f59e0b');
+      break;
+    }
+    case 'persimmon': {
+      // Glossy honey-tangerine persimmon fruit with 4-lobed olive calyx cap
+      oval(ctx, cx, cy + 1.5 * scale, 7.2 * scale, 6.2 * scale, p, '#fb923c', s, out, true);
+      px(ctx, cx - 3 * scale, cy - 1 * scale, '#ffffff');
+      // Four-pointed bronze-green calyx leaf cap
+      diamond(ctx, cx - 3.5 * scale, cy - 5.2 * scale, 3.0 * scale, 1.8 * scale, '#4d7c0f', '#a3e635', '#365314', out);
+      diamond(ctx, cx + 3.5 * scale, cy - 5.2 * scale, 3.0 * scale, 1.8 * scale, '#4d7c0f', '#a3e635', '#365314', out);
+      rect(ctx, cx - 1 * scale, cy - 8.2 * scale, 2 * scale, 3.2 * scale, '#78350f');
+      break;
+    }
+    case 'morel': {
+      // Honeycombed amber-umber wild morel mushroom cap on crisp cream stem
+      rect(ctx, cx - 2.6 * scale, cy + 2 * scale, 5.2 * scale, 6.5 * scale, out);
+      rect(ctx, cx - 1.8 * scale, cy + 2 * scale, 3.6 * scale, 5.5 * scale, a);
+      oval(ctx, cx, cy - 2.5 * scale, 5.6 * scale, 6.8 * scale, p, '#b45309', s, out, false);
+      // Honeycomb pits across conical cap
+      for (const [hx, hy] of [
+        [-2.5, -4],
+        [1.5, -5],
+        [0, -2],
+        [-2.2, 0.5],
+        [2.2, -1],
+        [0.4, 1.8],
+      ]) {
+        px(ctx, cx + hx * scale, cy + hy * scale, '#271204');
+        px(ctx, cx + (hx + 0.8) * scale, cy + (hy - 0.6) * scale, '#fde68a');
       }
       break;
     }
-    case 'melon': {
-      // Emerald striped melon with glowing celestial starlight core flecks
-      oval(ctx, cx, cy + 0.5 * scale, 7.8 * scale, 7.4 * scale, p, '#34d399', s, out, true);
-      line30(ctx, cx - 4 * scale, cy - 5 * scale, cx - 4 * scale, cy + 6 * scale, s, 1);
-      line30(ctx, cx, cy - 6 * scale, cx, cy + 7 * scale, '#052e16', 1);
-      line30(ctx, cx + 4 * scale, cy - 5 * scale, cx + 4 * scale, cy + 6 * scale, s, 1);
-      px(ctx, cx - 2 * scale, cy - 2 * scale, '#ffffff');
-      px(ctx, cx + 2 * scale, cy + 2 * scale, '#fef08a');
-      px(ctx, cx + 3 * scale, cy - 3 * scale, '#67e8f9');
-      rect(ctx, cx - 1 * scale, cy - 9 * scale, 2 * scale, 2.5 * scale, '#a3e635');
-      break;
-    }
-    case 'frostberry': {
-      // Clustered icy-sapphire berries rimmed with snow frost & cyan leaves
-      disc(ctx, cx - 3.5 * scale, cy + 1 * scale, 3.6 * scale, p, a, s, out, true);
-      disc(ctx, cx + 3.5 * scale, cy + 1 * scale, 3.6 * scale, p, a, s, out, true);
-      disc(ctx, cx, cy + 4.5 * scale, 3.6 * scale, p, a, s, out, true);
-      disc(ctx, cx, cy - 2.5 * scale, 3.8 * scale, '#67e8f9', '#ffffff', p, out, true);
-      rect(ctx, cx - 4 * scale, cy - 8 * scale, 8 * scale, 2 * scale, leaves.mid);
-      px(ctx, cx - 2 * scale, cy - 9 * scale, '#ffffff');
-      break;
-    }
-    case 'artichoke': {
-      // Sculpted layered jade bracts stacked in an architectural bud
-      disc(ctx, cx, cy + 3 * scale, 6.2 * scale, s, p, '#042f2e', out, false);
-      diamond(ctx, cx - 3.5 * scale, cy + 1 * scale, 3.5 * scale, 4.5 * scale, p, a, s, out);
-      diamond(ctx, cx + 3.5 * scale, cy + 1 * scale, 3.5 * scale, 4.5 * scale, p, a, s, out);
-      diamond(ctx, cx, cy - 2.5 * scale, 4.2 * scale, 5.6 * scale, a, '#ccfbf1', p, out);
-      rect(ctx, cx - 1.5 * scale, cy + 7.5 * scale, 3 * scale, 3 * scale, s);
-      break;
-    }
-    case 'dragonfruit': {
-      // Vibrant magenta oval with dramatic lime-tipped wing scales
-      oval(ctx, cx, cy + 1 * scale, 6.2 * scale, 7.2 * scale, p, '#f472b6', s, out, true);
-      diamond(ctx, cx - 6 * scale, cy - 2 * scale, 2.6 * scale, 3.4 * scale, a, '#ecfccb', leaves.mid, out);
-      diamond(ctx, cx + 6 * scale, cy - 2 * scale, 2.6 * scale, 3.4 * scale, a, '#ecfccb', leaves.mid, out);
-      diamond(ctx, cx - 5 * scale, cy + 4 * scale, 2.4 * scale, 3.0 * scale, a, '#ecfccb', leaves.mid, out);
-      diamond(ctx, cx + 5 * scale, cy + 4 * scale, 2.4 * scale, 3.0 * scale, a, '#ecfccb', leaves.mid, out);
-      diamond(ctx, cx, cy - 7 * scale, 2.6 * scale, 3.6 * scale, a, '#ecfccb', leaves.mid, out);
-      break;
-    }
-    case 'bellflower': {
-      // Arching stem with glowing indigo-violet flared bell blossom & crystal clapper
-      line30(ctx, cx - 5 * scale, cy + 8 * scale, cx - 5 * scale, cy - 6 * scale, leaves.mid, 2);
-      line30(ctx, cx - 5 * scale, cy - 6 * scale, cx + 2 * scale, cy - 7 * scale, leaves.bright, 2);
-      diamond(ctx, cx + 2 * scale, cy - 1 * scale, 5.8 * scale, 5.5 * scale, p, a, s, out);
-      rect(ctx, cx - 3 * scale, cy + 2 * scale, 10 * scale, 3 * scale, p);
-      px(ctx, cx + 2 * scale, cy + 5 * scale, '#fef08a');
-      px(ctx, cx + 2 * scale, cy + 6 * scale, '#ffffff');
-      break;
-    }
-    case 'lotus': {
-      // Symmetrical floating moonpetal bloom with opalescent cyan & lavender petals
-      diamond(ctx, cx - 5.5 * scale, cy + 1 * scale, 4.0 * scale, 5.2 * scale, s, p, '#083344', out);
-      diamond(ctx, cx + 5.5 * scale, cy + 1 * scale, 4.0 * scale, 5.2 * scale, s, p, '#083344', out);
-      diamond(ctx, cx - 2.8 * scale, cy - 1 * scale, 3.6 * scale, 6.0 * scale, p, '#cffafe', s, out);
-      diamond(ctx, cx + 2.8 * scale, cy - 1 * scale, 3.6 * scale, 6.0 * scale, p, '#cffafe', s, out);
-      diamond(ctx, cx, cy - 2.5 * scale, 3.4 * scale, 6.8 * scale, a, '#ffffff', p, out);
-      disc(ctx, cx, cy + 5.2 * scale, 2.4 * scale, '#fde047', '#ffffff', '#ca8a04', out, false);
-      break;
-    }
-    case 'truffle': {
-      // Knobby golden solar truffle laced with luminous molten cracks
-      oval(ctx, cx, cy + 1 * scale, 7.2 * scale, 6.2 * scale, '#78350f', '#b45309', '#451a03', out, false);
-      disc(ctx, cx - 3 * scale, cy - 1 * scale, 2.6 * scale, '#92400e', p, '#451a03', out, false);
-      disc(ctx, cx + 3.5 * scale, cy + 2 * scale, 2.5 * scale, '#92400e', p, '#451a03', out, false);
-      line30(ctx, cx - 4 * scale, cy - 2 * scale, cx + 1 * scale, cy + 3 * scale, p, 1);
-      line30(ctx, cx - 1 * scale, cy + 3 * scale, cx + 4 * scale, cy - 1 * scale, a, 1);
-      px(ctx, cx, cy - 3 * scale, '#ffffff');
-      px(ctx, cx - 2 * scale, cy + 4 * scale, a);
-      break;
-    }
-    case 'elderberry': {
-      // Crowned obsidian-violet berry cluster with cyan astral aura pips
-      disc(ctx, cx - 4 * scale, cy, 3.4 * scale, p, a, s, out, true);
-      disc(ctx, cx + 4 * scale, cy, 3.4 * scale, p, a, s, out, true);
-      disc(ctx, cx - 2 * scale, cy + 4 * scale, 3.4 * scale, p, a, s, out, true);
-      disc(ctx, cx + 2 * scale, cy + 4 * scale, 3.4 * scale, p, a, s, out, true);
-      disc(ctx, cx, cy - 2 * scale, 3.8 * scale, '#c084fc', '#ffffff', s, out, true);
-      // Golden/violet crown twig
-      rect(ctx, cx - 4 * scale, cy - 8 * scale, 8 * scale, 2 * scale, '#fde047');
-      px(ctx, cx - 3 * scale, cy - 10 * scale, a);
-      px(ctx, cx, cy - 11 * scale, '#ffffff');
-      px(ctx, cx + 3 * scale, cy - 10 * scale, a);
-      break;
-    }
-    case 'ambrosia':
+    case 'saffron':
     default: {
-      // Radiant star-winged astral ambrosia fruit with golden halo ring
-      disc(ctx, cx, cy + 0.5 * scale, 7.2 * scale, p, '#fbcfe8', s, out, true);
-      diamond(ctx, cx - 6.8 * scale, cy - 2 * scale, 2.6 * scale, 3.6 * scale, a, '#ffffff', '#ca8a04', out);
-      diamond(ctx, cx + 6.8 * scale, cy - 2 * scale, 2.6 * scale, 3.6 * scale, a, '#ffffff', '#ca8a04', out);
-      diamond(ctx, cx, cy - 7 * scale, 2.8 * scale, 3.8 * scale, '#38bdf8', '#ffffff', '#1d4ed8', out);
-      px(ctx, cx, cy + 0.5 * scale, '#ffffff');
-      px(ctx, cx - 2 * scale, cy + 3 * scale, '#38bdf8');
-      px(ctx, cx + 2 * scale, cy - 1 * scale, '#fde047');
+      // Royal violet saffron crocus cup displaying three vivid crimson-gold saffron stigmas
+      diamond(ctx, cx - 4.5 * scale, cy + 0.5 * scale, 3.8 * scale, 6.0 * scale, s, p, '#2e1065', out);
+      diamond(ctx, cx + 4.5 * scale, cy + 0.5 * scale, 3.8 * scale, 6.0 * scale, s, p, '#2e1065', out);
+      diamond(ctx, cx, cy + 1.5 * scale, 4.2 * scale, 6.4 * scale, p, '#e9d5ff', s, out);
+      // Three crimson-orange saffron threads emerging above petals
+      line30(ctx, cx, cy + 1 * scale, cx - 3 * scale, cy - 8 * scale, '#ef4444', 1);
+      line30(ctx, cx, cy + 1 * scale, cx, cy - 9 * scale, '#f97316', 1);
+      line30(ctx, cx, cy + 1 * scale, cx + 3 * scale, cy - 8 * scale, '#ef4444', 1);
+      px(ctx, cx - 3 * scale, cy - 8 * scale, '#fde047');
+      px(ctx, cx, cy - 9 * scale, '#fde047');
+      px(ctx, cx + 3 * scale, cy - 8 * scale, '#fde047');
       break;
     }
   }
 }
 
 /**
- * Draws the 30x30 Seed Packet, Harvested Ripe Crop Block, or Final Crop Produce Drop
+ * Draws the 30x30 Seed Packet, Harvested Ripe Crop Bed, or Final Crop Produce Drop
  * for all 20 crops cleanly. Returns true if handled.
  */
 export function drawCrop30Sprite(
@@ -527,7 +549,7 @@ export function drawCrop30Sprite(
       disc(ctx, 24, 18, 3.6, leaves.mid, leaves.bright, leaves.dark, out, false);
       drawCropProduceCore30(ctx, spec, 15, 16, 0.74, out);
     } else {
-      // Bush & Vine: layered fruiting shrub with wooden/crystal trellis stake
+      // Bush & Vine: layered fruiting shrub with wooden trellis stake
       if (spec.archetype === 'vine') {
         rect(ctx, 14, 4, 2, 18, '#78350f');
       }
@@ -544,10 +566,9 @@ export function drawCrop30Sprite(
   if (isCropItem(itemId)) {
     // Full 30x30 High-Detail Harvested Produce Sprite
     drawCropProduceCore30(ctx, spec, 15, 16, 1.0, out);
-    // Legendary crops receive subtle dual corner star sparkles
     if (spec.rarity === 'legendary') {
       px(ctx, 4, 5, '#fef08a');
-      px(ctx, 25, 6, '#67e8f9');
+      px(ctx, 25, 6, '#a7f3d0');
     }
     return true;
   }
@@ -557,7 +578,7 @@ export function drawCrop30Sprite(
 
 /**
  * Draws the in-world 5-stage animated crop growth sprite (planted -> sprout -> young -> developing -> mature)
- * tailored to each crop's archetype, palette, and wind sway.
+ * tailored to each crop's archetype, palette, wind sway, and applied Fertilizer indicator.
  */
 export function drawPlantedCropStage(
   ctx: CanvasRenderingContext2D,
@@ -591,7 +612,7 @@ export function drawPlantedCropStage(
   ctx.fillRect(moundX - 1, moundY - 1, moundW + 2, moundH + 2);
   ctx.fillStyle = '#5a351b';
   ctx.fillRect(moundX, moundY, moundW, moundH);
-  ctx.fillStyle = '#8b5a2b';
+  ctx.fillStyle = plant.fertilizerKind === 'speed' ? '#10b981' : plant.fertilizerKind === 'yield' ? '#f59e0b' : '#8b5a2b';
   ctx.fillRect(moundX + 2, moundY + 1, moundW - 4, Math.max(2, Math.round(2 * scale)));
   ctx.fillStyle = '#3b2110';
   ctx.fillRect(moundX + 3, moundY + moundH - Math.round(2 * scale), moundW - 6, Math.max(1, Math.round(2 * scale)));
@@ -605,7 +626,6 @@ export function drawPlantedCropStage(
       seedSize,
       seedSize
     );
-    // Tiny planted soil seeds peeking along the ridge
     const seedY = moundY - Math.round(2 * scale);
     ctx.fillStyle = primary;
     ctx.fillRect(sx + Math.round(18 * scale), seedY, Math.round(3 * scale), Math.round(3 * scale));
@@ -622,17 +642,14 @@ export function drawPlantedCropStage(
     ctx.fillRect(cx - 1, baseStemY, Math.round(3 * scale), Math.round(11 * scale));
 
     if (archetype === 'stalk') {
-      // Upright sharp blade pair
       ctx.fillStyle = leaves.bright;
       ctx.fillRect(cx - Math.round(4 * scale), baseStemY - Math.round(3 * scale), Math.round(3 * scale), Math.round(7 * scale));
       ctx.fillRect(cx + Math.round(2 * scale), baseStemY - Math.round(4 * scale), Math.round(3 * scale), Math.round(8 * scale));
     } else if (archetype === 'ground') {
-      // Low wide runner leaves
       ctx.fillStyle = leaves.bright;
       ctx.fillRect(cx - Math.round(8 * scale), baseStemY + Math.round(4 * scale), Math.round(7 * scale), Math.round(4 * scale));
       ctx.fillRect(cx + Math.round(2 * scale), baseStemY + Math.round(3 * scale), Math.round(7 * scale), Math.round(4 * scale));
     } else {
-      // Cupped cotyledons with subtle species tint tip
       ctx.fillStyle = leaves.bright;
       ctx.fillRect(cx - Math.round(6 * scale), baseStemY, Math.round(5 * scale), Math.round(4 * scale));
       ctx.fillRect(cx + Math.round(2 * scale), baseStemY + 1, Math.round(5 * scale), Math.round(4 * scale));
@@ -648,7 +665,6 @@ export function drawPlantedCropStage(
   const stageScale = isYoung ? 0.56 : isDev ? 0.8 : 1.0;
 
   if (archetype === 'root') {
-    // Lush fanning fern crown; developing shows peeking shoulder, mature shows rich crowned root top
     const fanCount = isYoung ? 3 : 5;
     for (let i = 0; i < fanCount; i++) {
       const offset = i - (fanCount - 1) / 2;
@@ -675,7 +691,6 @@ export function drawPlantedCropStage(
       ctx.fillRect(rx + 2, ry + 1, Math.max(2, Math.round(rootW * 0.45)), Math.max(2, Math.round(rootH * 0.4)));
     }
   } else if (archetype === 'leafy') {
-    // Unfurling layered rosette leaves
     const headW = Math.round((16 + stageScale * 20) * scale);
     const headH = Math.round((10 + stageScale * 14) * scale);
     const hx = sx + Math.round((TILE_SIZE - headW) / 2) + Math.round(sway * 0.5);
@@ -693,7 +708,6 @@ export function drawPlantedCropStage(
       ctx.fillRect(hx + Math.round(headW * 0.45), hy + Math.round(headH * 0.4), Math.round(3 * scale), Math.round(headH * 0.45));
     }
   } else if (archetype === 'stalk') {
-    // Segmented tall stalk + arched blade leaves + top produce/flower
     const stalkH = Math.round((14 + stageScale * 20) * scale);
     const stalkX = sx + Math.round(22 * scale) + sway;
     const stalkY = moundY - stalkH;
@@ -703,7 +717,6 @@ export function drawPlantedCropStage(
     ctx.fillRect(stalkX, stalkY, Math.round(4 * scale), stalkH);
     ctx.fillStyle = leaves.bright;
     ctx.fillRect(stalkX + 1, stalkY + 1, Math.round(2 * scale), stalkH - 2);
-    // Arching blade leaves
     const bladeW = Math.round((7 + stageScale * 6) * scale);
     ctx.fillStyle = leaves.mid;
     ctx.fillRect(stalkX - bladeW, stalkY + Math.round(stalkH * 0.45), bladeW, Math.round(4 * scale));
@@ -720,7 +733,6 @@ export function drawPlantedCropStage(
       ctx.fillRect(fx + 1, fy + 1, Math.max(2, Math.round(fSize * 0.45)), Math.max(2, Math.round(fSize * 0.45)));
     }
   } else if (archetype === 'ground') {
-    // Creeping runner vines + giant ground fruit swelling on the bed
     const vineSpan = Math.round((20 + stageScale * 18) * scale);
     const vx = sx + Math.round((TILE_SIZE - vineSpan) / 2);
     ctx.fillStyle = leaves.dark;
@@ -729,7 +741,6 @@ export function drawPlantedCropStage(
     ctx.fillRect(vx + 2, moundY - Math.round(6 * scale), Math.round(7 * scale), Math.round(4 * scale));
     ctx.fillRect(vx + vineSpan - Math.round(9 * scale), moundY - Math.round(6 * scale), Math.round(7 * scale), Math.round(4 * scale));
     if (isYoung) {
-      // Blossom bud
       ctx.fillStyle = '#fef08a';
       ctx.fillRect(sx + Math.round(22 * scale), moundY - Math.round(8 * scale), Math.round(4 * scale), Math.round(4 * scale));
     } else {
@@ -747,7 +758,6 @@ export function drawPlantedCropStage(
       ctx.fillRect(fx + 3, fy + 2, Math.max(3, Math.round(fruitW * 0.35)), Math.max(2, Math.round(fruitH * 0.3)));
     }
   } else {
-    // Bush & Vine: stake (for vines) + multi-lobe shrub canopy + blossoms -> unripe buds -> ripe fruit cluster
     if (archetype === 'vine') {
       const stakeH = Math.round((16 + stageScale * 18) * scale);
       ctx.fillStyle = '#451a03';
@@ -768,7 +778,6 @@ export function drawPlantedCropStage(
     ctx.fillRect(bushX + 4, bushY + 2, Math.max(3, Math.floor(bushW * 0.55)), Math.max(2, Math.floor(bushH * 0.3)));
 
     if (isYoung) {
-      // Tiny blossoms on young shrub/vine
       ctx.fillStyle = '#fef9c3';
       ctx.fillRect(bushX + Math.round(bushW * 0.25), bushY + Math.round(bushH * 0.4), Math.round(3 * scale), Math.round(3 * scale));
       ctx.fillRect(bushX + Math.round(bushW * 0.65), bushY + Math.round(bushH * 0.3), Math.round(3 * scale), Math.round(3 * scale));
@@ -789,8 +798,17 @@ export function drawPlantedCropStage(
     }
   }
 
+  if (plant.fertilizerKind && !isMature) {
+    const pulse = (Math.sin(animNowMs * 0.008 + plant.x * 1.1) + 1) * 0.5;
+    if (pulse > 0.3) {
+      const px0 = sx + Math.round((12 + pulse * 22) * scale);
+      const py0 = moundY - Math.round((10 + pulse * 14) * scale);
+      ctx.fillStyle = plant.fertilizerKind === 'speed' ? '#6ee7b7' : '#fde047';
+      ctx.fillRect(px0, py0, Math.max(2, Math.round(2 * scale)), Math.max(2, Math.round(2 * scale)));
+    }
+  }
+
   if (isMature) {
-    // Animated dew / cosmic sparkle glints on mature produce
     const pulse = (Math.sin(animNowMs * 0.006 + plant.x * 1.7) + 1) * 0.5;
     if (pulse > 0.35) {
       const gx = sx + Math.round(14 * scale + pulse * 18 * scale);
@@ -798,7 +816,6 @@ export function drawPlantedCropStage(
       ctx.fillStyle = spec?.rarity === 'legendary' ? '#fef08a' : '#ffffff';
       ctx.fillRect(gx, gy, Math.max(2, Math.round(2 * scale)), Math.max(2, Math.round(2 * scale)));
     }
-    // Crisp botanical READY badge floating gently above crop
     const bounce = Math.sin(animNowMs * 0.007 + plant.x) * 2;
     const badgeTop = sy + Math.round(2 * scale + bounce);
     ctx.font = COSMIC_CANVAS_FONTS.mono(8, 700);
@@ -814,3 +831,4 @@ export function drawPlantedCropStage(
     ctx.fillText(tag, bx + 3, by + 8);
   }
 }
+

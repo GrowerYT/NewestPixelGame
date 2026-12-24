@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Building2,
-  Droplets,
   Expand,
   Home,
   Sprout,
@@ -14,24 +13,15 @@ import { formatHudNumber } from '../../game/format.ts';
 import {
   ATM_POWER_MILLI_UNITS,
   countActivePlowedPlots,
-  createDefaultReservoirState,
   FERTILITY_LEVELS,
-  formatLitersFromMl,
   formatPowerUnits,
   getEffectiveMatteragenPowerMilliUnits,
   getFertilityLevelSpec,
   getHomeworldPowerSummary,
   getPowerCapacitySpec,
   getProviderStatus,
-  getReservoirCapacitySpec,
-  getReservoirReplenishSpec,
   getWorldSizeTierSpec,
-  HOMEWORLD_RESERVOIR_MAX_X,
-  HOMEWORLD_RESERVOIR_MAX_Y,
-  HOMEWORLD_RESERVOIR_MIN_X,
-  HOMEWORLD_RESERVOIR_MIN_Y,
   POWER_CAPACITY_LEVELS,
-  syncReservoirState,
   WORLD_SIZE_TIERS,
 } from '../../game/homeworld.ts';
 import { getItemIconUrl } from '../../game/pixelArt.ts';
@@ -67,7 +57,6 @@ export interface HomeworldOverviewModalProps {
   gameConfig: GameConfig;
   onStartWorldCoreVaultboxPlacement?: () => void;
   onStartWorldCoreFishArchivePlacement?: () => void;
-  onOpenReservoir: () => void;
   onInspectTileCoords: (tx: number, ty: number) => void;
   onClose: () => void;
 }
@@ -87,15 +76,13 @@ export const HomeworldOverviewModal: React.FC<HomeworldOverviewModalProps> = ({
   alterbits,
   gameConfig,
   onStartWorldCoreVaultboxPlacement,
-  onOpenReservoir,
   onInspectTileCoords,
   onClose,
 }) => {
   const { dispatchTileAction } = useGameActions();
   const [tab, setTab] = useState<OverviewTab>('overview');
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const isOwner = worldLock.ownerId === playerId;
+  const isOwner = worldLock.ownerId === playerId || !worldLock.ownerId;
   const canManage = isOwner || (role === 'admin' && adminWorldEdit);
   const nextWorldXp = worldXpForNextLevel(worldLevel, gameConfig?.datasets?.worldCoreXp);
   const worldXpPct = Math.min(100, Math.round((worldXp / Math.max(1, nextWorldXp)) * 100));
@@ -119,26 +106,6 @@ export const HomeworldOverviewModal: React.FC<HomeworldOverviewModalProps> = ({
 
   const powerSummary = useMemo(() => getHomeworldPowerSummary(world), [world]);
   const activePlowed = useMemo(() => countActivePlowedPlots(world), [world]);
-
-  const syncedReservoir = useMemo(
-    () => syncReservoirState(world.reservoir ?? createDefaultReservoirState(nowMs), nowMs),
-    [world.reservoir, nowMs]
-  );
-  const resCapSpecForTick = getReservoirCapacitySpec(syncedReservoir.capacityLevel);
-  const needsLiveTick =
-    syncedReservoir.storedMl < resCapSpecForTick.maxMl || powerSummary.allocatedMilliUnits > 0;
-
-  useEffect(() => {
-    if (!needsLiveTick) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [needsLiveTick]);
-  const resCapSpec = getReservoirCapacitySpec(syncedReservoir.capacityLevel);
-  const resRepSpec = getReservoirReplenishSpec(syncedReservoir.replenishLevel);
-  const resFillPct =
-    resCapSpec.maxMl > 0
-      ? Math.min(100, Math.round((syncedReservoir.storedMl / resCapSpec.maxMl) * 100))
-      : 0;
 
   const powerPct =
     powerSummary.maxMilliUnits > 0
@@ -361,7 +328,7 @@ export const HomeworldOverviewModal: React.FC<HomeworldOverviewModalProps> = ({
                       1. WORLD SIZE EXPANSION
                     </div>
                     <div className="text-[10px] text-[#96b7d8]">
-                      West-anchored growth (+East &amp; +Down). Sanctuary &amp; Reservoir stay fixed.
+                      Symmetric outward growth (← West, East → &amp; ↓ Down) around centered Gate &amp; Core.
                     </div>
                   </div>
                 </div>
@@ -428,7 +395,7 @@ export const HomeworldOverviewModal: React.FC<HomeworldOverviewModalProps> = ({
                       2. LAND FARMABILITY
                     </div>
                     <div className="text-[10px] text-[#96b7d8]">
-                      Ground Fertility plot cap &amp; yield bonus, plus independent Water Reservoir.
+                      Expands plowed soil capacity &amp; grants bonus harvest produce across crops.
                     </div>
                   </div>
                 </div>
@@ -480,33 +447,6 @@ export const HomeworldOverviewModal: React.FC<HomeworldOverviewModalProps> = ({
                   MAX GROUND FERTILITY REACHED (LV.25)
                 </div>
               )}
-
-              {/* Water Reservoir Sub-System Summary */}
-              <div className="rounded-[8px] bg-[#07192e] border border-[#38bdf8]/45 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Droplets className="w-4 h-4 text-[#38bdf8] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-pixel text-[10px] text-[#7dd3fc]">
-                      WATER RESERVOIR · {formatLitersFromMl(syncedReservoir.storedMl)} /{' '}
-                      {formatLitersFromMl(resCapSpec.maxMl)} L ({resFillPct}%)
-                    </div>
-                    <div className="text-[10px] text-[#96b7d8] font-mono-num">
-                      Storage LV.{syncedReservoir.capacityLevel}/50 · Replenish LV.
-                      {syncedReservoir.replenishLevel}/50 (+
-                      {formatLitersFromMl(resRepSpec.stepMl)} L /{' '}
-                      {(resRepSpec.intervalMs / 1000).toFixed(2)}s)
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  data-testid="homeworld-open-reservoir-btn"
-                  onClick={onOpenReservoir}
-                  className="pixel-btn pixel-btn-primary !py-1.5 !px-3 !text-[10px] shrink-0"
-                >
-                  Open Reservoir
-                </button>
-              </div>
             </div>
 
             {/* TRACK 3: PRODUCTION POWER CAPACITY */}
@@ -601,40 +541,11 @@ export const HomeworldOverviewModal: React.FC<HomeworldOverviewModalProps> = ({
                 </span>
               </div>
               <div className="pixel-slot px-2.5 py-2 flex items-center justify-between">
-                <span className="text-[#96b7d8]">Water Reservoir</span>
-                <button
-                  type="button"
-                  onClick={onOpenReservoir}
-                  className="font-mono-num font-bold text-[#38bdf8] hover:underline cursor-pointer"
-                >
-                  {formatLitersFromMl(syncedReservoir.storedMl)} /{' '}
-                  {formatLitersFromMl(resCapSpec.maxMl)} L
-                </button>
+                <span className="text-[#96b7d8]">World Core</span>
+                <span className="font-mono-num font-bold text-[#fde68a]">
+                  T{sizeTier} · Lv.{formatHudNumber(worldLevel)}
+                </span>
               </div>
-            </div>
-
-            {/* Water Reservoir Row */}
-            <div className="hud-subpanel p-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Droplets className="w-4 h-4 text-[#38bdf8] shrink-0" />
-                <div className="min-w-0">
-                  <div className="font-bold text-[#ecf6ff] truncate">
-                    Water Reservoir ({HOMEWORLD_RESERVOIR_MIN_X}..{HOMEWORLD_RESERVOIR_MAX_X},{' '}
-                    {HOMEWORLD_RESERVOIR_MIN_Y}..{HOMEWORLD_RESERVOIR_MAX_Y})
-                  </div>
-                  <div className="text-[10px] text-[#96b7d8] font-mono-num">
-                    Storage LV.{syncedReservoir.capacityLevel}/50 · Replenish LV.
-                    {syncedReservoir.replenishLevel}/50
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenReservoir}
-                className="pixel-btn pixel-btn-primary !py-1 !px-2.5 !text-[10px] shrink-0"
-              >
-                Manage
-              </button>
             </div>
 
             {/* Placed Matteragen Engines */}

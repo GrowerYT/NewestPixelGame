@@ -10,42 +10,34 @@ import {
 import type { AtmMachineRecord, MatteragenRecord, WorldState } from './worldGen.ts';
 
 // ---------------------------------------------------------------------------
-// Homeworld v2 Spatial & Schema Constants
+// Homeworld Centered Spatial & Schema Constants
 // ---------------------------------------------------------------------------
 
 export const HOMEWORLD_SCHEMA_VERSION = 2;
 
 /**
- * West-anchored reserved system footprint: x = 0..9 (10 tiles wide).
- * Never counted toward purchased building-area dimensions (x = 10 .. 10 + buildW - 1).
+ * Centered 7-tile system plaza & foundation strip:
+ * Entrance Portal (1×2) stands centered at portalX (y = 8..9), resting directly
+ * atop the floor-mounted WORLD_CORE at (coreX = portalX, coreY = SURFACE_Y = 10).
+ * Never counted toward purchased building-area dimensions (leftWing + rightWing = buildWidth).
  */
-export const HOMEWORLD_SYSTEM_STRIP_WIDTH = 10;
+export const HOMEWORLD_SYSTEM_STRIP_WIDTH = 7;
 export const HOMEWORLD_SURFACE_Y = 10;
 
-// Sanctuary Plaza (7-wide indestructible foundation: x = 0..6, y = 10)
-export const HOMEWORLD_SANCTUARY_MIN_X = 0;
-export const HOMEWORLD_SANCTUARY_MAX_X = 6;
-export const HOMEWORLD_PORTAL_X = 2;
+// Tier-1 (buildWidth = 21) centered coordinates (actual width = 28: left 0..9, system 10..16, right 17..27)
+export const HOMEWORLD_SANCTUARY_MIN_X = 10;
+export const HOMEWORLD_SANCTUARY_MAX_X = 16;
+export const HOMEWORLD_PORTAL_X = 13;
 export const HOMEWORLD_PORTAL_Y = HOMEWORLD_SURFACE_Y - 1; // 9 (1×2 portal occupies y=8..9)
-export const HOMEWORLD_CORE_X = 3;
-export const HOMEWORLD_CORE_Y = HOMEWORLD_SURFACE_Y - 1; // 9
-export const HOMEWORLD_LOOTBOX_X = 5;
+export const HOMEWORLD_CORE_X = 13;
+export const HOMEWORLD_CORE_Y = HOMEWORLD_SURFACE_Y; // 10 (floor block directly below Gate)
+export const HOMEWORLD_LOOTBOX_X = 15;
 export const HOMEWORLD_LOOTBOX_Y = HOMEWORLD_SURFACE_Y - 1; // 9
-export const HOMEWORLD_WALKWAY_X = 7;
-
-// Water Reservoir (2×3 passable structure: x = 8..9, y = 7..9, foundation at y = 10)
-export const HOMEWORLD_RESERVOIR_MIN_X = 8;
-export const HOMEWORLD_RESERVOIR_MAX_X = 9;
-export const HOMEWORLD_RESERVOIR_MIN_Y = HOMEWORLD_SURFACE_Y - 3; // 7
-export const HOMEWORLD_RESERVOIR_MAX_Y = HOMEWORLD_SURFACE_Y - 1; // 9
 
 export const POWER_MILLI_UNIT_SCALE = 100; // 1.00 Power Unit = 100 mU; 1.25 U = 125 mU
-export const RESERVOIR_ML_PER_LITER = 1000;
 
 export const MAX_WORLD_SIZE_TIER = 25;
 export const MAX_FERTILITY_LEVEL = 25;
-export const MAX_RESERVOIR_CAPACITY_LEVEL = 50;
-export const MAX_RESERVOIR_REPLENISH_LEVEL = 50;
 export const MAX_POWER_CAPACITY_LEVEL = 25;
 
 export const MAX_MATTERAGEN_CYCLE_LEVEL = 10;
@@ -54,12 +46,83 @@ export const MAX_MATTERAGEN_YIELD_LEVEL = 10;
 
 export type ProviderStatus = 'idle' | 'active' | 'ready';
 
+/** Legacy optional compatibility type kept solely so older save files deserialize cleanly. */
 export interface HomeworldReservoirState {
   storedMl: number;
-  capacityLevel: number; // 1..50
-  replenishLevel: number; // 1..50
+  capacityLevel: number;
+  replenishLevel: number;
   lastUpdatedAtMs: number;
   partialElapsedMs: number;
+}
+
+export interface HomeworldCenteredLayout {
+  buildWidth: number;
+  buildHeight: number;
+  actualWidth: number;
+  actualHeight: number;
+  leftWing: number;
+  rightWing: number;
+  systemWidth: number;
+  systemMinX: number;
+  systemMaxX: number;
+  portalX: number;
+  portalY: number;
+  coreX: number;
+  coreY: number;
+  lootboxX: number;
+  lootboxY: number;
+}
+
+export function getHomeworldCenteredLayout(
+  buildWidth: number,
+  buildHeight = 20
+): HomeworldCenteredLayout {
+  const safeBuildW = Math.max(21, Math.floor(buildWidth || 21));
+  const safeBuildH = Math.max(20, Math.floor(buildHeight || 20));
+  const leftWing = Math.floor(safeBuildW / 2);
+  const rightWing = safeBuildW - leftWing;
+  const systemMinX = leftWing;
+  const systemMaxX = systemMinX + HOMEWORLD_SYSTEM_STRIP_WIDTH - 1;
+  const portalX = systemMinX + 3;
+  const portalY = HOMEWORLD_SURFACE_Y - 1;
+  const coreX = portalX;
+  const coreY = HOMEWORLD_SURFACE_Y;
+  const lootboxX = portalX + 2;
+  const lootboxY = HOMEWORLD_SURFACE_Y - 1;
+
+  return {
+    buildWidth: safeBuildW,
+    buildHeight: safeBuildH,
+    actualWidth: safeBuildW + HOMEWORLD_SYSTEM_STRIP_WIDTH,
+    actualHeight: safeBuildH + BEDROCK_ROWS,
+    leftWing,
+    rightWing,
+    systemWidth: HOMEWORLD_SYSTEM_STRIP_WIDTH,
+    systemMinX,
+    systemMaxX,
+    portalX,
+    portalY,
+    coreX,
+    coreY,
+    lootboxX,
+    lootboxY,
+  };
+}
+
+export function getHomeworldLayoutForWorld(
+  world?: Pick<WorldState, 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null
+): HomeworldCenteredLayout {
+  if (!world) return getHomeworldCenteredLayout(21, 20);
+  const fallbackSpec = world.sizeTier ? getWorldSizeTierSpec(world.sizeTier) : null;
+  const buildWidth =
+    typeof world.buildWidth === 'number' && world.buildWidth >= 21
+      ? world.buildWidth
+      : fallbackSpec?.buildWidth ?? Math.max(21, (world.width || 28) - HOMEWORLD_SYSTEM_STRIP_WIDTH);
+  const buildHeight =
+    typeof world.buildHeight === 'number' && world.buildHeight >= 20
+      ? world.buildHeight
+      : fallbackSpec?.buildHeight ?? Math.max(20, (world.height || 26) - BEDROCK_ROWS);
+  return getHomeworldCenteredLayout(buildWidth, buildHeight);
 }
 
 // ---------------------------------------------------------------------------
@@ -126,7 +189,7 @@ export function getWorldSizeTierSpec(tier: number): WorldSizeTierSpec {
 }
 
 // ---------------------------------------------------------------------------
-// Track 2A — Ground Fertility (25 Levels)
+// Track 2 — Ground Fertility / Land Farmability (25 Levels)
 // ---------------------------------------------------------------------------
 
 export interface FertilityLevelSpec {
@@ -155,181 +218,6 @@ export const FERTILITY_LEVELS: readonly FertilityLevelSpec[] = Array.from(
 export function getFertilityLevelSpec(level: number): FertilityLevelSpec {
   const clamped = Math.max(1, Math.min(MAX_FERTILITY_LEVEL, Math.floor(level || 1)));
   return FERTILITY_LEVELS[clamped - 1];
-}
-
-// ---------------------------------------------------------------------------
-// Track 2B — Water Reservoir (50 Storage Levels + 50 Replenishment Levels)
-// ---------------------------------------------------------------------------
-
-export interface ReservoirCapacitySpec {
-  level: number;
-  maxLiters: number;
-  maxMl: number;
-  upgradeDigibits: number; // cost to advance FROM this level to level + 1 (0 at Lv.50)
-  upgradePixobytes: number;
-}
-
-export const RESERVOIR_CAPACITY_LEVELS: readonly ReservoirCapacitySpec[] = Array.from(
-  { length: MAX_RESERVOIR_CAPACITY_LEVEL },
-  (_, idx) => {
-    const level = idx + 1;
-    const isMax = level >= MAX_RESERVOIR_CAPACITY_LEVEL;
-    const maxLiters =
-      level === 1
-        ? 30
-        : level === MAX_RESERVOIR_CAPACITY_LEVEL
-          ? 3500
-          : Math.round(30 + (3500 - 30) * Math.pow((level - 1) / 49, 1.55));
-    return {
-      level,
-      maxLiters,
-      maxMl: maxLiters * RESERVOIR_ML_PER_LITER,
-      upgradeDigibits: isMax ? 0 : Math.round((120 * Math.pow(1.095, level - 1)) / 10) * 10,
-      upgradePixobytes: isMax ? 0 : level < 25 ? 0 : Math.floor((level - 20) / 5),
-    };
-  }
-);
-
-export function getReservoirCapacitySpec(level: number): ReservoirCapacitySpec {
-  const clamped = Math.max(1, Math.min(MAX_RESERVOIR_CAPACITY_LEVEL, Math.floor(level || 1)));
-  return RESERVOIR_CAPACITY_LEVELS[clamped - 1];
-}
-
-export interface ReservoirReplenishSpec {
-  level: number;
-  litersPerTick: number;
-  stepMl: number;
-  intervalSec: number;
-  intervalMs: number;
-  upgradeDigibits: number; // cost to advance FROM this level to level + 1 (0 at Lv.50)
-  upgradePixobytes: number;
-}
-
-export const RESERVOIR_REPLENISH_LEVELS: readonly ReservoirReplenishSpec[] = Array.from(
-  { length: MAX_RESERVOIR_REPLENISH_LEVEL },
-  (_, idx) => {
-    const level = idx + 1;
-    const isMax = level >= MAX_RESERVOIR_REPLENISH_LEVEL;
-    const litersPerTick =
-      level === 1
-        ? 1.85
-        : level === MAX_RESERVOIR_REPLENISH_LEVEL
-          ? 3.85
-          : Number((1.85 + 2.0 * ((level - 1) / 49)).toFixed(2));
-    const intervalSec =
-      level === 1
-        ? 80.0
-        : level === MAX_RESERVOIR_REPLENISH_LEVEL
-          ? 1.75
-          : Number((80 * Math.pow(1.75 / 80, (level - 1) / 49)).toFixed(2));
-    return {
-      level,
-      litersPerTick,
-      stepMl: Math.round(litersPerTick * RESERVOIR_ML_PER_LITER),
-      intervalSec,
-      intervalMs: Math.round(intervalSec * 1000),
-      upgradeDigibits: isMax ? 0 : Math.round((150 * Math.pow(1.098, level - 1)) / 10) * 10,
-      upgradePixobytes: isMax ? 0 : level < 25 ? 0 : Math.floor((level - 20) / 5),
-    };
-  }
-);
-
-export function getReservoirReplenishSpec(level: number): ReservoirReplenishSpec {
-  const clamped = Math.max(1, Math.min(MAX_RESERVOIR_REPLENISH_LEVEL, Math.floor(level || 1)));
-  return RESERVOIR_REPLENISH_LEVELS[clamped - 1];
-}
-
-export function createDefaultReservoirState(nowMs = Date.now()): HomeworldReservoirState {
-  const cap = getReservoirCapacitySpec(1);
-  return {
-    storedMl: cap.maxMl,
-    capacityLevel: 1,
-    replenishLevel: 1,
-    lastUpdatedAtMs: nowMs,
-    partialElapsedMs: 0,
-  };
-}
-
-/**
- * Authoritative, offline-safe Water Reservoir replenishment simulation.
- * Strictly clamps at maxMl and resets partialElapsedMs = 0 when full so no phantom ticks bank while full.
- */
-export function syncReservoirState(
-  reservoir: HomeworldReservoirState | undefined | null,
-  nowMs = Date.now()
-): HomeworldReservoirState {
-  const base = reservoir ?? createDefaultReservoirState(nowMs);
-  const capacityLevel = Math.max(1, Math.min(MAX_RESERVOIR_CAPACITY_LEVEL, Math.floor(base.capacityLevel || 1)));
-  const replenishLevel = Math.max(1, Math.min(MAX_RESERVOIR_REPLENISH_LEVEL, Math.floor(base.replenishLevel || 1)));
-  const cap = getReservoirCapacitySpec(capacityLevel);
-  const rep = getReservoirReplenishSpec(replenishLevel);
-
-  let storedMl = Math.max(0, Math.min(cap.maxMl, Math.floor(base.storedMl ?? 0)));
-  let partialElapsedMs = Math.max(0, Math.floor(base.partialElapsedMs ?? 0));
-  const lastUpdatedAtMs = Number.isFinite(base.lastUpdatedAtMs) ? Math.floor(base.lastUpdatedAtMs) : nowMs;
-
-  if (storedMl >= cap.maxMl) {
-    return {
-      storedMl: cap.maxMl,
-      capacityLevel,
-      replenishLevel,
-      lastUpdatedAtMs: nowMs,
-      partialElapsedMs: 0,
-    };
-  }
-
-  const deltaMs = Math.max(0, nowMs - lastUpdatedAtMs);
-  const totalElapsedMs = partialElapsedMs + deltaMs;
-  const ticks = Math.floor(totalElapsedMs / rep.intervalMs);
-
-  if (ticks > 0) {
-    storedMl = Math.min(cap.maxMl, storedMl + ticks * rep.stepMl);
-  }
-
-  if (storedMl >= cap.maxMl) {
-    storedMl = cap.maxMl;
-    partialElapsedMs = 0;
-  } else {
-    partialElapsedMs = totalElapsedMs % rep.intervalMs;
-  }
-
-  return {
-    storedMl,
-    capacityLevel,
-    replenishLevel,
-    lastUpdatedAtMs: nowMs,
-    partialElapsedMs,
-  };
-}
-
-export function drainReservoirMl(
-  reservoir: HomeworldReservoirState,
-  amountMl: number,
-  nowMs = Date.now()
-): { ok: boolean; reservoir: HomeworldReservoirState; reason?: string } {
-  const synced = syncReservoirState(reservoir, nowMs);
-  const need = Math.max(0, Math.floor(amountMl));
-  if (synced.storedMl < need) {
-    return {
-      ok: false,
-      reservoir: synced,
-      reason: `Reservoir requires ${formatLitersFromMl(need)} L (${formatLitersFromMl(synced.storedMl)} L available).`,
-    };
-  }
-  const wasFull = synced.storedMl >= getReservoirCapacitySpec(synced.capacityLevel).maxMl;
-  return {
-    ok: true,
-    reservoir: {
-      ...synced,
-      storedMl: synced.storedMl - need,
-      partialElapsedMs: wasFull ? 0 : synced.partialElapsedMs,
-      lastUpdatedAtMs: nowMs,
-    },
-  };
-}
-
-export function formatLitersFromMl(ml: number): string {
-  return (Math.max(0, ml) / RESERVOIR_ML_PER_LITER).toFixed(2);
 }
 
 // ---------------------------------------------------------------------------
@@ -393,7 +281,7 @@ export interface ProviderRegistryEntry {
   basePowerMilliUnits: number;
 }
 
-export const ATM_POWER_MILLI_UNITS = 125; // Exact 1.25 Power Units (Decision 4 — Option B)
+export const ATM_POWER_MILLI_UNITS = 125; // Exact 1.25 Power Units
 
 export const PROVIDER_REGISTRY: Readonly<Record<number, ProviderRegistryEntry>> = {
   [ITEM_IDS.ATM_MACHINE]: {
@@ -632,61 +520,48 @@ export function isHomeworldV2(world?: Pick<WorldState, 'isPersonalRealm' | 'home
 }
 
 export function isInReservedSystemStrip(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion'> | null,
+  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null,
   tx?: number
 ): boolean {
-  if (!isHomeworldV2(world) || typeof tx !== 'number') return false;
-  return tx >= 0 && tx < HOMEWORLD_SYSTEM_STRIP_WIDTH;
-}
-
-export function isWaterReservoirAt(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion'> | null,
-  tx?: number,
-  ty?: number
-): boolean {
-  if (!isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
-  return (
-    tx >= HOMEWORLD_RESERVOIR_MIN_X &&
-    tx <= HOMEWORLD_RESERVOIR_MAX_X &&
-    ty >= HOMEWORLD_RESERVOIR_MIN_Y &&
-    ty <= HOMEWORLD_RESERVOIR_MAX_Y
-  );
+  if (!world || !isHomeworldV2(world) || typeof tx !== 'number') return false;
+  const layout = getHomeworldLayoutForWorld(world);
+  return tx >= layout.systemMinX && tx <= layout.systemMaxX;
 }
 
 export function isHomeworldSanctuaryTile(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion'> | null,
-  tx?: number,
-  ty?: number
-): boolean {
-  if (!isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
-  // Entire west system strip foundation at y >= SURFACE_Y is protected
-  if (tx >= 0 && tx < HOMEWORLD_SYSTEM_STRIP_WIDTH && ty >= HOMEWORLD_SURFACE_Y) return true;
-  // Portal 1×2 (2, 8..9) and Core Console (3, 9) + headroom (3, 8)
-  if (tx === HOMEWORLD_PORTAL_X && (ty === HOMEWORLD_PORTAL_Y || ty === HOMEWORLD_PORTAL_Y - 1)) return true;
-  if (tx === HOMEWORLD_CORE_X && (ty === HOMEWORLD_CORE_Y || ty === HOMEWORLD_CORE_Y - 1)) return true;
-  // Water Reservoir 2×3 (8..9, 7..9)
-  if (isWaterReservoirAt(world, tx, ty)) return true;
-  return false;
-}
-
-export function isHomeworldSanctuaryHeadroom(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion'> | null,
-  tx?: number,
-  ty?: number
-): boolean {
-  if (!isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
-  // Keep Sanctuary Plaza + Walkway + Reservoir strip clear of player builds/placements above ground
-  return tx >= 0 && tx < HOMEWORLD_SYSTEM_STRIP_WIDTH && ty >= 0 && ty < HOMEWORLD_SURFACE_Y;
-}
-
-export function isInHomeworldBuildArea(
-  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height'> | null,
+  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null,
   tx?: number,
   ty?: number
 ): boolean {
   if (!world || !isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
+  const layout = getHomeworldLayoutForWorld(world);
+  // Centered 7-wide Sanctuary foundation & subterranean pillar at y >= SURFACE_Y
+  if (tx >= layout.systemMinX && tx <= layout.systemMaxX && ty >= HOMEWORLD_SURFACE_Y) return true;
+  // Portal 1×2 space directly above floor-mounted WORLD_CORE
+  if (tx === layout.portalX && (ty === layout.portalY || ty === layout.portalY - 1)) return true;
+  return false;
+}
+
+export function isHomeworldSanctuaryHeadroom(
+  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null,
+  tx?: number,
+  ty?: number
+): boolean {
+  if (!world || !isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
+  const layout = getHomeworldLayoutForWorld(world);
+  return tx >= layout.systemMinX && tx <= layout.systemMaxX && ty >= 0 && ty < HOMEWORLD_SURFACE_Y;
+}
+
+export function isInHomeworldBuildArea(
+  world?: Pick<WorldState, 'isPersonalRealm' | 'homeworldSchemaVersion' | 'width' | 'height' | 'buildWidth' | 'buildHeight' | 'sizeTier'> | null,
+  tx?: number,
+  ty?: number
+): boolean {
+  if (!world || !isHomeworldV2(world) || typeof tx !== 'number' || typeof ty !== 'number') return false;
+  const layout = getHomeworldLayoutForWorld(world);
   const playableHeight = Math.max(0, world.height - BEDROCK_ROWS);
-  return tx >= HOMEWORLD_SYSTEM_STRIP_WIDTH && tx < world.width && ty >= 0 && ty < playableHeight;
+  if (tx < 0 || tx >= world.width || ty < 0 || ty >= playableHeight) return false;
+  return tx < layout.systemMinX || tx > layout.systemMaxX;
 }
 
 export function countActivePlowedPlots(world?: Pick<WorldState, 'fg'> | null): number {
@@ -785,8 +660,60 @@ export function getHomeworldPowerSummary(
 }
 
 // ---------------------------------------------------------------------------
-// West-Anchored World Size Expansion (Decision 2 — Option B: dx = 0, dy = 0)
+// Deterministic Flat Stratified Terrain Generator & Symmetric Outward Expansion
 // ---------------------------------------------------------------------------
+
+function hashTerrainCoord(seed: number, x: number, y: number): number {
+  let h = (seed ^ Math.imul(x + 374761393, 668265263) ^ Math.imul(y + 1274126177, 2246822519)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296;
+}
+
+export function generateHomeworldTerrainCell(
+  x: number,
+  y: number,
+  layout: HomeworldCenteredLayout,
+  seed: number
+): { fg: number; bg: number } {
+  const playableH = layout.buildHeight;
+
+  if (y >= playableH) {
+    return { fg: ITEM_IDS.BEDROCK, bg: ITEM_IDS.GP_CAVE_BACKGROUND };
+  }
+  if (y < HOMEWORLD_SURFACE_Y) {
+    return { fg: ITEM_IDS.AIR, bg: ITEM_IDS.BG_SKY };
+  }
+
+  // Centered indestructible 7-wide Sanctuary plaza & subterranean stone foundation pillar
+  if (x >= layout.systemMinX && x <= layout.systemMaxX) {
+    if (x === layout.coreX && y === layout.coreY) {
+      return { fg: ITEM_IDS.WORLD_CORE, bg: ITEM_IDS.GP_ROCK_BACKGROUND };
+    }
+    return { fg: ITEM_IDS.GP_ROCK, bg: ITEM_IDS.GP_ROCK_BACKGROUND };
+  }
+
+  // Outer flat stratified terrain: Grass top -> Dirt subsoil -> progressive Stone -> bottom Lava row
+  if (y === HOMEWORLD_SURFACE_Y) {
+    return { fg: ITEM_IDS.GP_GRASS, bg: ITEM_IDS.GP_CAVE_BACKGROUND };
+  }
+  if (y <= HOMEWORLD_SURFACE_Y + 3) {
+    return { fg: ITEM_IDS.GP_DIRT, bg: ITEM_IDS.GP_CAVE_BACKGROUND };
+  }
+  if (y === playableH - 1) {
+    return { fg: ITEM_IDS.GP_LAVA, bg: ITEM_IDS.GP_CAVE_BACKGROUND };
+  }
+
+  const minMixY = HOMEWORLD_SURFACE_Y + 4;
+  const maxMixY = Math.max(minMixY, playableH - 2);
+  const depthRatio = maxMixY > minMixY ? (y - minMixY) / (maxMixY - minMixY) : 1;
+  const stoneChance = 0.16 + depthRatio * 0.74;
+  const roll = hashTerrainCoord(seed, x, y);
+  return {
+    fg: roll < stoneChance ? ITEM_IDS.GP_ROCK : ITEM_IDS.GP_DIRT,
+    bg: ITEM_IDS.GP_CAVE_BACKGROUND,
+  };
+}
 
 export interface HomeworldResizeResult {
   width: number;
@@ -794,6 +721,7 @@ export interface HomeworldResizeResult {
   buildWidth: number;
   buildHeight: number;
   sizeTier: number;
+  deltaX: number;
   fg: number[];
   bg: number[];
   fluidType: number[];
@@ -801,17 +729,20 @@ export interface HomeworldResizeResult {
 }
 
 /**
- * Expands a Homeworld v2 grid strictly EASTWARD (+X) and DOWNWARD (+Y).
- * - Preserves ALL existing playable tiles, entities, plants, machines, locks, signs, drops, and spawn at exact (x, y) (dx = 0, dy = 0).
- * - Converts reclaimed old bottom BEDROCK rows into GP_DIRT/GP_CAVE_BACKGROUND in building area (x >= 10)
- *   and GP_ROCK/GP_ROCK_BACKGROUND in the reserved west system foundation pillar (x < 10).
- * - Reconstructs BEDROCK_ROWS (6) solid BEDROCK rows at y = newPlayableH .. newHeight - 1.
+ * Symmetrically expands a centered Homeworld v2 grid LEFTWARD/RIGHTWARD (-X/+X) and DOWNWARD (+Y).
+ * - Shifts existing playable terrain by `deltaX = nextLayout.leftWing - prevLayout.leftWing` so the
+ *   7-wide center plaza, Gate, floor-mounted World Core, and player structures stay cleanly centered.
+ * - Populates newly exposed left, right, and downward outer cells with stratified terrain
+ *   (Grass top, Dirt subsoil, progressive Stone, and bottom GP_LAVA above 6 BEDROCK rows).
  */
 export function expandHomeworldGrid(
-  world: Pick<WorldState, 'width' | 'height' | 'fg' | 'bg' | 'fluidType' | 'fluidLevel' | 'sizeTier'>,
+  world: Pick<WorldState, 'width' | 'height' | 'fg' | 'bg' | 'fluidType' | 'fluidLevel' | 'sizeTier' | 'buildWidth' | 'buildHeight' | 'seed'>,
   nextTier: number
 ): HomeworldResizeResult {
+  const prevLayout = getHomeworldLayoutForWorld(world);
   const spec = getWorldSizeTierSpec(nextTier);
+  const nextLayout = getHomeworldCenteredLayout(spec.buildWidth, spec.buildHeight);
+
   const oldW = world.width;
   const oldH = world.height;
   const oldPlayableH = Math.max(0, oldH - BEDROCK_ROWS);
@@ -824,6 +755,8 @@ export function expandHomeworldGrid(
     throw new Error(`Homeworld resize cannot shrink (${oldW}x${oldH} -> ${newW}x${newH}).`);
   }
 
+  const deltaX = nextLayout.leftWing - prevLayout.leftWing;
+  const seed = world.seed || 1337;
   const total = newW * newH;
   const fg = new Array<number>(total).fill(ITEM_IDS.AIR);
   const bg = new Array<number>(total).fill(ITEM_IDS.BG_SKY);
@@ -837,16 +770,17 @@ export function expandHomeworldGrid(
     for (let x = 0; x < newW; x++) {
       const dstIdx = y * newW + x;
 
-      // 1. New bottom bedrock boundary (always exact BEDROCK_ROWS rows at bottom)
+      // 1. Bottom bedrock boundary (always exact BEDROCK_ROWS rows at bottom)
       if (y >= newPlayableH) {
         fg[dstIdx] = ITEM_IDS.BEDROCK;
         bg[dstIdx] = ITEM_IDS.GP_CAVE_BACKGROUND;
         continue;
       }
 
-      // 2. Existing playable area: copy verbatim with dx = 0, dy = 0
-      if (x < oldW && y < oldPlayableH) {
-        const srcIdx = y * oldW + x;
+      // 2. Existing playable slice shifted cleanly by deltaX
+      const oldX = x - deltaX;
+      if (oldX >= 0 && oldX < oldW && y < oldPlayableH) {
+        const srcIdx = y * oldW + oldX;
         fg[dstIdx] = world.fg[srcIdx] ?? ITEM_IDS.AIR;
         bg[dstIdx] = world.bg[srcIdx] ?? ITEM_IDS.BG_SKY;
         if (oldFluidType) fluidType[dstIdx] = oldFluidType[srcIdx] ?? 0;
@@ -854,18 +788,17 @@ export function expandHomeworldGrid(
         continue;
       }
 
-      // 3. Reclaimed downward rows or newly added eastward columns inside playable height
-      if (y < HOMEWORLD_SURFACE_Y) {
-        fg[dstIdx] = ITEM_IDS.AIR;
-        bg[dstIdx] = ITEM_IDS.BG_SKY;
-      } else if (x < HOMEWORLD_SYSTEM_STRIP_WIDTH) {
-        // West system foundation pillar extends cleanly down to new bedrock
-        fg[dstIdx] = ITEM_IDS.GP_ROCK;
-        bg[dstIdx] = ITEM_IDS.GP_ROCK_BACKGROUND;
-      } else {
-        fg[dstIdx] = ITEM_IDS.GP_DIRT;
-        bg[dstIdx] = ITEM_IDS.GP_CAVE_BACKGROUND;
-      }
+      // 3. Newly revealed left/right columns or downward reclaimed strata
+      // Use shifted world-relative x (`x - nextLayout.leftWing`) so terrain texture stays deterministic on expansion
+      const worldRelX = x - nextLayout.leftWing;
+      const cell = generateHomeworldTerrainCell(
+        x,
+        y,
+        nextLayout,
+        seed + Math.imul(worldRelX, 31)
+      );
+      fg[dstIdx] = cell.fg;
+      bg[dstIdx] = cell.bg;
     }
   }
 
@@ -875,11 +808,97 @@ export function expandHomeworldGrid(
     buildWidth: spec.buildWidth,
     buildHeight: spec.buildHeight,
     sizeTier: spec.tier,
+    deltaX,
     fg,
     bg,
     fluidType,
     fluidLevel,
   };
+}
+
+function shiftCoordMapX<T extends { x?: number }>(
+  map: Record<string, T> | undefined,
+  dx: number
+): Record<string, T> {
+  if (!map || dx === 0) return map ?? {};
+  const next: Record<string, T> = {};
+  for (const [key, val] of Object.entries(map)) {
+    const parts = key.split(',');
+    const ox = Number(parts[0]);
+    const oy = Number(parts[1]);
+    if (!Number.isInteger(ox) || !Number.isInteger(oy)) continue;
+    const nx = ox + dx;
+    next[`${nx},${oy}`] = {
+      ...val,
+      ...(typeof val.x === 'number' ? { x: val.x + dx } : {}),
+    };
+  }
+  return next;
+}
+
+export function shiftHomeworldEntities(world: WorldState, dx: number): void {
+  if (!dx) return;
+  world.spawnX = (world.spawnX ?? 0) + dx;
+  if (world.worldLock) {
+    world.worldLock = { ...world.worldLock, x: world.worldLock.x + dx };
+  }
+  if (world.plants) {
+    const shifted: typeof world.plants = {};
+    for (const [key, plant] of Object.entries(world.plants)) {
+      const [ox, oy] = key.split(',').map(Number);
+      if (Number.isInteger(ox) && Number.isInteger(oy)) {
+        shifted[`${ox + dx},${oy}`] = plant;
+      }
+    }
+    world.plants = shifted;
+  }
+  if (world.signs) {
+    const shifted: Record<string, string> = {};
+    for (const [key, text] of Object.entries(world.signs)) {
+      const [ox, oy] = key.split(',').map(Number);
+      if (Number.isInteger(ox) && Number.isInteger(oy)) {
+        shifted[`${ox + dx},${oy}`] = text;
+      }
+    }
+    world.signs = shifted;
+  }
+  if (world.seedPots) {
+    const shifted: NonNullable<typeof world.seedPots> = {};
+    for (const [key, pot] of Object.entries(world.seedPots)) {
+      const [ox, oy] = key.split(',').map(Number);
+      if (Number.isInteger(ox) && Number.isInteger(oy)) {
+        shifted[`${ox + dx},${oy}`] = pot;
+      }
+    }
+    world.seedPots = shifted;
+  }
+  if (world.areaLocks) world.areaLocks = shiftCoordMapX(world.areaLocks, dx);
+  if (world.shareLocks) world.shareLocks = shiftCoordMapX(world.shareLocks, dx);
+  if (world.matteragenEngines) world.matteragenEngines = shiftCoordMapX(world.matteragenEngines, dx);
+  if (world.atmMachines) world.atmMachines = shiftCoordMapX(world.atmMachines, dx);
+  if (world.vaultboxes) world.vaultboxes = shiftCoordMapX(world.vaultboxes, dx);
+  if (world.displayBlocks) world.displayBlocks = shiftCoordMapX(world.displayBlocks, dx);
+  if (world.guestbooks) world.guestbooks = shiftCoordMapX(world.guestbooks, dx);
+  if (world.fishArchives) world.fishArchives = shiftCoordMapX(world.fishArchives, dx);
+  if (world.mannequinBlocks) world.mannequinBlocks = shiftCoordMapX(world.mannequinBlocks, dx);
+  if (world.vendingMachines) world.vendingMachines = shiftCoordMapX(world.vendingMachines, dx);
+  if (world.furnaces) world.furnaces = shiftCoordMapX(world.furnaces, dx);
+  if (world.oreCrushers) world.oreCrushers = shiftCoordMapX(world.oreCrushers, dx);
+  if (world.bfgCollectors) world.bfgCollectors = shiftCoordMapX(world.bfgCollectors, dx);
+  if (world.doorLinks) {
+    const shifted: NonNullable<typeof world.doorLinks> = {};
+    for (const [key, link] of Object.entries(world.doorLinks)) {
+      const [ox, oy] = key.split(',').map(Number);
+      if (Number.isInteger(ox) && Number.isInteger(oy)) {
+        shifted[`${ox + dx},${oy}`] = {
+          ...link,
+          x: link.x + dx,
+          targetX: link.targetX + dx,
+        };
+      }
+    }
+    world.doorLinks = shifted;
+  }
 }
 
 export function createMatteragenInstanceId(nowMs = Date.now()): string {

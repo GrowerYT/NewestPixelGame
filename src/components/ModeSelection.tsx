@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Compass, Globe, User } from 'lucide-react';
+import { Compass, Globe, Store, User } from 'lucide-react';
 import { ACHIEVEMENTS, type PlayerStatKey } from '../game/catalog.ts';
 import { soundEngine } from '../game/audio.ts';
 import { DEFAULT_GAME_CONFIG, type GameConfig } from '../game/config.ts';
@@ -22,6 +22,10 @@ import {
   type HubPageId,
   type SlideDirection,
 } from './hub/hubLogic.ts';
+import {
+  HubMarketplacePage,
+  type VendorActionPayload,
+} from './hub/HubMarketplacePage.tsx';
 import { HubProfilePage } from './hub/HubProfilePage.tsx';
 import { HubWorldsPage } from './hub/HubWorldsPage.tsx';
 import { useHubViewportBudgets } from './hub/useHubViewport.ts';
@@ -41,6 +45,7 @@ export interface ModeSelectionProps {
   farmablockMasteryLevel?: number;
   gameConfig?: GameConfig;
   inventory?: InventorySlot[];
+  maxInventorySlots?: number;
   equipped?: EquippedWearables;
   stats?: Record<PlayerStatKey, number>;
   claimedAchievements?: string[];
@@ -60,6 +65,9 @@ export interface ModeSelectionProps {
   onResetEverything: () => Promise<void>;
   onEquipWearable?: (itemId: number) => void;
   onClaimAchievement?: (achievementId: string) => void;
+  onVendorAction?: (payload: VendorActionPayload) => void;
+  onBuyGemStore?: (listingId: string) => void;
+  onUpgradeInventorySlots?: () => void;
   onToggleMute?: () => void;
   onToggleHaptics?: () => void;
   onToggleTouch?: () => void;
@@ -95,6 +103,7 @@ export const ModeSelection: React.FC<ModeSelectionProps> = ({
   farmablockMasteryLevel = 1,
   gameConfig = DEFAULT_GAME_CONFIG,
   inventory = [],
+  maxInventorySlots = 24,
   equipped = {},
   stats = DEFAULT_HUB_STATS,
   claimedAchievements = [],
@@ -112,6 +121,9 @@ export const ModeSelection: React.FC<ModeSelectionProps> = ({
   onResetEverything,
   onEquipWearable = () => {},
   onClaimAchievement = () => {},
+  onVendorAction = () => {},
+  onBuyGemStore = () => {},
+  onUpgradeInventorySlots = () => {},
   onToggleMute = () => {},
   onToggleHaptics = () => {},
   onToggleTouch = () => {},
@@ -143,6 +155,7 @@ export const ModeSelection: React.FC<ModeSelectionProps> = ({
     badge?: number;
   }> = [
     { id: 'world', label: 'World', icon: Globe },
+    { id: 'marketplace', label: 'Marketplace', icon: Store },
     { id: 'profile', label: 'Profile', icon: User, badge: readyCount > 0 ? readyCount : undefined },
   ];
 
@@ -245,6 +258,21 @@ export const ModeSelection: React.FC<ModeSelectionProps> = ({
                 onImportBackup={onImportBackup}
                 onUiClick={() => soundEngine.uiClick()}
               />
+            ) : activeTab === 'marketplace' ? (
+              <HubMarketplacePage
+                gems={gems}
+                alterbits={alterbits}
+                cropMasteryLevel={cropMasteryLevel}
+                inventory={inventory}
+                maxInventorySlots={maxInventorySlots}
+                gameConfig={gameConfig}
+                compactLandscape={budgets.tightLandscape}
+                compactWidth={budgets.compactWidth}
+                onVendorAction={onVendorAction}
+                onBuyGemStore={onBuyGemStore}
+                onUpgradeInventorySlots={onUpgradeInventorySlots}
+                onUiClick={() => soundEngine.uiClick()}
+              />
             ) : (
               <HubProfilePage
                 playerName={playerName}
@@ -290,10 +318,10 @@ export const ModeSelection: React.FC<ModeSelectionProps> = ({
         </main>
       </div>
 
-      {/* Mobile 2-Tab Bottom Dock */}
+      {/* Mobile 3-Tab Bottom Dock */}
       <nav
         aria-label="Main Menu Navigation"
-        className="md:hidden relative z-20 shrink-0 grid grid-cols-2 gap-1.5 px-2.5 py-2 border-t border-[#2c537e]/60 bg-[#040d1f]/92 backdrop-blur-xl"
+        className="md:hidden relative z-20 shrink-0 grid grid-cols-3 gap-1.5 px-2.5 py-2 border-t border-[#2c537e]/60 bg-[#040d1f]/92 backdrop-blur-xl"
       >
         {navItems.map(({ id, label, icon: Icon, badge }) => {
           const active = activeTab === id;

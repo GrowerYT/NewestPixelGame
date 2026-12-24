@@ -16,26 +16,22 @@ import {
   sortWardrobeSlots,
 } from './inventoryCompartments.ts';
 
-test('classifyBackpackSlotCategory partitions blocks, utility, seeds/crops, ores/craft, consumables, and fish/baits accurately', () => {
+test('classifyBackpackSlotCategory partitions blocks, utility, seeds/crops, and consumables accurately', () => {
   assert.equal(classifyBackpackSlotCategory(ITEM_IDS.GP_DIRT), 'blocks');
   assert.equal(classifyBackpackSlotCategory(ITEM_IDS.GP_CAVE_BACKGROUND), 'blocks');
 
-  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.STONE_FURNACE), 'utility');
+  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.MATTERAGEN_BOTANICAL), 'utility');
+  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.ATM_MACHINE), 'utility');
   assert.equal(classifyBackpackSlotCategory(ITEM_IDS.STARTER_LOOTBOX), 'utility');
   assert.equal(classifyBackpackSlotCategory(ITEM_IDS.SHIFTER_ORB_AURORA_HORIZON), 'utility');
 
-  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.CROP_SEED_RADISH), 'seeds_crops');
-  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.CROP_RADISH), 'seeds_crops');
+  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.CROP_SEED_TURNIP), 'seeds_crops');
+  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.CROP_TURNIP), 'seeds_crops');
   assert.equal(classifyBackpackSlotCategory(ITEM_IDS.SEED_POT), 'seeds_crops');
 
-  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.RAW_COPPER_ORE), 'ores_craft');
-  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.RAW_COAL_ORE), 'ores_craft');
-
   assert.equal(classifyBackpackSlotCategory(ITEM_IDS.WORLD_BLAST), 'consumables');
-
-  // Bait (240 = Earthworm Bait) & Fish (260 = Bluegill Sunfish)
-  assert.equal(classifyBackpackSlotCategory(240), 'fish_bait');
-  assert.equal(classifyBackpackSlotCategory(260), 'fish_bait');
+  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.FERTILIZER_RAPID_BLOOM), 'consumables');
+  assert.equal(classifyBackpackSlotCategory(ITEM_IDS.FERTILIZER_BOUNTIFUL), 'consumables');
 });
 
 test('filterBackpackSlotsByCategory and countBackpackSlotsByCategory isolate compartments without leaking wardrobe items', () => {
@@ -43,59 +39,49 @@ test('filterBackpackSlotsByCategory and countBackpackSlotsByCategory isolate com
     { itemId: ITEM_IDS.FIST, qty: 1 },
     { itemId: ITEM_IDS.WRENCH, qty: 1 },
     { itemId: ITEM_IDS.GP_DIRT, qty: 45 },
-    { itemId: ITEM_IDS.STONE_FURNACE, qty: 2 },
-    { itemId: ITEM_IDS.CROP_SEED_RADISH, qty: 10 },
-    { itemId: ITEM_IDS.RAW_IRON_ORE, qty: 8 },
+    { itemId: ITEM_IDS.ATM_MACHINE, qty: 2 },
+    { itemId: ITEM_IDS.CROP_SEED_TURNIP, qty: 10 },
     { itemId: ITEM_IDS.WORLD_BLAST, qty: 1 },
-    { itemId: 240, qty: 12 }, // Earthworm Bait
-    { itemId: 260, qty: 1, fishInstanceId: 'fish_1', fishWeightGrams: 420 }, // Bluegill
+    { itemId: ITEM_IDS.FERTILIZER_RAPID_BLOOM, qty: 4 },
     { itemId: ITEM_IDS.WEAR_IRON_BARBUTE_HELM, qty: 1 }, // Wardrobe item (excluded from Backpack)
   ];
 
   const counts = countBackpackSlotsByCategory(sampleInventory);
-  assert.equal(counts.all, 7);
+  assert.equal(counts.all, 5);
   assert.equal(counts.blocks, 1);
   assert.equal(counts.utility, 1);
   assert.equal(counts.seeds_crops, 1);
-  assert.equal(counts.ores_craft, 1);
-  assert.equal(counts.consumables, 1);
-  assert.equal(counts.fish_bait, 2);
+  assert.equal(counts.consumables, 2);
 
   assert.equal(filterBackpackSlotsByCategory(sampleInventory, 'blocks').length, 1);
   assert.equal(filterBackpackSlotsByCategory(sampleInventory, 'utility').length, 1);
   assert.equal(filterBackpackSlotsByCategory(sampleInventory, 'seeds_crops').length, 1);
-  assert.equal(filterBackpackSlotsByCategory(sampleInventory, 'ores_craft').length, 1);
-  assert.equal(filterBackpackSlotsByCategory(sampleInventory, 'consumables').length, 1);
-  assert.equal(filterBackpackSlotsByCategory(sampleInventory, 'fish_bait').length, 2);
+  assert.equal(filterBackpackSlotsByCategory(sampleInventory, 'consumables').length, 2);
 });
 
-test('sortBackpackSlots and groupBackpackSlotsIntoShelves honor pinned items, smart grouping, qty, and fish weight', () => {
+test('sortBackpackSlots and groupBackpackSlotsIntoShelves honor pinned items, smart grouping, and qty', () => {
   const bag: InventorySlot[] = [
-    { itemId: ITEM_IDS.RAW_COPPER_ORE, qty: 5 },
+    { itemId: ITEM_IDS.FERTILIZER_RAPID_BLOOM, qty: 5 },
     { itemId: ITEM_IDS.GP_CAVE_BACKGROUND, qty: 90 },
     { itemId: ITEM_IDS.GP_DIRT, qty: 25 },
-    { itemId: ITEM_IDS.STONE_FURNACE, qty: 1 },
-    { itemId: 260, qty: 1, fishInstanceId: 'f_small', fishWeightGrams: 300, fishGemValue: 10 },
-    { itemId: 260, qty: 1, fishInstanceId: 'f_big', fishWeightGrams: 2400, fishGemValue: 95 },
+    { itemId: ITEM_IDS.MATTERAGEN_BOTANICAL, qty: 1 },
   ];
 
-  // Smart sort places pinned item first, then Blocks (FG before BG), Utility, Ores, Fish (heaviest first)
+  // Smart sort places pinned item first, then Blocks (FG before BG), Utility
   const smart = sortBackpackSlots(bag, {
     sortMode: 'smart',
-    pinnedIds: [ITEM_IDS.RAW_COPPER_ORE],
+    pinnedIds: [ITEM_IDS.FERTILIZER_RAPID_BLOOM],
   });
-  assert.equal(smart[0].itemId, ITEM_IDS.RAW_COPPER_ORE);
+  assert.equal(smart[0].itemId, ITEM_IDS.FERTILIZER_RAPID_BLOOM);
   assert.equal(smart[1].itemId, ITEM_IDS.GP_DIRT);
   assert.equal(smart[2].itemId, ITEM_IDS.GP_CAVE_BACKGROUND);
-  assert.equal(smart[3].itemId, ITEM_IDS.STONE_FURNACE);
-  assert.equal(smart[4].fishInstanceId, 'f_big');
-  assert.equal(smart[5].fishInstanceId, 'f_small');
+  assert.equal(smart[3].itemId, ITEM_IDS.MATTERAGEN_BOTANICAL);
 
   // Shelves put Pinned shelf first, followed by functional shelves
-  const shelves = groupBackpackSlotsIntoShelves(smart, [ITEM_IDS.RAW_COPPER_ORE]);
+  const shelves = groupBackpackSlotsIntoShelves(smart, [ITEM_IDS.FERTILIZER_RAPID_BLOOM]);
   assert.deepEqual(
     shelves.map((s) => s.id),
-    ['pinned', 'blocks', 'utility', 'fish_bait']
+    ['pinned', 'blocks', 'utility']
   );
   assert.equal(shelves[0].slots.length, 1);
 
@@ -104,38 +90,30 @@ test('sortBackpackSlots and groupBackpackSlotsIntoShelves honor pinned items, sm
   assert.equal(byQty[0].itemId, ITEM_IDS.GP_CAVE_BACKGROUND);
   assert.equal(byQty[1].itemId, ITEM_IDS.GP_DIRT);
 
-  // Weight sort floats heaviest fish to the top
-  const byWeight = sortBackpackSlots(bag, { sortMode: 'weight' });
-  assert.equal(byWeight[0].fishInstanceId, 'f_big');
-
-  // Search matches by name, role label, and usage tags
+  // Search matches by name and role label
   assert.equal(matchesInventorySearch({ itemId: ITEM_IDS.GP_CAVE_BACKGROUND, qty: 5 }, 'background'), true);
-  assert.equal(matchesInventorySearch({ itemId: ITEM_IDS.RAW_COPPER_ORE, qty: 5 }, 'crusher'), true);
-  assert.equal(matchesInventorySearch({ itemId: ITEM_IDS.GP_DIRT, qty: 5 }, 'crusher'), false);
+  assert.equal(matchesInventorySearch({ itemId: ITEM_IDS.FERTILIZER_RAPID_BLOOM, qty: 5 }, 'fertilizer'), true);
+  assert.equal(matchesInventorySearch({ itemId: ITEM_IDS.GP_DIRT, qty: 5 }, 'fertilizer'), false);
 });
 
-test('filterWardrobeVaultSlots and sortWardrobeSlots filter and sort by equipped state, socket, and rod handling', () => {
+test('filterWardrobeVaultSlots and sortWardrobeSlots filter and sort by equipped state and socket', () => {
   const sampleInventory: InventorySlot[] = [
     { itemId: ITEM_IDS.WEAR_IRON_BARBUTE_HELM, qty: 1 }, // head
     { itemId: ITEM_IDS.WEAR_COPPER_GREATHELM, qty: 1 }, // head
     { itemId: ITEM_IDS.WEAR_CRIMSON_CLOAK, qty: 1 }, // back
     { itemId: ITEM_IDS.WEAR_AURA_CELESTIAL, qty: 1 }, // aura
-    { itemId: 135, qty: 1, rodInstanceId: 'rod_lv2', rodHandlingQuality: 2 },
-    { itemId: 135, qty: 1, rodInstanceId: 'rod_lv5', rodHandlingQuality: 5 },
-    { itemId: 240, qty: 15 }, // Earthworm Bait (bait)
+    { itemId: ITEM_IDS.FARMING_HOE, qty: 1 }, // hand
   ];
 
   const counts = countWardrobeSlotsByGroup(sampleInventory);
-  assert.equal(counts.all, 6);
+  assert.equal(counts.all, 5);
   assert.equal(counts.armor, 2);
   assert.equal(counts.back_aura, 2);
-  assert.equal(counts.tools_rods, 2);
-  assert.equal(counts.bait, 1);
+  assert.equal(counts.tools_rods, 1);
 
   assert.equal(getWardrobeGroupForSocket('head'), 'armor');
   assert.equal(getWardrobeGroupForSocket('back'), 'back_aura');
   assert.equal(getWardrobeGroupForSocket('hand'), 'tools_rods');
-  assert.equal(getWardrobeGroupForSocket('bait'), 'bait');
 
   const headOnly = filterWardrobeVaultSlots(sampleInventory, {
     group: 'all',
@@ -149,18 +127,6 @@ test('filterWardrobeVaultSlots and sortWardrobeSlots filter and sort by equipped
     { sortMode: 'equipped', equipped: { back: ITEM_IDS.WEAR_CRIMSON_CLOAK } }
   );
   assert.equal(equippedSorted[0].itemId, ITEM_IDS.WEAR_CRIMSON_CLOAK);
-
-  // Handling sort puts Lv 5 rod before Lv 2 rod
-  const handOnly = filterWardrobeVaultSlots(sampleInventory, {
-    group: 'tools_rods',
-    socketFilter: 'hand',
-  });
-  const byHandling = sortWardrobeSlots(handOnly, {
-    sortMode: 'handling',
-    equipped: {},
-  });
-  assert.equal(byHandling[0].rodInstanceId, 'rod_lv5');
-  assert.equal(byHandling[1].rodInstanceId, 'rod_lv2');
 });
 
 test('resolveSlotTapIntent differentiates single-tap inspection from double-tap quick action', () => {

@@ -178,18 +178,10 @@ import {
   type SmartContextAction,
 } from './tileRegistry.ts';
 import {
-  HOMEWORLD_RESERVOIR_MAX_X,
-  HOMEWORLD_RESERVOIR_MAX_Y,
-  HOMEWORLD_RESERVOIR_MIN_X,
-  HOMEWORLD_RESERVOIR_MIN_Y,
-  createDefaultReservoirState,
-  formatLitersFromMl,
+  getHomeworldLayoutForWorld,
   getProviderStatus,
-  getReservoirCapacitySpec,
   isHomeworldV2,
   isInHomeworldBuildArea,
-  isWaterReservoirAt,
-  syncReservoirState,
   type HomeworldReservoirState,
 } from './homeworld.ts';
 
@@ -305,7 +297,7 @@ export interface EngineCallbacks {
   onCastFishing?: (tx: number, ty: number, rodItemId: number, baitItemId: number) => void;
   onFishingEarlyCancel?: () => void;
   onFishingActionPress?: () => void;
-  onUseConsumable?: (itemId: number) => void;
+  onUseConsumable?: (itemId: number, tx?: number, ty?: number) => void;
   onApplyShifterOrb?: (tx: number, ty: number, orbItemId: number) => void;
   onHazardHit?: (hazard: 'acid' | 'spikes') => void;
   onUseDoor?: (tx: number, ty: number) => void;
@@ -1016,11 +1008,27 @@ export class BlockgroveEngine {
   }
 
   public openHomeworldOverview() {
-    if (!this.world.worldLock || this.world.worldLock.lockItemId !== ITEM_IDS.WORLD_CORE) return;
-    this.emitInspectAt(this.world.worldLock.x, this.world.worldLock.y, false, 'edit');
+    let coreX = this.world.worldLock?.x ?? -1;
+    let coreY = this.world.worldLock?.y ?? -1;
+    if (
+      !inBoundsWorld(this.world, coreX, coreY) ||
+      this.world.fg[tileIndexIn(this.world, coreX, coreY)] !== ITEM_IDS.WORLD_CORE
+    ) {
+      const idx = this.world.fg.indexOf(ITEM_IDS.WORLD_CORE);
+      if (idx >= 0) {
+        const ww = worldWidth(this.world);
+        coreX = idx % ww;
+        coreY = Math.floor(idx / ww);
+      } else {
+        const layout = getHomeworldLayoutForWorld(this.world);
+        coreX = layout.coreX;
+        coreY = layout.coreY;
+      }
+    }
+    this.emitInspectAt(coreX, coreY, false, 'edit');
   }
 
-  public applyWorldResized(newWorld: WorldState) {
+  public applyWorldResized(newWorld: WorldState, resizeDeltaX = 0) {
     this.world = newWorld;
     this.world.areaLocks = this.world.areaLocks ?? {};
     this.world.vendingMachines = this.world.vendingMachines ?? {};
@@ -1035,11 +1043,39 @@ export class BlockgroveEngine {
     this.world.displayBlocks = this.world.displayBlocks ?? {};
     this.world.guestbooks = this.world.guestbooks ?? {};
     this.world.fishArchives = this.world.fishArchives ?? {};
+    this.world.mannequinBlocks = this.world.mannequinBlocks ?? {};
     this.world.doorLinks = this.world.doorLinks ?? {};
     this.world.coreTokens = this.world.coreTokens ?? 0;
     ensureFluidArrays(this.world);
+
+    if (resizeDeltaX !== 0) {
+      const dxPx = resizeDeltaX * TILE_SIZE;
+      this.body.x += dxPx;
+      this.camX += dxPx;
+      for (const drop of this.drops.values()) {
+        drop.x += dxPx;
+      }
+      const nextCracks = new Map<string, TileCrackVisual>();
+      for (const [k, v] of this.cracks.entries()) {
+        const [kx, ky] = k.split(',').map(Number);
+        if (Number.isFinite(kx) && Number.isFinite(ky)) {
+          nextCracks.set(`${kx + resizeDeltaX},${ky}`, v);
+        }
+      }
+      this.cracks = nextCracks;
+      const nextAnims = new Map<string, TileAnim>();
+      for (const [k, v] of this.tileAnims.entries()) {
+        const [kx, ky] = k.split(',').map(Number);
+        if (Number.isFinite(kx) && Number.isFinite(ky)) {
+          nextAnims.set(`${kx + resizeDeltaX},${ky}`, v);
+        }
+      }
+      this.tileAnims = nextAnims;
+    }
+
     this.terrainChunks.syncWorld(this.world.name, worldWidth(this.world), worldHeight(this.world));
     this.terrainChunks.invalidateAll();
+    this.snapCameraToPlayer();
   }
 
   public applyHomeworldStateUpdate(patch: {
@@ -2707,11 +2743,22 @@ export class BlockgroveEngine {
     const { interactable, canEditDoor, canEditSign } = this.getTileInteractability(tx, ty);
     if (!interactable) return;
 
-    const isReservoir = isWaterReservoirAt(this.world, tx, ty);
     const homeworldV2 = isHomeworldV2(this.world);
-    const syncedReservoir = homeworldV2
-      ? syncReservoirState(this.world.reservoir ?? createDefaultReservoirState(Date.now()), Date.now())
-      : null;
+    const resolvedWorldLock: WorldLockRecord | null =
+      fgId === ITEM_IDS.WORLD_CORE
+        ? (this.world.worldLock ?? {
+            x: tx,
+            y: ty,
+            lockItemId: ITEM_IDS.WORLD_CORE,
+            ownerId: this.localPlayerId,
+            ownerName: this.localPlayerName,
+            editors: [],
+            editorNames: {},
+            guests: [],
+            guestNames: {},
+            publicAccess: false,
+          })
+        : null;
 
     openingFrameTick(6);
     if (!quiet) soundEngine.uiClick();
@@ -2722,45 +2769,39 @@ export class BlockgroveEngine {
           ? riftTerminal.anchorX
           : digichange
             ? digichange.anchorX
-            : isReservoir
-              ? HOMEWORLD_RESERVOIR_MIN_X
-              : tx,
+            : tx,
       ty: stand
         ? stand.anchorY
         : riftTerminal
           ? riftTerminal.anchorY
           : digichange
             ? digichange.bottomY
-            : isReservoir
-              ? HOMEWORLD_RESERVOIR_MAX_Y
-              : ty,
+            : ty,
       fgId,
-      fgName: isReservoir
-        ? 'Water Reservoir'
-        : riftTerminal
-          ? 'Rift Gate Terminal'
-          : digichange
-            ? 'Pixobyte Digichange'
-            : isBgVaultbox
-              ? 'Vaultbox'
-              : isBgFishArchive
-                ? 'Fish Archive'
-                : isBgGuestbook
-                  ? 'Guestbook'
-                  : fgId === ITEM_IDS.AIR && bgId === ITEM_IDS.STONE_FURNACE
-                    ? 'Stone Furnace'
-                    : (fgDef?.name ?? 'Air'),
+      fgName: riftTerminal
+        ? 'Rift Gate Terminal'
+        : digichange
+          ? 'Pixobyte Digichange'
+          : isBgVaultbox
+            ? 'Vaultbox'
+            : isBgFishArchive
+              ? 'Fish Archive'
+              : isBgGuestbook
+                ? 'Guestbook'
+                : fgId === ITEM_IDS.AIR && bgId === ITEM_IDS.STONE_FURNACE
+                  ? 'Stone Furnace'
+                  : (fgDef?.name ?? 'Air'),
       bgName: bgDef?.name ?? 'Open Sky',
-      worldLock: fgId === ITEM_IDS.WORLD_CORE ? this.world.worldLock : null,
+      worldLock: resolvedWorldLock,
       areaLock: getCoveringAreaLock(this.world, tx, ty),
       shareLock: this.world.shareLocks?.[key] ?? null,
       isLandlord: stand?.kind === 'landlord' || fgId === ITEM_IDS.LANDLORD_NPC,
       isGreensVendor: stand?.kind === 'greens_vendor' || fgId === ITEM_IDS.GREENS_VENDOR_NPC,
       isRiftTerminal: Boolean(riftTerminal) || fgId === ITEM_IDS.RIFT_TERMINAL_NPC,
       isWorldCore: fgId === ITEM_IDS.WORLD_CORE,
-      isWaterReservoir: isReservoir,
+      isWaterReservoir: false,
       isHomeworldV2: homeworldV2,
-      reservoir: syncedReservoir,
+      reservoir: null,
       vendingMachine: fgId === ITEM_IDS.VENDING_MACHINE ? (this.world.vendingMachines?.[key] ?? null) : null,
       furnace: hasFurnace ? (this.world.furnaces?.[key] ?? null) : null,
       oreCrusher:
@@ -2925,7 +2966,7 @@ export class BlockgroveEngine {
         belowFg !== ITEM_IDS.AIR && (belowCol === 'solid' || belowCol === 'platform');
       const inArea = isHomeworldV2(this.world)
         ? isInHomeworldBuildArea(this.world, tx, ty)
-        : !isWaterReservoirAt(this.world, tx, ty);
+        : true;
       if (tx === src.tx && ty === src.ty) {
         this.matteragenRelocateSource = null;
         this.queuePlayerAnnouncement('Relocation cancelled', 'info');
@@ -3052,9 +3093,9 @@ export class BlockgroveEngine {
         );
         return;
       }
-      this.punchTimer = 0.4;
+      this.punchTimer = 0.35;
       soundEngine.uiClick();
-      this.callbacks.onUseConsumable?.(activeItemId);
+      this.callbacks.onUseConsumable?.(activeItemId, tx, ty);
       return;
     }
 
@@ -4121,6 +4162,14 @@ export class BlockgroveEngine {
       const sy = plant.y * TILE_SIZE - cy;
       if (sx >= -TILE_SIZE && sx <= viewW && sy >= -TILE_SIZE && sy <= viewH) {
         this.drawPlantedTree(ctx, plant, sx, sy, nowMs, wallNowMs);
+        if (plant.fertilizerKind && Math.random() < 0.05) {
+          this.spawnSparks(
+            plant.x * TILE_SIZE + TILE_SIZE * 0.5 + (Math.random() - 0.5) * 18,
+            plant.y * TILE_SIZE + 14 + Math.random() * 14,
+            1,
+            plant.fertilizerKind === 'speed' ? '#34d399' : '#fbbf24'
+          );
+        }
         if (wallNowMs >= plant.maturityAt && Math.random() < 0.03) {
           this.spawnPlus(plant.x * TILE_SIZE + TILE_SIZE * 0.5, plant.y * TILE_SIZE + 12, '#b8f58c');
         }
@@ -4390,157 +4439,6 @@ export class BlockgroveEngine {
       }
     }
 
-    // 5b-ii. Homeworld v2 West-Anchored 2x3 Water Reservoir Cistern (x = 8..9, y = 7..9)
-    if (isHomeworldV2(this.world)) {
-      const rx = HOMEWORLD_RESERVOIR_MIN_X * TILE_SIZE - cx;
-      const ry = HOMEWORLD_RESERVOIR_MIN_Y * TILE_SIZE - cy;
-      const rw = (HOMEWORLD_RESERVOIR_MAX_X - HOMEWORLD_RESERVOIR_MIN_X + 1) * TILE_SIZE; // 120px
-      const rh = (HOMEWORLD_RESERVOIR_MAX_Y - HOMEWORLD_RESERVOIR_MIN_Y + 1) * TILE_SIZE; // 180px
-      if (rx + rw >= -20 && rx <= viewW + 20 && ry + rh >= -20 && ry <= viewH + 20) {
-        const syncedRes = syncReservoirState(
-          this.world.reservoir ?? createDefaultReservoirState(Date.now()),
-          Date.now()
-        );
-        const capSpec = getReservoirCapacitySpec(syncedRes.capacityLevel);
-        const fillRatio = capSpec.maxMl > 0 ? Math.max(0, Math.min(1, syncedRes.storedMl / capSpec.maxMl)) : 0;
-
-        ctx.save();
-        // Ground shadow plinth on foundation
-        ctx.fillStyle = 'rgba(7, 13, 24, 0.45)';
-        ctx.fillRect(rx + 6, ry + rh - 6, rw - 12, 8);
-
-        // Reinforced slate-steel pedestal feet
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(rx + 8, ry + rh - 18, rw - 16, 18);
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(rx + 12, ry + rh - 16, rw - 24, 6);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(rx + 10, ry + rh - 4, rw - 20, 4);
-
-        // Main armored cistern body
-        const tankX = rx + 12;
-        const tankY = ry + 18;
-        const tankW = rw - 24;
-        const tankH = rh - 36;
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(tankX, tankY, tankW, tankH);
-        ctx.fillStyle = '#293548';
-        ctx.fillRect(tankX + 4, tankY + 4, tankW - 8, tankH - 8);
-
-        // Domed copper/bronze top cap & intake collector pipe
-        ctx.fillStyle = '#92400e';
-        ctx.fillRect(tankX + 6, tankY - 8, tankW - 12, 10);
-        ctx.fillStyle = '#d97706';
-        ctx.fillRect(tankX + 10, tankY - 6, tankW - 20, 4);
-        // Overhead copper rainfall condenser spout
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(rx + rw * 0.5 - 10, ry + 2, 20, 10);
-        ctx.fillStyle = '#f59e0b';
-        ctx.fillRect(rx + rw * 0.5 - 6, ry + 4, 12, 4);
-
-        // Side copper conduit pipe & pressure valve
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(tankX - 6, tankY + 20, 6, tankH - 36);
-        ctx.fillStyle = '#d97706';
-        ctx.fillRect(tankX - 5, tankY + 22, 2, tankH - 40);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(tankX - 9, tankY + 46, 7, 7);
-        ctx.fillStyle = '#fca5a5';
-        ctx.fillRect(tankX - 7, tankY + 48, 3, 3);
-
-        // Large central glass sight window showing real-time stored water
-        const glassX = tankX + 12;
-        const glassY = tankY + 14;
-        const glassW = tankW - 24;
-        const glassH = tankH - 28;
-        ctx.fillStyle = '#091526';
-        ctx.fillRect(glassX, glassY, glassW, glassH);
-
-        // Animated water fill inside sight window
-        if (fillRatio > 0) {
-          const waterH = Math.max(4, Math.round(glassH * fillRatio));
-          const waterY = glassY + glassH - waterH;
-          const waterGrad = ctx.createLinearGradient(0, waterY, 0, glassY + glassH);
-          waterGrad.addColorStop(0, '#38bdf8');
-          waterGrad.addColorStop(0.35, '#0284c7');
-          waterGrad.addColorStop(1, '#0c4a6e');
-          ctx.fillStyle = waterGrad;
-          ctx.fillRect(glassX + 2, waterY, glassW - 4, waterH - 2);
-
-          // Shimmering animated water crest
-          const waveShift = Math.sin(nowMs * 0.0045) * 3;
-          ctx.fillStyle = '#bae6fd';
-          ctx.fillRect(glassX + 2, waterY, glassW - 4, 3);
-          ctx.fillStyle = 'rgba(224, 242, 254, 0.65)';
-          ctx.fillRect(
-            glassX + 6 + Math.round(waveShift),
-            waterY + 4,
-            Math.max(10, glassW - 24),
-            2
-          );
-
-          // Rising micro-bubbles when replenishing (below full)
-          if (syncedRes.storedMl < capSpec.maxMl) {
-            for (let b = 0; b < 3; b++) {
-              const bProg = ((nowMs * 0.00055 + b * 0.37) % 1);
-              const bx = glassX + 10 + b * Math.floor((glassW - 24) / 2);
-              const by = glassY + glassH - 4 - bProg * Math.max(6, waterH - 8);
-              ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
-              ctx.fillRect(Math.round(bx), Math.round(by), 3, 3);
-            }
-          }
-        }
-
-        // Glass graduation ticks & specular glare
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
-        for (let g = 1; g <= 3; g++) {
-          const gy = glassY + Math.round((glassH * g) / 4);
-          ctx.fillRect(glassX + 2, gy, 7, 2);
-          ctx.fillRect(glassX + glassW - 9, gy, 7, 2);
-        }
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-        ctx.fillRect(glassX + 5, glassY + 4, 5, glassH - 8);
-
-        // Reinforced horizontal steel bands & rivets
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(tankX - 1, tankY + 6, tankW + 2, 5);
-        ctx.fillRect(tankX - 1, tankY + tankH - 11, tankW + 2, 5);
-        ctx.fillStyle = '#94a3b8';
-        for (let r = 0; r < 5; r++) {
-          const rvx = tankX + 6 + r * 20;
-          ctx.fillRect(rvx, tankY + 7, 3, 3);
-          ctx.fillRect(rvx, tankY + tankH - 10, 3, 3);
-        }
-
-        // Outer crisp frame stroke
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(tankX, tankY, tankW, tankH);
-        ctx.strokeRect(glassX, glassY, glassW, glassH);
-        ctx.restore();
-
-        // Proximity nameplate when player is near the Reservoir
-        const resDistX =
-          pTileX < HOMEWORLD_RESERVOIR_MIN_X
-            ? HOMEWORLD_RESERVOIR_MIN_X - pTileX
-            : pTileX > HOMEWORLD_RESERVOIR_MAX_X
-              ? pTileX - HOMEWORLD_RESERVOIR_MAX_X
-              : 0;
-        const resDistY =
-          pFeetY < HOMEWORLD_RESERVOIR_MIN_Y
-            ? HOMEWORLD_RESERVOIR_MIN_Y - pFeetY
-            : pFeetY > HOMEWORLD_RESERVOIR_MAX_Y
-              ? pFeetY - HOMEWORLD_RESERVOIR_MAX_Y
-              : 0;
-        if (resDistX + resDistY <= 2) {
-          queuedEntityTags.push({
-            name: `WATER RESERVOIR · ${formatLitersFromMl(syncedRes.storedMl)}/${formatLitersFromMl(capSpec.maxMl)} L (TAP)`,
-            screenX: (rx + rw * 0.5) * viewScale,
-            screenY: (ry - 4) * viewScale,
-          });
-        }
-      }
-    }
 
     // 5c. Custom High-DPI Matteragen Engine Generators (Tiers I–V, IDs 551..555)
     // Rendered directly in the live HiDPI world pass from their 240x240 aspect-locked canvases
@@ -6029,7 +5927,7 @@ export class BlockgroveEngine {
               ctx.strokeRect(rx + 1.5, ry + 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
               continue;
             }
-            if (v2 ? !isInHomeworldBuildArea(this.world, hx, hy) : isWaterReservoirAt(this.world, hx, hy)) {
+            if (v2 && !isInHomeworldBuildArea(this.world, hx, hy)) {
               continue;
             }
             const idx = tileIndexIn(this.world, hx, hy);

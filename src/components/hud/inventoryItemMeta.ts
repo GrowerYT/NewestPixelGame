@@ -436,9 +436,9 @@ export function resolveInventoryItemMeta(
     };
   } else if ((isCropItem(def.id) || isCropBlock(def.id)) && cropSpec) {
     roleLabel = `Harvested Crop · Tier ${cropSpec.tier}`;
-    shortSubtitle = `Sell to Fresh Greens for ${formatHudNumber(cropSpec.sellAlterbits)} DigiBits`;
+    shortSubtitle = `Sell at Farmer's Market for ${formatHudNumber(cropSpec.sellAlterbits)} DigiBits`;
     sortValue = Math.max(sortValue, cropSpec.sellAlterbits);
-    usageBadges.push({ label: 'Sell at Fresh Greens', tone: 'emerald' });
+    usageBadges.push({ label: "Sell at Farmer's Market", tone: 'emerald' });
     usageBadges.push({
       label: `${formatHudNumber(cropSpec.sellAlterbits)} DigiBits Each`,
       tone: 'amber',
@@ -447,7 +447,7 @@ export function resolveInventoryItemMeta(
       heading: 'Market Value',
       steps: [
         `${formatHudNumber(slot.qty)}× in Bag`,
-        `Fresh Greens NPC`,
+        "Farmer's Market",
         `${formatHudNumber(cropSpec.sellAlterbits * slot.qty)} DigiBits Total`,
       ],
     };

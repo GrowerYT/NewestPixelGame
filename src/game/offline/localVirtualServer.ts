@@ -12,12 +12,18 @@ import {
   GEM_STORE_LISTINGS,
   ITEM_IDS,
   RETIRED_ITEM_IDS,
+  getCoreTokenSpawnChance,
+  getCropSpec,
+  getFertilizerSpec,
   getItemDef,
   isCropBlock,
+  isCropItem,
   isCropSeed,
+  isFertilizerItem,
   isShifterOrbItem,
   rollAtmGems,
   rollAtmIntervalMs,
+  rollStoreRandomPool,
 } from '../catalog.ts';
 import { ACHIEVEMENTS, getSceneryThemeForOrb, type PlayerStatKey } from '../catalogStore.ts';
 import {
@@ -30,22 +36,18 @@ import { TILE_SIZE } from '../constants.ts';
 import {
   ATM_POWER_MILLI_UNITS,
   FERTILITY_LEVELS,
-  HOMEWORLD_CORE_X,
-  HOMEWORLD_CORE_Y,
   HOMEWORLD_SCHEMA_VERSION,
   MAX_MATTERAGEN_CYCLE_LEVEL,
   MAX_MATTERAGEN_ENERGETIC_LEVEL,
   MAX_MATTERAGEN_YIELD_LEVEL,
-  MAX_RESERVOIR_CAPACITY_LEVEL,
-  MAX_RESERVOIR_REPLENISH_LEVEL,
   POWER_CAPACITY_LEVELS,
   WORLD_SIZE_TIERS,
-  createDefaultReservoirState,
   createMatteragenInstanceId,
   expandHomeworldGrid,
   getEffectiveMatteragenCycleMs,
   getEffectiveMatteragenPowerMilliUnits,
   getFertilityLevelSpec,
+  getHomeworldLayoutForWorld,
   getHomeworldPowerSummary,
   getMatteragenCycleLevel,
   getMatteragenEnergeticLevel,
@@ -53,18 +55,15 @@ import {
   getMatteragenYieldLevel,
   getPowerCapacitySpec,
   getProviderStatus,
-  getReservoirCapacitySpec,
-  getReservoirReplenishSpec,
   getWorldSizeTierSpec,
   isHomeworldSanctuaryHeadroom,
   isHomeworldV2,
   isInHomeworldBuildArea,
   isMatteragenItemId,
-  isWaterReservoirAt,
   normalizeAtmRecord,
   normalizeMatteragenRecord,
   rollMatteragenYieldV2,
-  syncReservoirState,
+  shiftHomeworldEntities,
   type MatteragenUpgradeTrack,
 } from '../homeworld.ts';
 import type {
@@ -80,11 +79,14 @@ import type {
 } from '../network.ts';
 import type { EquippedWearables } from '../pixelArt.ts';
 import {
+  addMasteryXp,
   addXp,
   canPlaceTile,
   canPlaceWorldCoreVaultbox,
   canPlowTile,
+  getCropMasteryRequiredLevel,
   getEntrancePortalAt,
+  getPlantGrowthState,
   hasEditPermission,
   hasPlacementSupport,
   inBoundsWorld,
@@ -352,13 +354,23 @@ function hydrateAndSanitizeWorld(world: WorldState, profile: SoloProfileRecord):
   if (typeof world.worldLevel !== 'number') world.worldLevel = 1;
   if (typeof world.worldXp !== 'number') world.worldXp = 0;
   if (typeof world.coreTokens !== 'number') world.coreTokens = 0;
-  if (!world.reservoir) {
-    world.reservoir = createDefaultReservoirState(Date.now());
+  delete world.reservoir;
+
+  const layout = getHomeworldLayoutForWorld(world);
+  let coreX = layout.coreX;
+  let coreY = layout.coreY;
+  const scannedCoreIdx = world.fg.indexOf(ITEM_IDS.WORLD_CORE);
+  if (scannedCoreIdx >= 0) {
+    coreX = scannedCoreIdx % world.width;
+    coreY = Math.floor(scannedCoreIdx / world.width);
+  } else if (inBoundsWorld(world, layout.coreX, layout.coreY)) {
+    world.fg[tileIndexIn(world, layout.coreX, layout.coreY)] = ITEM_IDS.WORLD_CORE;
   }
+
   if (!world.worldLock) {
     world.worldLock = {
-      x: HOMEWORLD_CORE_X,
-      y: HOMEWORLD_CORE_Y,
+      x: coreX,
+      y: coreY,
       lockItemId: ITEM_IDS.WORLD_CORE,
       ownerId: profile.id,
       ownerName: profile.username,
@@ -369,6 +381,9 @@ function hydrateAndSanitizeWorld(world: WorldState, profile: SoloProfileRecord):
       publicAccess: false,
     };
   } else {
+    world.worldLock.x = coreX;
+    world.worldLock.y = coreY;
+    world.worldLock.lockItemId = ITEM_IDS.WORLD_CORE;
     world.worldLock.ownerId = profile.id;
     world.worldLock.ownerName = profile.username;
     world.worldLock.editors = [];
@@ -1044,7 +1059,6 @@ export class LocalVirtualServer {
       buildHeight: world.buildHeight ?? world.height,
       fertilityLevel: world.fertilityLevel ?? 1,
       powerCapacityLevel: world.powerCapacityLevel ?? 1,
-      reservoir: world.reservoir ?? createDefaultReservoirState(Date.now()),
       coreTokens: world.coreTokens ?? 0,
       worldLevel: world.worldLevel ?? 1,
       worldXp: world.worldXp ?? 0,
@@ -1101,17 +1115,6 @@ export class LocalVirtualServer {
     if (!this.inWorld || !this.world) return;
     const world = this.world;
     let changed = false;
-
-    if (isHomeworldV2(world) && world.reservoir) {
-      const cap = getReservoirCapacitySpec(world.reservoir.capacityLevel);
-      if (world.reservoir.storedMl < cap.maxMl) {
-        const synced = syncReservoirState(world.reservoir, now);
-        if (synced.storedMl !== world.reservoir.storedMl) {
-          world.reservoir = synced;
-          changed = true;
-        }
-      }
-    }
 
     if (world.matteragenEngines) {
       for (const eng of Object.values(world.matteragenEngines)) {
@@ -1252,9 +1255,6 @@ export class LocalVirtualServer {
     }
 
     if (msg.type === 'join_world') {
-      if (world.reservoir) {
-        world.reservoir = syncReservoirState(world.reservoir, Date.now());
-      }
       this.inWorld = true;
       await this.persistWorld();
 
@@ -1326,6 +1326,7 @@ export class LocalVirtualServer {
       const listing = GEM_STORE_LISTINGS.find((l) => l.id === msg.listingId);
       if (!listing) {
         this.emit({ type: 'world_error', message: 'Store listing not found.' });
+        this.sendAck(msg, false, 'Store listing not found.');
         return;
       }
       if (profile.gems < listing.gemPrice) {
@@ -1333,6 +1334,7 @@ export class LocalVirtualServer {
           type: 'world_error',
           message: `Need ${listing.gemPrice.toLocaleString()} Gems.`,
         });
+        this.sendAck(msg, false, 'Insufficient Gems.');
         return;
       }
       profile.gems -= listing.gemPrice;
@@ -1340,8 +1342,187 @@ export class LocalVirtualServer {
       for (const grant of listing.grants) {
         this.addInventory(profile, grant.itemId, grant.qty);
       }
+      const bonusDrops = rollStoreRandomPool(listing.randomPool);
+      for (const drop of bonusDrops) {
+        this.addInventory(profile, drop.itemId, drop.qty);
+      }
       await this.persistProfile();
-      this.emitProfile(`Purchased ${listing.name}!`);
+      this.emitProfile(
+        bonusDrops.length > 0
+          ? `Purchased ${listing.name} (+${bonusDrops.length} bonus supply rolls)!`
+          : `Purchased ${listing.name}!`
+      );
+      this.sendAck(msg, true);
+      return;
+    }
+
+    if (msg.type === 'vendor_action') {
+      const rawQty = Math.max(1, Math.min(500, Math.floor(msg.qty ?? 1)));
+
+      if (msg.action === 'reclaim_hoe') {
+        const hasHoe = profile.inventory.some((s) => s.itemId === ITEM_IDS.FARMING_HOE && s.qty > 0);
+        if (hasHoe) {
+          this.emitProfile('You already carry a Farming Hoe in your Wardrobe.');
+          this.sendAck(msg, true);
+          return;
+        }
+        this.addInventory(profile, ITEM_IDS.FARMING_HOE, 1);
+        await this.persistProfile();
+        this.emitProfile('Reclaimed your Farming Hoe!');
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (msg.action === 'buy_hoe') {
+        const cost = 50;
+        if (profile.alterbits < cost) {
+          this.emit({ type: 'world_error', message: `Need ${cost} Digibits for a Farming Hoe.` });
+          this.sendAck(msg, false, 'Insufficient Digibits.');
+          return;
+        }
+        if (!this.addInventory(profile, ITEM_IDS.FARMING_HOE, 1)) {
+          this.emit({ type: 'world_error', message: 'Backpack is full.' });
+          this.sendAck(msg, false, 'Backpack is full.');
+          return;
+        }
+        profile.alterbits -= cost;
+        profile.stats.storePurchases += 1;
+        await this.persistProfile();
+        this.emitProfile('Purchased Farming Hoe!');
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (msg.action === 'buy_seed') {
+        const seedId = msg.itemId ?? 0;
+        const spec = getCropSpec(seedId);
+        if (!spec || !isCropSeed(seedId)) {
+          this.emit({ type: 'world_error', message: 'Seed not found in Farmer’s Market.' });
+          this.sendAck(msg, false, 'Invalid seed.');
+          return;
+        }
+        const reqLevel = getCropMasteryRequiredLevel(spec.seedId);
+        if (profile.cropMasteryLevel < reqLevel) {
+          this.emit({
+            type: 'world_error',
+            message: `Requires Crop Mastery Lv.${reqLevel} to purchase ${spec.name} seeds.`,
+          });
+          this.sendAck(msg, false, 'Crop Mastery level too low.');
+          return;
+        }
+        const qty = Math.min(100, rawQty);
+        const totalCost = spec.seedAlterbitPrice * qty;
+        if (profile.alterbits < totalCost) {
+          this.emit({
+            type: 'world_error',
+            message: `Need ${totalCost.toLocaleString()} Digibits.`,
+          });
+          this.sendAck(msg, false, 'Insufficient Digibits.');
+          return;
+        }
+        if (!this.addInventory(profile, spec.seedId, qty)) {
+          this.emit({ type: 'world_error', message: 'Backpack is full.' });
+          this.sendAck(msg, false, 'Backpack is full.');
+          return;
+        }
+        profile.alterbits -= totalCost;
+        profile.stats.storePurchases += 1;
+        await this.persistProfile();
+        const seedDef = getItemDef(spec.seedId);
+        this.emitProfile(
+          `Bought ${qty}× ${seedDef?.name ?? spec.name} for ${totalCost.toLocaleString()} Digibits!`
+        );
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (msg.action === 'buy_fertilizer') {
+        const fertId = msg.itemId ?? 0;
+        const fertSpec = getFertilizerSpec(fertId);
+        if (!fertSpec) {
+          this.emit({ type: 'world_error', message: 'Fertilizer not found.' });
+          this.sendAck(msg, false, 'Invalid fertilizer.');
+          return;
+        }
+        const qty = Math.min(100, rawQty);
+        const totalCost = fertSpec.cropAlterbitPrice * qty;
+        if (profile.alterbits < totalCost) {
+          this.emit({
+            type: 'world_error',
+            message: `Need ${totalCost.toLocaleString()} Digibits.`,
+          });
+          this.sendAck(msg, false, 'Insufficient Digibits.');
+          return;
+        }
+        if (!this.addInventory(profile, fertSpec.id, qty)) {
+          this.emit({ type: 'world_error', message: 'Backpack is full.' });
+          this.sendAck(msg, false, 'Backpack is full.');
+          return;
+        }
+        profile.alterbits -= totalCost;
+        profile.stats.storePurchases += 1;
+        await this.persistProfile();
+        this.emitProfile(
+          `Bought ${qty}× ${fertSpec.name} for ${totalCost.toLocaleString()} Digibits!`
+        );
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (msg.action === 'sell_crop') {
+        const itemId = msg.itemId ?? 0;
+        const spec = getCropSpec(itemId);
+        if (!spec || (!isCropItem(itemId) && !isCropBlock(itemId))) {
+          this.emit({ type: 'world_error', message: 'Only harvested crops can be sold here.' });
+          this.sendAck(msg, false, 'Not a sellable crop.');
+          return;
+        }
+        const slot = profile.inventory.find((s) => s.itemId === itemId && s.qty > 0);
+        if (!slot) {
+          this.emit({ type: 'world_error', message: 'You do not have this crop in your bag.' });
+          this.sendAck(msg, false, 'Crop not in bag.');
+          return;
+        }
+        const sellQty = Math.min(slot.qty, rawQty);
+        if (!this.consumeInventory(profile, itemId, sellQty)) {
+          this.sendAck(msg, false, 'Failed to sell crop.');
+          return;
+        }
+        const earned = sellQty * spec.sellAlterbits;
+        profile.alterbits += earned;
+        await this.persistProfile();
+        this.emitProfile(`Sold ${sellQty}× ${spec.name} for ${earned.toLocaleString()} Digibits!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (msg.action === 'sell_all_crops') {
+        const sellable = profile.inventory.filter(
+          (s) => s.qty > 0 && (isCropItem(s.itemId) || isCropBlock(s.itemId)) && Boolean(getCropSpec(s.itemId))
+        );
+        if (sellable.length === 0) {
+          this.emit({ type: 'world_error', message: 'No harvested crops in bag to sell.' });
+          this.sendAck(msg, false, 'No crops to sell.');
+          return;
+        }
+        let totalQty = 0;
+        let totalEarned = 0;
+        for (const s of sellable) {
+          const spec = getCropSpec(s.itemId)!;
+          const q = s.qty;
+          if (this.consumeInventory(profile, s.itemId, q)) {
+            totalQty += q;
+            totalEarned += q * spec.sellAlterbits;
+          }
+        }
+        profile.alterbits += totalEarned;
+        await this.persistProfile();
+        this.emitProfile(`Sold ${totalQty} crops for ${totalEarned.toLocaleString()} Digibits!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      this.sendAck(msg, false, 'Unsupported vendor action.');
       return;
     }
 
@@ -1373,6 +1554,68 @@ export class LocalVirtualServer {
 
     if (!this.inWorld) {
       this.sendAck(msg, false, 'Not in your world.');
+      return;
+    }
+
+    if (msg.type === 'use_consumable') {
+      if (isFertilizerItem(msg.itemId)) {
+        const fertSpec = getFertilizerSpec(msg.itemId);
+        if (!fertSpec || typeof msg.tx !== 'number' || typeof msg.ty !== 'number') {
+          this.emit({
+            type: 'world_error',
+            message: 'Select a fertilizer and tap a growing crop to apply it.',
+          });
+          this.sendAck(msg, false, 'Select a growing crop tile.');
+          return;
+        }
+        const { tx, ty } = msg;
+        if (!inBoundsWorld(world, tx, ty) || !hasEditPermission(world, profile.id, tx, ty, 'build')) {
+          this.emit({ type: 'world_error', message: 'Cannot apply fertilizer here.' });
+          this.sendAck(msg, false, 'Cannot fertilize here.');
+          return;
+        }
+        const key = `${tx},${ty}`;
+        const plant = world.plants[key];
+        if (!plant || !isCropSeed(plant.seedId)) {
+          this.emit({ type: 'world_error', message: 'Fertilizer can only be applied to growing crops.' });
+          this.sendAck(msg, false, 'No growing crop on tile.');
+          return;
+        }
+        const now = Date.now();
+        const growth = getPlantGrowthState(plant, now);
+        if (growth.stage === 'mature') {
+          this.emit({ type: 'world_error', message: 'This crop is already mature and ready to harvest!' });
+          this.sendAck(msg, false, 'Crop already mature.');
+          return;
+        }
+        if (plant.fertilizerKind === fertSpec.effectKind) {
+          this.emit({ type: 'world_error', message: `${fertSpec.name} is already active on this crop.` });
+          this.sendAck(msg, false, 'Already fertilized.');
+          return;
+        }
+        if (!this.consumeInventory(profile, msg.itemId, 1)) {
+          this.emit({ type: 'world_error', message: 'Fertilizer not in inventory.' });
+          this.sendAck(msg, false, 'Missing fertilizer.');
+          return;
+        }
+        if (fertSpec.effectKind === 'speed') {
+          const remaining = Math.max(1000, plant.maturityAt - now);
+          plant.maturityAt = now + Math.max(1000, Math.floor(remaining * 0.5));
+        }
+        plant.fertilizerKind = fertSpec.effectKind;
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitProfile(
+          fertSpec.effectKind === 'speed'
+            ? 'Applied Rapid-Bloom Fertilizer! Remaining growth time halved.'
+            : 'Applied Bountiful Harvest Fertilizer! +50% harvest yield boost.'
+        );
+        this.sendAck(msg, true);
+        return;
+      }
+      this.sendAck(msg, false, 'Unsupported consumable.');
       return;
     }
 
@@ -1525,7 +1768,7 @@ export class LocalVirtualServer {
           profile.hasClaimedStarterLootbox = true;
           this.addInventory(profile, ITEM_IDS.FARMING_HOE, 1);
           this.addInventory(profile, ITEM_IDS.GP_DIRT, 25);
-          this.addInventory(profile, ITEM_IDS.CROP_SEED_RADISH, 3);
+          this.addInventory(profile, ITEM_IDS.CROP_SEED_TURNIP, 3);
           profile.alterbits += 150;
           profile.gems += 100;
         }
@@ -1534,7 +1777,7 @@ export class LocalVirtualServer {
         await this.persistProfile();
         this.emitTileUpdate(world, tx, ty);
         this.emitProfile(
-          'Opened Starter Supply Lootbox! Received Farming Hoe, Dirt, Radish Seeds, 150 Digibits & 100 Gems.'
+          'Opened Starter Supply Lootbox! Received Farming Hoe, Dirt, Turnip Seeds, 150 Digibits & 100 Gems.'
         );
         this.sendAck(msg, true);
         return;
@@ -1561,14 +1804,10 @@ export class LocalVirtualServer {
         return;
       }
 
-      if (
-        isIndestructiblePregenTile(world, tx, ty) ||
-        isWaterReservoirAt(world, tx, ty) ||
-        getEntrancePortalAt(world, tx, ty)
-      ) {
+      if (isIndestructiblePregenTile(world, tx, ty) || getEntrancePortalAt(world, tx, ty)) {
         this.emit({
           type: 'world_error',
-          message: 'Sanctuary & Reservoir infrastructure is indestructible.',
+          message: 'Sanctuary & WorldCore plaza infrastructure is indestructible.',
         });
         this.sendAck(msg, false, 'Indestructible.');
         return;
@@ -1596,10 +1835,50 @@ export class LocalVirtualServer {
       }
 
       this.worldDamage.delete(key);
-      if (layer === 'plant') {
-        delete world.plants[key];
-        this.addInventory(profile, plantProductId, 1);
-        profile.stats.treesHarvested += 1;
+      let customNotice: string | undefined;
+      if (layer === 'plant' && plant) {
+        const cropSpec = isCropSeed(plant.seedId) ? getCropSpec(plant.seedId) : undefined;
+        if (cropSpec) {
+          const growth = getPlantGrowthState(plant, Date.now());
+          delete world.plants[key];
+          if (growth.stage !== 'mature') {
+            this.addInventory(profile, plant.seedId, 1);
+            customNotice = 'Uprooted unripe crop (seed refunded).';
+          } else {
+            const baseQty =
+              cropSpec.minYield +
+              Math.floor(Math.random() * (cropSpec.maxYield - cropSpec.minYield + 1));
+            const fertPct = getFertilityLevelSpec(world.fertilityLevel ?? 1).bonusHarvestYieldPct;
+            const exactScaled = baseQty * (1 + fertPct / 100);
+            const extraFert = Math.random() < exactScaled % 1 ? 1 : 0;
+            let harvestQty = Math.max(baseQty, Math.floor(exactScaled) + extraFert);
+            if (plant.fertilizerKind === 'yield') {
+              harvestQty += Math.max(1, Math.round(harvestQty * 0.5));
+            }
+            this.addInventory(profile, cropSpec.cropItemId, harvestQty);
+            profile.stats.treesHarvested += 1;
+            const cm = addMasteryXp(
+              profile.cropMasteryLevel,
+              profile.cropMasteryXp,
+              cropSpec.xpValue,
+              'crop'
+            );
+            profile.cropMasteryLevel = cm.level;
+            profile.cropMasteryXp = cm.xp;
+            if (Math.random() < getCoreTokenSpawnChance({ kind: 'soil_crop', tier: cropSpec.tier })) {
+              world.coreTokens = (world.coreTokens ?? 0) + 1;
+            }
+            this.awardXp(profile, world, cropSpec.worldXpValue);
+            customNotice = cm.leveledUp
+              ? `Harvested ${harvestQty}× ${cropSpec.name}! Crop Mastery reached Lv.${cm.level}!`
+              : `Harvested ${harvestQty}× ${cropSpec.name}!`;
+          }
+        } else {
+          delete world.plants[key];
+          this.addInventory(profile, plantProductId, 1);
+          profile.stats.treesHarvested += 1;
+          this.awardXp(profile, world, 8);
+        }
       } else if (layer === 'fg') {
         world.fg[idx] = ITEM_IDS.AIR;
         if (world.matteragenEngines?.[key]) delete world.matteragenEngines[key];
@@ -1607,36 +1886,38 @@ export class LocalVirtualServer {
         if (world.signs?.[key]) delete world.signs[key];
         if (world.displayBlocks?.[key]) delete world.displayBlocks[key];
         if (world.mannequinBlocks?.[key]) delete world.mannequinBlocks[key];
-        this.addInventory(profile, fg, 1);
-        if (isCropBlock(fg)) {
-          profile.alterbits += 12;
+        const blockCropSpec = isCropBlock(fg) ? getCropSpec(fg) : undefined;
+        if (blockCropSpec) {
+          const harvestQty =
+            blockCropSpec.minYield +
+            Math.floor(Math.random() * (blockCropSpec.maxYield - blockCropSpec.minYield + 1));
+          this.addInventory(profile, blockCropSpec.cropItemId, harvestQty);
+          customNotice = `Harvested ${harvestQty}× ${blockCropSpec.name}!`;
         } else {
+          this.addInventory(profile, fg, 1);
           profile.gems += 2;
         }
         profile.stats.blocksBroken += 1;
+        this.awardXp(profile, world, 8);
       } else {
         world.bg[idx] = ITEM_IDS.BG_SKY;
         this.addInventory(profile, bg, 1);
         profile.stats.blocksBroken += 1;
+        this.awardXp(profile, world, 8);
       }
 
-      this.awardXp(profile, world, 8);
       world.revision += 1;
       await this.persistWorld();
       await this.persistProfile();
       this.emitTileUpdate(world, tx, ty);
       if (isHomeworldV2(world)) this.emitHomeworldState(world);
-      this.emitProfile();
+      this.emitProfile(customNotice);
       this.sendAck(msg, true);
       return;
     }
 
     if (msg.type === 'homeworld_upgrade') {
       await this.handleHomeworldUpgrade(profile, world, msg.track, msg);
-      return;
-    }
-    if (msg.type === 'reservoir_upgrade') {
-      await this.handleReservoirUpgrade(profile, world, msg.subtrack, msg);
       return;
     }
     if (msg.type === 'toggle_generator_active') {
@@ -1686,15 +1967,6 @@ export class LocalVirtualServer {
           profile,
           world,
           (payload as { track: 'world_size' | 'fertility' | 'power_capacity' }).track,
-          msg
-        );
-        return;
-      }
-      if (kind === 'reservoir_upgrade') {
-        await this.handleReservoirUpgrade(
-          profile,
-          world,
-          (payload as { subtrack: 'capacity' | 'replenish' }).subtrack,
           msg
         );
         return;
@@ -1982,13 +2254,39 @@ export class LocalVirtualServer {
       profile.alterbits -= spec.upgradeDigibits;
       world.coreTokens = curTokens - spec.upgradeCoreTokens;
       const expanded = expandHomeworldGrid(world, next.tier);
-      Object.assign(world, expanded);
+      world.width = expanded.width;
+      world.height = expanded.height;
+      world.buildWidth = expanded.buildWidth;
+      world.buildHeight = expanded.buildHeight;
+      world.sizeTier = expanded.sizeTier;
+      world.fg = expanded.fg;
+      world.bg = expanded.bg;
+      world.fluidType = expanded.fluidType;
+      world.fluidLevel = expanded.fluidLevel;
+      if (expanded.deltaX !== 0) {
+        shiftHomeworldEntities(world, expanded.deltaX);
+        if (this.activePlayerPose) {
+          this.activePlayerPose.x += expanded.deltaX * TILE_SIZE;
+        }
+        for (const drop of this.worldDrops.values()) {
+          drop.x += expanded.deltaX * TILE_SIZE;
+        }
+        const shiftedDamage = new Map<string, number>();
+        for (const [k, v] of this.worldDamage.entries()) {
+          const [kx, ky] = k.split(',').map(Number);
+          if (Number.isFinite(kx) && Number.isFinite(ky)) {
+            shiftedDamage.set(`${kx + expanded.deltaX},${ky}`, v);
+          }
+        }
+        this.worldDamage = shiftedDamage;
+      }
       world.revision += 1;
       await this.persistWorld();
       await this.persistProfile();
       this.emit({
         type: 'world_resized',
         world: structuredClone(world),
+        resizeDeltaX: expanded.deltaX,
         notice: `Expanded Homeworld to Tier ${next.tier} (${next.buildWidth}×${next.buildHeight} building area)!`,
       });
       this.emitProfile();
@@ -2053,81 +2351,6 @@ export class LocalVirtualServer {
       world,
       `Production Power Capacity upgraded to Lv.${next.level} (${next.maxPowerUnits} U)!`
     );
-    this.emitProfile();
-    this.sendAck(msg, true);
-  }
-
-  private async handleReservoirUpgrade(
-    profile: SoloProfileRecord,
-    world: WorldState,
-    subtrack: 'capacity' | 'replenish',
-    msg: ClientMessage
-  ): Promise<void> {
-    const now = Date.now();
-    const synced = syncReservoirState(world.reservoir ?? createDefaultReservoirState(now), now);
-    world.reservoir = synced;
-
-    if (subtrack === 'capacity') {
-      if (synced.capacityLevel >= MAX_RESERVOIR_CAPACITY_LEVEL) {
-        this.emit({ type: 'world_error', message: 'Reservoir Storage is already at max Lv.50.' });
-        return;
-      }
-      const spec = getReservoirCapacitySpec(synced.capacityLevel);
-      const next = getReservoirCapacitySpec(synced.capacityLevel + 1);
-      if (profile.alterbits < spec.upgradeDigibits || profile.pixobytes < spec.upgradePixobytes) {
-        this.emit({
-          type: 'world_error',
-          message: `Need ${spec.upgradeDigibits.toLocaleString()} Digibits and ${spec.upgradePixobytes} Pixobytes.`,
-        });
-        return;
-      }
-      profile.alterbits -= spec.upgradeDigibits;
-      profile.pixobytes -= spec.upgradePixobytes;
-      world.reservoir = {
-        ...synced,
-        capacityLevel: next.level,
-        lastUpdatedAtMs: now,
-        partialElapsedMs: synced.storedMl >= spec.maxMl ? 0 : synced.partialElapsedMs,
-      };
-      world.revision += 1;
-      await this.persistWorld();
-      await this.persistProfile();
-      this.emitHomeworldState(
-        world,
-        `Reservoir Storage upgraded to Lv.${next.level} (${next.maxLiters.toLocaleString()} L)!`
-      );
-      this.emitProfile();
-      this.sendAck(msg, true);
-      return;
-    }
-
-    if (synced.replenishLevel >= MAX_RESERVOIR_REPLENISH_LEVEL) {
-      this.emit({
-        type: 'world_error',
-        message: 'Reservoir Replenishment is already at max Lv.50.',
-      });
-      return;
-    }
-    const spec = getReservoirReplenishSpec(synced.replenishLevel);
-    const next = getReservoirReplenishSpec(synced.replenishLevel + 1);
-    if (profile.alterbits < spec.upgradeDigibits || profile.pixobytes < spec.upgradePixobytes) {
-      this.emit({
-        type: 'world_error',
-        message: `Need ${spec.upgradeDigibits.toLocaleString()} Digibits and ${spec.upgradePixobytes} Pixobytes.`,
-      });
-      return;
-    }
-    profile.alterbits -= spec.upgradeDigibits;
-    profile.pixobytes -= spec.upgradePixobytes;
-    world.reservoir = {
-      ...synced,
-      replenishLevel: next.level,
-      lastUpdatedAtMs: now,
-    };
-    world.revision += 1;
-    await this.persistWorld();
-    await this.persistProfile();
-    this.emitHomeworldState(world, `Reservoir Replenishment upgraded to Lv.${next.level}!`);
     this.emitProfile();
     this.sendAck(msg, true);
   }
@@ -2338,14 +2561,13 @@ export class LocalVirtualServer {
     if (!isInHomeworldBuildArea(world, targetTx, targetTy)) {
       this.emit({
         type: 'world_error',
-        message: 'Destination must be inside the Homeworld building area (x ≥ 10).',
+        message: 'Destination must be inside the Homeworld building area.',
       });
       return;
     }
     if (
       isIndestructiblePregenTile(world, targetTx, targetTy) ||
-      isHomeworldSanctuaryHeadroom(world, targetTx, targetTy) ||
-      isWaterReservoirAt(world, targetTx, targetTy)
+      isHomeworldSanctuaryHeadroom(world, targetTx, targetTy)
     ) {
       this.emit({
         type: 'world_error',

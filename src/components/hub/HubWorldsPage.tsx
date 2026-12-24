@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import {
   Check,
   Download,
-  Droplets,
   Expand,
   Globe,
   Pencil,
@@ -16,13 +15,10 @@ import {
 import { formatHudNumber } from '../../game/format.ts';
 import {
   countActivePlowedPlots,
-  formatLitersFromMl,
   formatPowerUnits,
   getFertilityLevelSpec,
   getHomeworldPowerSummary,
-  getReservoirCapacitySpec,
   getWorldSizeTierSpec,
-  syncReservoirState,
 } from '../../game/homeworld.ts';
 import type { BackupPreviewSummary } from '../../game/offline/localVirtualServer.ts';
 import { sanitizeWorldName } from '../../game/offline/localVirtualServer.ts';
@@ -89,8 +85,6 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
   const fertSpec = getFertilityLevelSpec(Math.max(1, world.fertilityLevel ?? 1));
   const plowedCount = countActivePlowedPlots(world);
   const powerSummary = getHomeworldPowerSummary(world);
-  const reservoir = world.reservoir ? syncReservoirState(world.reservoir, Date.now()) : null;
-  const resCapSpec = reservoir ? getReservoirCapacitySpec(reservoir.capacityLevel) : null;
   const generatorCount =
     Object.keys(world.matteragenEngines ?? {}).length +
     Object.keys(world.atmMachines ?? {}).length;
@@ -307,13 +301,11 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
 
             <div className="rounded-[10px] border border-[#36628f]/45 bg-[#061128]/90 p-2.5 flex flex-col gap-1">
               <div className="flex items-center gap-1.5 text-[10.5px] text-[#96b7d8]">
-                <Droplets className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-                <span>Reservoir</span>
+                <Sprout className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+                <span>Land Fertility</span>
               </div>
               <div className="font-mono-num text-xs sm:text-sm font-bold text-[#7dd3fc]">
-                {reservoir && resCapSpec
-                  ? `${formatLitersFromMl(reservoir.storedMl)}/${formatLitersFromMl(resCapSpec.maxMl)} L`
-                  : 'Ready'}
+                Lv.{fertSpec.level} · +{fertSpec.bonusHarvestYieldPct}% Yield
               </div>
             </div>
 

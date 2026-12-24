@@ -20,7 +20,6 @@ import { HudLazyFallback } from './HudLazyFallback.tsx';
 import { MannequinModal } from './MannequinModal.tsx';
 import { ProviderManagementModal } from './ProviderManagementModal.tsx';
 import { ScenicModulatorModal } from './ScenicModulatorModal.tsx';
-import { WaterReservoirModal } from './WaterReservoirModal.tsx';
 
 const AtmPanel = lazy(() =>
   import('../MachinePanels.tsx').then((m) => ({ default: m.AtmPanel }))
@@ -54,7 +53,6 @@ export interface TileInspectModalProps {
   onDismissInspect: () => void;
   currentWorld?: WorldState | null;
   onStartWorldCoreVaultboxPlacement?: () => void;
-  onOpenReservoir?: () => void;
   onInspectTileCoords?: (tx: number, ty: number) => void;
   onStartMatteragenRelocatePick?: (tx: number, ty: number) => void;
 }
@@ -80,7 +78,6 @@ export const TileInspectModal: React.FC<TileInspectModalProps> = ({
   onDismissInspect,
   currentWorld = null,
   onStartWorldCoreVaultboxPlacement,
-  onOpenReservoir,
   onInspectTileCoords,
   onStartMatteragenRelocatePick,
 }) => {
@@ -110,30 +107,23 @@ export const TileInspectModal: React.FC<TileInspectModalProps> = ({
 
   const isAdminBypass = role === 'admin' && adminWorldEdit;
 
-  if (inspectInfo.isWaterReservoir) {
-    const canManageReservoir = Boolean(
-      isAdminBypass ||
-        worldOwnerId === playerId ||
-        !worldOwnerId ||
-        currentWorld?.worldLock?.ownerId === playerId
-    );
-    return (
-      <WaterReservoirModal
-        reservoir={currentWorld?.reservoir ?? inspectInfo.reservoir}
-        worldName={worldName}
-        canManage={canManageReservoir}
-        alterbits={alterbits}
-        pixobytes={pixobytes}
-        onClose={onDismissInspect}
-      />
-    );
-  }
-
-  if (inspectInfo.isWorldCore && inspectInfo.worldLock && inspectInfo.isHomeworldV2 && currentWorld) {
+  if (inspectInfo.isWorldCore && currentWorld) {
+    const lockRecord = inspectInfo.worldLock ?? {
+      x: inspectInfo.tx,
+      y: inspectInfo.ty,
+      lockItemId: inspectInfo.fgId,
+      ownerId: worldOwnerId ?? playerId,
+      ownerName: currentWorld.worldLock?.ownerName ?? 'Owner',
+      editors: [],
+      editorNames: {},
+      guests: [],
+      guestNames: {},
+      publicAccess: false,
+    };
     return (
       <HomeworldOverviewModal
         world={currentWorld}
-        worldLock={inspectInfo.worldLock}
+        worldLock={lockRecord}
         coreTx={inspectInfo.tx}
         coreTy={inspectInfo.ty}
         playerId={playerId}
@@ -148,7 +138,6 @@ export const TileInspectModal: React.FC<TileInspectModalProps> = ({
         pixobytes={pixobytes}
         gameConfig={gameConfig}
         onStartWorldCoreVaultboxPlacement={onStartWorldCoreVaultboxPlacement}
-        onOpenReservoir={() => onOpenReservoir?.()}
         onInspectTileCoords={(tx, ty) => onInspectTileCoords?.(tx, ty)}
         onClose={onDismissInspect}
       />

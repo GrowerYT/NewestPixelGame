@@ -1,12 +1,83 @@
-import type { AchievementDefinition, PlayerStatKey } from '../../game/catalog.ts';
+import type { AchievementDefinition, GemStoreListing, PlayerStatKey } from '../../game/catalog.ts';
 import { getItemDef, RETIRED_ITEM_IDS } from '../../game/catalog.ts';
 
-export type HubPageId = 'world' | 'profile';
+export type HubPageId = 'world' | 'marketplace' | 'profile';
 export type HubProfileViewId = 'overview' | 'wardrobe' | 'achievements' | 'settings';
 export type HubAchievementFilterId = 'all' | 'ready' | 'in_progress' | 'claimed';
 export type SlideDirection = 'left' | 'right';
+export type MarketplaceStoreId =
+  | 'farmers_market'
+  | 'world_utilities'
+  | 'equipment_smithy'
+  | 'adventure_tradesman';
 
-export const HUB_PAGE_ORDER: readonly HubPageId[] = ['world', 'profile'];
+export interface MarketplaceStoreMeta {
+  id: MarketplaceStoreId;
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+  accentTone: 'emerald' | 'sky' | 'amber' | 'violet';
+  highlightText: string;
+}
+
+export const MARKETPLACE_STORES: readonly MarketplaceStoreMeta[] = [
+  {
+    id: 'farmers_market',
+    title: "Farmer's Market",
+    shortTitle: 'Farm Market',
+    subtitle: '20 botanical seeds, harvest crop selling stand, Farming Hoe, Seed Pots & fertilizers.',
+    accentTone: 'emerald',
+    highlightText: 'Digibits & Gems',
+  },
+  {
+    id: 'world_utilities',
+    title: 'World Utilities',
+    shortTitle: 'World Tech',
+    subtitle: 'Matteragen engines, ATM, Scenic Modulator, Shifter Orbs & architectural block packs.',
+    accentTone: 'sky',
+    highlightText: 'Hardware & Scenery',
+  },
+  {
+    id: 'equipment_smithy',
+    title: 'Equipment Smithy',
+    shortTitle: 'Smithy Gear',
+    subtitle: 'Knight armor sets, winged flight packs, elemental auras, EVA suits & Backpack expansion.',
+    accentTone: 'amber',
+    highlightText: 'Wearables & Storage',
+  },
+  {
+    id: 'adventure_tradesman',
+    title: 'Adventure Tradesman',
+    shortTitle: 'Tradesman',
+    subtitle: 'Specialty frontier caches, cosmic bundles & upcoming expedition shelves.',
+    accentTone: 'violet',
+    highlightText: 'Frontier Curios',
+  },
+];
+
+const ADVENTURE_LISTING_IDS = new Set([
+  'store_scifi_infusion_hull',
+  'store_scifi_infusion_command',
+  'store_orbital_pioneer_supply',
+  'store_shifter_cosmic_collection',
+]);
+
+export function resolveListingMarketplaceStore(listing: GemStoreListing): MarketplaceStoreId {
+  if (ADVENTURE_LISTING_IDS.has(listing.id)) return 'adventure_tradesman';
+  if (listing.section === 'seeds') return 'farmers_market';
+  if (listing.section === 'wearables') return 'equipment_smithy';
+  if (listing.section === 'tools') return 'adventure_tradesman';
+  return 'world_utilities';
+}
+
+export function getListingsForMarketplaceStore(
+  listings: readonly GemStoreListing[],
+  storeId: MarketplaceStoreId
+): GemStoreListing[] {
+  return listings.filter((l) => resolveListingMarketplaceStore(l) === storeId);
+}
+
+export const HUB_PAGE_ORDER: readonly HubPageId[] = ['world', 'marketplace', 'profile'];
 export const HUB_PROFILE_VIEW_ORDER: readonly HubProfileViewId[] = [
   'overview',
   'wardrobe',

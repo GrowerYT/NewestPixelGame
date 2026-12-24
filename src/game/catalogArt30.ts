@@ -3924,6 +3924,46 @@ export function drawCatalogItemRaw30(
       return true;
     }
 
+    case 581: {
+      // Rapid-Bloom Fertilizer — Sealed emerald botanical nutrient pouch with sprout wing emblem
+      rect(ctx, 6, 2, 18, 4, out);
+      for (let cx = 7; cx < 23; cx += 2) {
+        rect(ctx, cx, 3, 1, 2, '#a7f3d0');
+        rect(ctx, cx + 1, 3, 1, 2, '#059669');
+      }
+      bevel30(ctx, 4, 5, 22, 23, '#065f46', '#34d399', '#022c22', out);
+      bevel30(ctx, 6, 8, 18, 17, '#064e3b', '#10b981', '#022c22', out);
+      // Framed bright emblem patch
+      bevel30(ctx, 8, 10, 14, 13, '#ecfdf5', '#ffffff', '#a7f3d0', out);
+      // Rising sprout & fast chevron lightning leaf inside patch
+      rect(ctx, 14, 13, 2, 8, '#059669');
+      rect(ctx, 10, 14, 4, 3, '#10b981');
+      rect(ctx, 16, 12, 4, 3, '#34d399');
+      px(ctx, 15, 11, '#38bdf8');
+      px(ctx, 11, 21, '#22c55e');
+      px(ctx, 18, 21, '#22c55e');
+      return true;
+    }
+
+    case 582: {
+      // Bountiful Harvest Fertilizer — Rich amber-gold mineral nutrient sack with triple-harvest crown emblem
+      rect(ctx, 6, 2, 18, 4, out);
+      for (let cx = 7; cx < 23; cx += 2) {
+        rect(ctx, cx, 3, 1, 2, '#fef08a');
+        rect(ctx, cx + 1, 3, 1, 2, '#d97706');
+      }
+      bevel30(ctx, 4, 5, 22, 23, '#b45309', '#fbbf24', '#78350f', out);
+      bevel30(ctx, 6, 8, 18, 17, '#92400e', '#f59e0b', '#451a03', out);
+      // Cream harvest crest patch
+      bevel30(ctx, 8, 10, 14, 13, '#fffbeb', '#ffffff', '#fde68a', out);
+      // Three plump golden harvest fruits / leaves
+      drawDisc30(ctx, 11, 18, 2.3, '#f59e0b', '#fef08a', '#b45309', out);
+      drawDisc30(ctx, 19, 18, 2.3, '#f59e0b', '#fef08a', '#b45309', out);
+      drawDisc30(ctx, 15, 14, 2.5, '#10b981', '#a7f3d0', '#065f46', out);
+      px(ctx, 15, 10, '#fef08a');
+      return true;
+    }
+
     case 3: {
       // BG_SKY — Cosmic Aether Starfield & Twilight Nebula Backdrop
       rect(ctx, 0, 0, 30, 30, '#071428');

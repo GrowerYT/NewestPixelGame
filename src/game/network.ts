@@ -535,7 +535,7 @@ export type ClientMessagePayload =
       layer?: 'fg' | 'bg' | 'both';
       inventoryLayer?: 'backpack' | 'wardrobe' | 'all';
     }
-  | { type: 'use_consumable'; itemId: number }
+  | { type: 'use_consumable'; itemId: number; tx?: number; ty?: number }
   | { type: 'exit_mine_shaft' }
   | {
       type: 'configure_furnace';
@@ -653,6 +653,7 @@ export type ClientMessagePayload =
         | 'reclaim_hoe'
         | 'buy_hoe'
         | 'buy_seed'
+        | 'buy_fertilizer'
         | 'sell_crop'
         | 'sell_all_crops'
         | 'sell_cart'
@@ -870,7 +871,7 @@ export type ServerMessage =
       buildHeight: number;
       fertilityLevel: number;
       powerCapacityLevel: number;
-      reservoir: import('./homeworld.ts').HomeworldReservoirState;
+      reservoir?: import('./homeworld.ts').HomeworldReservoirState;
       coreTokens?: number;
       worldLevel?: number;
       worldXp?: number;
@@ -880,6 +881,7 @@ export type ServerMessage =
   | {
       type: 'world_resized';
       world: WorldState;
+      resizeDeltaX?: number;
       notice?: string;
     }
   | { type: 'world_scenery_updated'; worldName: string; sceneryTheme: WorldSceneryTheme; orbItemId?: number; appliedByName?: string }

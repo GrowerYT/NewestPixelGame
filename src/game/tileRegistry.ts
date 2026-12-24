@@ -6,7 +6,7 @@ import {
   tileIndexIn,
 } from './rules.ts';
 import type { WorldState } from './worldGen.ts';
-import { getProviderStatus, isHomeworldV2, isWaterReservoirAt } from './homeworld.ts';
+import { getProviderStatus, isHomeworldV2 } from './homeworld.ts';
 
 export interface SmartContextAction {
   tx: number;
@@ -56,22 +56,6 @@ export const INTERACTIVE_TILE_REGISTRY: readonly InteractiveTileBehavior[] = [
       label: isHomeworldV2(world) ? 'Homeworld Core' : 'WorldCore',
       verb: isHomeworldV2(world) ? 'Manage' : 'Inspect',
       tone: 'gold',
-      actionKind: 'inspect',
-    }),
-  },
-  {
-    id: 'water_reservoir',
-    matches: (ctx) => isWaterReservoirAt(ctx.world, ctx.tx, ctx.ty),
-    isSpecialBlock: true,
-    blocksBreakRay: true,
-    smartInteractOnTap: () => true,
-    inspectOnBlockedBreak: true,
-    getSmartContext: ({ tx, ty }) => ({
-      tx,
-      ty,
-      label: 'Water Reservoir',
-      verb: 'Inspect',
-      tone: 'cyan',
       actionKind: 'inspect',
     }),
   },

@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import {
   CATALOG,
   CROP_SPECS,
+  FERTILIZER_SPECS,
   getCoreTokenSpawnChance,
   getCropSpec,
   getCropTier,
+  getFertilizerSpec,
   isCropBlock,
   isCropItem,
   isCropSeed,
+  isFertilizerItem,
   ITEM_IDS,
 } from './catalog';
 import {
@@ -78,12 +81,20 @@ const EXPECTED_CROP_MASTERY_XP_PER_LEVEL: Record<number, number> = {
 
 test('20-crop catalog lineup preserves legacy IDs and registers unique entries', () => {
   assert.equal(CROP_SPECS.length, 20);
-  assert.equal(ITEM_IDS.CROP_SEED_RADISH, 1000);
-  assert.equal(ITEM_IDS.CROP_SEED_MELON, 1005);
-  assert.equal(ITEM_IDS.CROP_BLOCK_RADISH, 1010);
-  assert.equal(ITEM_IDS.CROP_BLOCK_MELON, 1015);
-  assert.equal(ITEM_IDS.CROP_RADISH, 1020);
-  assert.equal(ITEM_IDS.CROP_MELON, 1025);
+  assert.equal(ITEM_IDS.CROP_SEED_TURNIP, 1000);
+  assert.equal(ITEM_IDS.CROP_SEED_BROCCOLI, 1005);
+  assert.equal(ITEM_IDS.CROP_BLOCK_TURNIP, 1010);
+  assert.equal(ITEM_IDS.CROP_BLOCK_BROCCOLI, 1015);
+  assert.equal(ITEM_IDS.CROP_TURNIP, 1020);
+  assert.equal(ITEM_IDS.CROP_BROCCOLI, 1025);
+  assert.equal(ITEM_IDS.CROP_SEED_SAFFRON, 1043);
+  assert.equal(ITEM_IDS.CROP_BLOCK_SAFFRON, 1063);
+  assert.equal(ITEM_IDS.CROP_SAFFRON, 1083);
+  assert.equal(FERTILIZER_SPECS.length, 2);
+  assert.equal(isFertilizerItem(ITEM_IDS.FERTILIZER_RAPID_BLOOM), true);
+  assert.equal(isFertilizerItem(ITEM_IDS.FERTILIZER_BOUNTIFUL), true);
+  assert.equal(getFertilizerSpec(ITEM_IDS.FERTILIZER_RAPID_BLOOM)?.effectKind, 'speed');
+  assert.equal(getFertilizerSpec(ITEM_IDS.FERTILIZER_BOUNTIFUL)?.effectKind, 'yield');
 
   const seenIds = new Set<number>();
   const seenKeys = new Set<string>();

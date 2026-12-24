@@ -45,7 +45,6 @@ import {
   isHomeworldSanctuaryTile,
   isHomeworldV2,
   isInHomeworldBuildArea,
-  isWaterReservoirAt,
 } from './homeworld.ts';
 
 export interface PlayerContext {
@@ -327,7 +326,7 @@ export function canPlaceWorldCoreVaultbox(
     if (!isInHomeworldBuildArea(world, tx, ty)) {
       return {
         ok: false,
-        reason: 'Vaultbox must be placed inside the Homeworld building area (east of the Sanctuary & Reservoir).',
+        reason: 'Vaultbox must be placed inside the Homeworld building wings (outside the centered Sanctuary plaza).',
       };
     }
   } else if (!isWithinWorldCoreRadius(world, tx, ty, VAULTBOX_PLACEMENT_RADIUS)) {
@@ -336,7 +335,7 @@ export function canPlaceWorldCoreVaultbox(
       reason: `Vaultbox must be placed within a ${VAULTBOX_PLACEMENT_RADIUS}-tile radius of the WorldCore.`,
     };
   }
-  if (getEntrancePortalAt(world, tx, ty) || getMarketStandAt(world, tx, ty) || getRiftTerminalAt(world, tx, ty) || getPixobyteDigichangeAt(world, tx, ty) || isWaterReservoirAt(world, tx, ty)) {
+  if (getEntrancePortalAt(world, tx, ty) || getMarketStandAt(world, tx, ty) || getRiftTerminalAt(world, tx, ty) || getPixobyteDigichangeAt(world, tx, ty)) {
     return { ok: false, reason: 'Cannot place Vaultbox over a Portal or special world structure.' };
   }
   if (isIndestructiblePregenTile(world, tx, ty)) {
@@ -391,7 +390,7 @@ export function canPlowTile(
   if (!inBoundsWorld(world, tx, ty)) return { ok: false, reason: 'Out of world bounds.' };
   if (isBedrockRowWorld(world, ty)) return { ok: false, reason: 'Cannot plow bedrock.' };
   if (!adminEdit && isIndestructiblePregenTile(world, tx, ty)) {
-    return { ok: false, reason: 'Homeworld Sanctuary & Reservoir footprint is protected.' };
+    return { ok: false, reason: 'Homeworld Sanctuary plaza foundation is protected.' };
   }
   if (!isWithinReach(player, tx, ty, reachTiles)) return { ok: false, reason: 'Target out of reach.' };
   if (!adminEdit && !hasEditPermission(world, player.id, tx, ty, 'build')) {
@@ -402,8 +401,8 @@ export function canPlowTile(
   if (fgId === ITEM_IDS.PLOWED_DIRT_SOIL) {
     return { ok: false, reason: 'This Dirt Soil is already plowed and ready for Crop Seeds.' };
   }
-  if (fgId !== ITEM_IDS.GP_DIRT) {
-    return { ok: false, reason: 'Farming Hoe can only plow Dirt Soil blocks.' };
+  if (fgId !== ITEM_IDS.GP_DIRT && fgId !== ITEM_IDS.GP_GRASS) {
+    return { ok: false, reason: 'Farming Hoe can only plow Dirt or Grass Soil blocks.' };
   }
   if (ty > 0) {
     const aboveIdx = tileIndexIn(world, tx, ty - 1);
@@ -566,10 +565,10 @@ export function canPlaceTile(
     return { ok: false, reason: 'Cannot build on bedrock.' };
   }
   if (!adminEdit && isIndestructiblePregenTile(world, tx, ty)) {
-    return { ok: false, reason: 'Homeworld Sanctuary & Reservoir footprint is protected.' };
+    return { ok: false, reason: 'Homeworld Sanctuary plaza footprint is protected.' };
   }
   if (!adminEdit && isHomeworldSanctuaryHeadroom(world, tx, ty)) {
-    return { ok: false, reason: 'Homeworld Sanctuary & Reservoir reserved space cannot be built over.' };
+    return { ok: false, reason: 'Homeworld Sanctuary plaza reserved space cannot be built over.' };
   }
   if (!adminEdit && getEntrancePortalAt(world, tx, ty)) {
     return { ok: false, reason: '1×2 Entrance Portal space is protected.' };
@@ -862,26 +861,26 @@ export function addMasteryXp(
 }
 
 const CROP_MASTERY_UNLOCKS: Record<number, number> = {
-  [ITEM_IDS.CROP_SEED_RADISH]: 1,
-  [ITEM_IDS.CROP_SEED_CARROT]: 3,
-  [ITEM_IDS.CROP_SEED_CABBAGE]: 5,
-  [ITEM_IDS.CROP_SEED_TOMATO]: 7,
-  [ITEM_IDS.CROP_SEED_CORN]: 9,
-  [ITEM_IDS.CROP_SEED_EGGPLANT]: 11,
-  [ITEM_IDS.CROP_SEED_CHILI]: 12,
-  [ITEM_IDS.CROP_SEED_SQUASH]: 14,
-  [ITEM_IDS.CROP_SEED_STRAWBERRY]: 16,
-  [ITEM_IDS.CROP_SEED_PUMPKIN]: 19,
-  [ITEM_IDS.CROP_SEED_PINEAPPLE]: 22,
-  [ITEM_IDS.CROP_SEED_MELON]: 24,
-  [ITEM_IDS.CROP_SEED_FROSTBERRY]: 26,
-  [ITEM_IDS.CROP_SEED_ARTICHOKE]: 29,
-  [ITEM_IDS.CROP_SEED_DRAGONFRUIT]: 31,
-  [ITEM_IDS.CROP_SEED_BELLFLOWER]: 33,
-  [ITEM_IDS.CROP_SEED_LOTUS]: 37,
-  [ITEM_IDS.CROP_SEED_TRUFFLE]: 40,
-  [ITEM_IDS.CROP_SEED_ELDERBERRY]: 42,
-  [ITEM_IDS.CROP_SEED_AMBROSIA]: 45,
+  [ITEM_IDS.CROP_SEED_TURNIP]: 1,
+  [ITEM_IDS.CROP_SEED_CHIVE]: 3,
+  [ITEM_IDS.CROP_SEED_PEA_POD]: 5,
+  [ITEM_IDS.CROP_SEED_BEET]: 7,
+  [ITEM_IDS.CROP_SEED_SPINACH]: 9,
+  [ITEM_IDS.CROP_SEED_SHALLOT]: 11,
+  [ITEM_IDS.CROP_SEED_GREEN_BEAN]: 12,
+  [ITEM_IDS.CROP_SEED_OKRA]: 14,
+  [ITEM_IDS.CROP_SEED_CAYENNE]: 16,
+  [ITEM_IDS.CROP_SEED_GOLD_SPUD]: 19,
+  [ITEM_IDS.CROP_SEED_BOK_CHOY]: 22,
+  [ITEM_IDS.CROP_SEED_BROCCOLI]: 24,
+  [ITEM_IDS.CROP_SEED_CANTALOUPE]: 26,
+  [ITEM_IDS.CROP_SEED_LEEK]: 29,
+  [ITEM_IDS.CROP_SEED_GINGER]: 31,
+  [ITEM_IDS.CROP_SEED_BUTTERNUT]: 33,
+  [ITEM_IDS.CROP_SEED_VANILLA]: 37,
+  [ITEM_IDS.CROP_SEED_PERSIMMON]: 40,
+  [ITEM_IDS.CROP_SEED_MOREL]: 42,
+  [ITEM_IDS.CROP_SEED_SAFFRON]: 45,
 };
 
 export function getCropMasteryRequiredLevel(itemId: number): number {

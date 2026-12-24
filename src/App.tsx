@@ -384,8 +384,8 @@ export function App() {
       onCoordsChange: (tx, ty) => {
         setCoords({ tx, ty });
       },
-      onUseConsumable: (itemId) => {
-        socketRef.current?.send({ type: 'use_consumable', itemId });
+      onUseConsumable: (itemId, tx, ty) => {
+        socketRef.current?.send({ type: 'use_consumable', itemId, tx, ty });
       },
       onApplyShifterOrb: (tx, ty, orbItemId) => {
         socketRef.current?.send({
@@ -539,7 +539,7 @@ export function App() {
         }
         case 'world_resized': {
           setCurrentWorld(msg.world);
-          engineRef.current?.applyWorldResized(msg.world);
+          engineRef.current?.applyWorldResized(msg.world, msg.resizeDeltaX ?? 0);
           if (msg.notice) {
             showToast(msg.notice);
             pushSystemLog(msg.notice, 'gold');
@@ -557,7 +557,6 @@ export function App() {
               buildHeight: msg.buildHeight ?? prev.buildHeight,
               fertilityLevel: msg.fertilityLevel ?? prev.fertilityLevel,
               powerCapacityLevel: msg.powerCapacityLevel ?? prev.powerCapacityLevel,
-              reservoir: msg.reservoir ?? prev.reservoir,
               coreTokens: msg.coreTokens ?? prev.coreTokens,
               worldLevel: msg.worldLevel ?? prev.worldLevel,
               worldXp: msg.worldXp ?? prev.worldXp,
@@ -852,12 +851,34 @@ export function App() {
   );
 
   const handleUseConsumable = useCallback(
-    (itemId: number) => sendMessage({ type: 'use_consumable', itemId }),
+    (itemId: number, tx?: number, ty?: number) =>
+      sendMessage({ type: 'use_consumable', itemId, tx, ty }),
     [sendMessage]
   );
 
   const handleUpgradeInventorySlots = useCallback(
     () => sendMessage({ type: 'upgrade_inventory_slots' }),
+    [sendMessage]
+  );
+
+  const handleVendorAction = useCallback(
+    (payload: {
+      action:
+        | 'reclaim_hoe'
+        | 'buy_hoe'
+        | 'buy_seed'
+        | 'buy_fertilizer'
+        | 'sell_crop'
+        | 'sell_all_crops';
+      itemId?: number;
+      qty?: number;
+    }) =>
+      sendMessage({
+        type: 'vendor_action',
+        action: payload.action,
+        itemId: payload.itemId,
+        qty: payload.qty,
+      }),
     [sendMessage]
   );
 
@@ -885,19 +906,6 @@ export function App() {
 
   const handleOpenHomeworldOverview = useCallback(() => {
     engineRef.current?.openHomeworldOverview();
-  }, []);
-
-  const handleOpenReservoir = useCallback(() => {
-    const w = worldRef.current;
-    if (!w) return;
-    setInspectInfo({
-      tx: 0,
-      ty: 0,
-      fgId: ITEM_IDS.AIR,
-      fgName: 'Water Reservoir',
-      bgName: 'Reservoir',
-      isWaterReservoir: true,
-    });
   }, []);
 
   const handleInspectTileCoords = useCallback((tx: number, ty: number) => {
@@ -964,6 +972,7 @@ export function App() {
           farmablockMasteryLevel={profile.farmablockMasteryLevel}
           gameConfig={gameConfig}
           inventory={inventory}
+          maxInventorySlots={profile.maxInventorySlots}
           equipped={equipped}
           stats={stats}
           claimedAchievements={profile.claimedAchievements}
@@ -981,6 +990,9 @@ export function App() {
           onResetEverything={handleResetEverything}
           onEquipWearable={handleEquipWearable}
           onClaimAchievement={handleClaimAchievement}
+          onVendorAction={handleVendorAction}
+          onBuyGemStore={handleBuyGemStore}
+          onUpgradeInventorySlots={handleUpgradeInventorySlots}
           onToggleMute={() => setMuted((v) => !v)}
           onToggleHaptics={handleToggleHaptics}
           onToggleTouch={() => setTouchEnabled((v) => !v)}
@@ -1078,7 +1090,6 @@ export function App() {
             onStartWorldCoreVaultboxPlacement={handleStartVaultboxPlacement}
             onCancelWorldCoreVaultboxPlacement={handleCancelVaultboxPlacement}
             onOpenHomeworldOverview={handleOpenHomeworldOverview}
-            onOpenReservoir={handleOpenReservoir}
             onInspectTileCoords={handleInspectTileCoords}
             onStartMatteragenRelocatePick={handleStartMatteragenRelocate}
             onCancelMatteragenRelocate={handleCancelMatteragenRelocate}
