@@ -108,6 +108,24 @@ import {
   createFullAdminPermissions,
   type ServerIdentityInfo,
 } from '../version.ts';
+import { CRAFTING_STATION_RECIPES } from '../catalogRecipes.ts';
+import {
+  SCAVENGER_BUFFER_MARGIN,
+  SCAVENGER_GATEWAY_TTL_MS,
+  SCAVENGER_SESSION_TTL_MS,
+  SCAVENGER_WORLD_HEIGHT,
+  createScavengerWorld,
+  ensureColumns,
+  getScavengerGroundY,
+  getScavengerMiningMultiplier,
+  getScavengerTile,
+  isGatewayActive,
+  isSessionActive,
+  rollScavengerDrop,
+  setScavengerTile,
+  type ScavengerGateway,
+  type ScavengerWorld,
+} from '../scavengerWorld.ts';
 import {
   VAULTBOX_SLOT_COUNT,
   generateWorld,
@@ -515,6 +533,12 @@ export class LocalVirtualServer {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private processedTxIds = new Set<string>();
 
+  // Ephemeral Scavenger World & Gateway state (not persisted to IndexedDB)
+  private activeScavengerGateway: ScavengerGateway | null = null;
+  private activeScavengerWorld: ScavengerWorld | null = null;
+  private inScavengerWorld = false;
+  private scavengerDamage = new Map<string, number>();
+
   constructor(store?: OfflineKvStore) {
     this.kv = store ?? new IndexedDbOfflineStore();
   }
@@ -774,6 +798,10 @@ export class LocalVirtualServer {
     this.world = fresh;
     this.worldDamage.clear();
     this.worldDrops.clear();
+    this.activeScavengerGateway = null;
+    this.activeScavengerWorld = null;
+    this.inScavengerWorld = false;
+    this.scavengerDamage.clear();
     await this.persistWorld();
     this.emit({ type: 'worlds_list', worlds: this.listWorldSummaries() });
     return { ok: true, world: structuredClone(fresh) };
@@ -787,6 +815,10 @@ export class LocalVirtualServer {
     this.world = null;
     this.worldDamage.clear();
     this.worldDrops.clear();
+    this.activeScavengerGateway = null;
+    this.activeScavengerWorld = null;
+    this.inScavengerWorld = false;
+    this.scavengerDamage.clear();
     this.gameConfig = cloneGameConfig(DEFAULT_GAME_CONFIG);
     await this.kv.delete(KEY_SOLO_PROFILE);
     await this.kv.delete(KEY_SOLO_WORLD);
@@ -3279,6 +3311,306 @@ export class LocalVirtualServer {
     }
 
     this.sendAck(msg, false, 'Unsupported admin action.');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Crafting Station & Scavenger World Actions (Solo Offline Host)
+  // ---------------------------------------------------------------------------
+
+  getActiveScavengerGateway(): ScavengerGateway | null {
+    return this.activeScavengerGateway ? { ...this.activeScavengerGateway } : null;
+  }
+
+  getActiveScavengerWorld(): ScavengerWorld | null {
+    return this.activeScavengerWorld;
+  }
+
+  isInScavengerWorld(): boolean {
+    return this.inScavengerWorld;
+  }
+
+  async craftRecipe(recipeId: string): Promise<
+    | {
+        ok: true;
+        recipeId: string;
+        outputItemId: number;
+        outputQty: number;
+        inventory: InventorySlot[];
+      }
+    | { ok: false; error: string }
+  > {
+    await this.ensureInitialized();
+    if (!this.profile) {
+      return { ok: false, error: 'No local profile found.' };
+    }
+    const profile = this.profile;
+
+    const recipe = CRAFTING_STATION_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) {
+      return { ok: false, error: `Unknown crafting recipe: ${recipeId}.` };
+    }
+
+    // Aggregate required inputs and verify atomically before mutating inventory.
+    const required = new Map<number, number>();
+    for (const input of recipe.inputs) {
+      required.set(input.itemId, (required.get(input.itemId) ?? 0) + input.qty);
+    }
+    for (const [itemId, qty] of required.entries()) {
+      const slot = profile.inventory.find((s) => s.itemId === itemId);
+      const have = slot?.qty ?? 0;
+      if (have < qty) {
+        const name = getItemDef(itemId)?.name ?? `item #${itemId}`;
+        return { ok: false, error: `Insufficient ${name} (${have}/${qty}).` };
+      }
+    }
+
+    // Verify output fits after input slots that become empty are freed.
+    const simulatedInventory: InventorySlot[] = profile.inventory.map((s) => ({ ...s }));
+    for (const [itemId, qty] of required.entries()) {
+      const idx = simulatedInventory.findIndex((s) => s.itemId === itemId);
+      if (idx >= 0) {
+        simulatedInventory[idx].qty -= qty;
+        if (
+          simulatedInventory[idx].qty <= 0 &&
+          itemId !== ITEM_IDS.FIST &&
+          itemId !== ITEM_IDS.WRENCH
+        ) {
+          simulatedInventory.splice(idx, 1);
+        }
+      }
+    }
+    const fitCheck = this.canFitInventoryGrants(
+      { ...profile, inventory: simulatedInventory },
+      [{ itemId: recipe.outputItemId, qty: recipe.outputQty }]
+    );
+    if (!fitCheck.ok) {
+      return { ok: false, error: fitCheck.reason ?? 'Inventory is full.' };
+    }
+
+    for (const [itemId, qty] of required.entries()) {
+      this.consumeInventory(profile, itemId, qty);
+    }
+    this.addInventory(profile, recipe.outputItemId, recipe.outputQty);
+
+    await this.persistProfile();
+    this.emitProfile(`Crafted ${recipe.outputQty}× ${recipe.name}.`);
+    return {
+      ok: true,
+      recipeId: recipe.id,
+      outputItemId: recipe.outputItemId,
+      outputQty: recipe.outputQty,
+      inventory: profile.inventory.map((s) => ({ ...s })),
+    };
+  }
+
+  async useScavengerScroll(
+    tileX: number,
+    tileY: number,
+    now = Date.now()
+  ): Promise<{ ok: true; gateway: ScavengerGateway } | { ok: false; error: string }> {
+    await this.ensureInitialized();
+    if (!this.profile) {
+      return { ok: false, error: 'No local profile found.' };
+    }
+    if (this.inScavengerWorld) {
+      return {
+        ok: false,
+        error: 'Cannot use a Scavenger Scroll while inside a Scavenger World.',
+      };
+    }
+
+    const profile = this.profile;
+    if (!this.consumeInventory(profile, ITEM_IDS.BASIC_SCAVENGER_SCROLL, 1)) {
+      return { ok: false, error: 'You need a Basic Scavenger Scroll.' };
+    }
+
+    const originX = this.activePlayerPose
+      ? Math.round(this.activePlayerPose.x / TILE_SIZE)
+      : Math.trunc(tileX);
+    const originY = this.activePlayerPose
+      ? Math.round(this.activePlayerPose.y / TILE_SIZE)
+      : Math.trunc(tileY);
+
+    const gateway: ScavengerGateway = {
+      sessionId: randomId('scav'),
+      seed: Math.floor(Math.random() * 0x7fffffff) | 0,
+      tileX: Math.trunc(tileX),
+      tileY: Math.trunc(tileY),
+      createdAt: now,
+      gatewayExpiresAt: now + SCAVENGER_GATEWAY_TTL_MS,
+      sessionExpiresAt: null,
+      originX,
+      originY,
+    };
+
+    this.activeScavengerGateway = gateway;
+    this.activeScavengerWorld = null;
+    this.scavengerDamage.clear();
+
+    await this.persistProfile();
+    this.emitProfile('Opened a Scavenger Gateway!');
+    return { ok: true, gateway: { ...gateway } };
+  }
+
+  enterScavengerGateway(
+    sessionId: string,
+    now = Date.now()
+  ):
+    | {
+        ok: true;
+        gateway: ScavengerGateway;
+        world: ScavengerWorld;
+        spawnX: number;
+        spawnY: number;
+        sessionExpiresAt: number;
+      }
+    | { ok: false; error: string } {
+    const gateway = this.activeScavengerGateway;
+    if (!gateway || gateway.sessionId !== sessionId) {
+      return { ok: false, error: 'Scavenger Gateway not found.' };
+    }
+    if (!isGatewayActive(gateway, now)) {
+      return { ok: false, error: 'Scavenger Gateway has expired.' };
+    }
+
+    if (gateway.sessionExpiresAt === null) {
+      gateway.sessionExpiresAt = now + SCAVENGER_SESSION_TTL_MS;
+    } else if (!isSessionActive(gateway, now)) {
+      return { ok: false, error: 'Scavenger session has expired.' };
+    }
+
+    if (!this.activeScavengerWorld || this.activeScavengerWorld.seed !== gateway.seed) {
+      this.activeScavengerWorld = createScavengerWorld(gateway.seed);
+      this.scavengerDamage.clear();
+    }
+
+    ensureColumns(this.activeScavengerWorld, -SCAVENGER_BUFFER_MARGIN, SCAVENGER_BUFFER_MARGIN);
+    const spawnX = 0;
+    const groundY = getScavengerGroundY(this.activeScavengerWorld, spawnX);
+    const spawnY = Math.max(0, groundY - 1);
+
+    this.inScavengerWorld = true;
+    return {
+      ok: true,
+      gateway: { ...gateway },
+      world: this.activeScavengerWorld,
+      spawnX,
+      spawnY,
+      sessionExpiresAt: gateway.sessionExpiresAt,
+    };
+  }
+
+  exitScavengerWorld(
+    reason: 'timeout' | 'manual'
+  ):
+    | { ok: true; reason: 'timeout' | 'manual'; originX: number; originY: number }
+    | { ok: false; error: string } {
+    if (!this.inScavengerWorld && !this.activeScavengerGateway) {
+      return { ok: false, error: 'Not in a Scavenger World.' };
+    }
+
+    const originX = this.activeScavengerGateway?.originX ?? this.world?.spawnX ?? 0;
+    const originY =
+      this.activeScavengerGateway?.originY ?? (this.world ? this.world.spawnY - 1 : 0);
+
+    this.inScavengerWorld = false;
+    if (reason === 'timeout') {
+      this.activeScavengerGateway = null;
+      this.activeScavengerWorld = null;
+      this.scavengerDamage.clear();
+    }
+
+    if (this.activePlayerPose) {
+      this.activePlayerPose.x = originX * TILE_SIZE;
+      this.activePlayerPose.y = originY * TILE_SIZE;
+    }
+
+    return { ok: true, reason, originX, originY };
+  }
+
+  async scavengerPunchTile(
+    x: number,
+    y: number,
+    toolItemId: number,
+    now = Date.now(),
+    rng: () => number = Math.random
+  ): Promise<
+    | {
+        ok: true;
+        broken: boolean;
+        hits: number;
+        maxHits: number;
+        tileId: number;
+        multiplier: number;
+        drop: { itemId: number; qty: number } | null;
+      }
+    | { ok: false; error: string; timedOut?: boolean }
+  > {
+    await this.ensureInitialized();
+    if (!this.profile) {
+      return { ok: false, error: 'No local profile found.' };
+    }
+    if (!this.inScavengerWorld || !this.activeScavengerGateway || !this.activeScavengerWorld) {
+      return { ok: false, error: 'Not inside a Scavenger World.' };
+    }
+    if (!isSessionActive(this.activeScavengerGateway, now)) {
+      this.exitScavengerWorld('timeout');
+      return { ok: false, error: 'Scavenger session has expired.', timedOut: true };
+    }
+
+    const ix = Math.trunc(x);
+    const iy = Math.trunc(y);
+    if (iy < 0 || iy >= SCAVENGER_WORLD_HEIGHT) {
+      return { ok: false, error: 'Tile out of bounds.' };
+    }
+
+    const { fg } = getScavengerTile(this.activeScavengerWorld, ix, iy);
+    if (fg === ITEM_IDS.AIR) {
+      return { ok: false, error: 'No tile to mine.' };
+    }
+    const def = getItemDef(fg);
+    if (fg === ITEM_IDS.BEDROCK || def?.breakable === false) {
+      return { ok: false, error: 'Tile is indestructible.' };
+    }
+
+    const baseHardness = Math.max(1, def?.hardness ?? 3);
+    const multiplier = getScavengerMiningMultiplier(fg, toolItemId);
+    const maxHits = Math.max(1, Math.ceil(baseHardness * multiplier));
+
+    const key = `${ix},${iy}`;
+    const hits = (this.scavengerDamage.get(key) ?? 0) + 1;
+    if (hits < maxHits) {
+      this.scavengerDamage.set(key, hits);
+      return {
+        ok: true,
+        broken: false,
+        hits,
+        maxHits,
+        tileId: fg,
+        multiplier,
+        drop: null,
+      };
+    }
+
+    this.scavengerDamage.delete(key);
+    setScavengerTile(this.activeScavengerWorld, ix, iy, ITEM_IDS.AIR);
+
+    const drop = rollScavengerDrop(fg, rng);
+    if (drop) {
+      this.addInventory(this.profile, drop.itemId, drop.qty);
+      await this.persistProfile();
+      this.emitProfile();
+    }
+
+    return {
+      ok: true,
+      broken: true,
+      hits,
+      maxHits,
+      tileId: fg,
+      multiplier,
+      drop,
+    };
   }
 }
 
