@@ -5,6 +5,7 @@ import {
   type SceneryThemeSpec,
   type WorldSceneryTheme,
 } from '../../game/catalog.ts';
+import { renderScenicPreviewAtmosphere } from '../../game/atmosphere/atmosphereRenderer.ts';
 import { drawSceneryThemeBackdrop } from '../../game/engineBackdrops.ts';
 import type { InventorySlot } from '../../game/network.ts';
 import { getItemIconUrl } from '../../game/pixelArt.ts';
@@ -28,6 +29,7 @@ const ThemeBackdropPreviewSvg: React.FC<{ theme: WorldSceneryTheme }> = ({ theme
         if (ctx) {
           ctx.imageSmoothingEnabled = false;
           drawSceneryThemeBackdrop(ctx, canvas.width, canvas.height, nowMs, theme, 0, 0, 1);
+          renderScenicPreviewAtmosphere(ctx, canvas.width, canvas.height, theme, nowMs);
         }
       }
       rafId = window.requestAnimationFrame(render);

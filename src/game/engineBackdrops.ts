@@ -614,8 +614,8 @@ export function drawBaselineBiomeBackdrop(
   ctx.imageSmoothingEnabled = false;
 
   const parFarScreenX = camX * 0.04;
-  const parMidScreenX = camX * 0.08;
-  const parScreenY = Math.max(-14, Math.min(14, camY * 0.025));
+  const parMidScreenX = camX * 0.09;
+  const parScreenY = Math.max(-28, Math.min(28, camY * 0.045));
 
   if (worldKind === 'mine_shaft' || family === 'cave_blast') {
     const staticLayer = getOrBuildStaticLayer('baseline_cave_hi', 'v3', pw, ph, (sCtx, sw, sh) => {

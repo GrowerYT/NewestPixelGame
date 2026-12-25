@@ -161,6 +161,12 @@ import { TerrainChunkCache } from './engineChunkCache.ts';
 import { sharedTileAtlas } from './tileAtlas.ts';
 import { compactActiveList, ObjectPool } from './enginePool.ts';
 import { renderWorldInteractionOverlay, type BrushTrailEntry } from './engineOverlay.ts';
+import { AtmosphereEngine } from './atmosphere/atmosphereEngine.ts';
+import { resolveAtmosphereKey } from './atmosphere/atmosphereProfiles.ts';
+import {
+  renderForegroundAtmosphere,
+  renderMidgroundAtmosphere,
+} from './atmosphere/atmosphereRenderer.ts';
 import {
   drawBaselineBiomeBackdrop,
   drawNexusHyperspaceBackdrop,
@@ -451,6 +457,8 @@ export class BlockgroveEngine {
 
   private particles: Particle[] = [];
   private particleCursor = 0;
+  private atmosphere = new AtmosphereEngine();
+  private lastAtmoMs = 0;
   private tileAnims = new Map<string, TileAnim>();
   private popups: WorldPopup[] = [];
   private popupPool = new ObjectPool<WorldPopup>(
@@ -4160,6 +4168,47 @@ export class BlockgroveEngine {
       );
     }
 
+    // 1b. Update atmospheric layers & render midground haze strictly behind world tiles
+    const atmoDtSec =
+      this.lastAtmoMs > 0 ? Math.max(0.001, Math.min(0.05, (nowMs - this.lastAtmoMs) * 0.001)) : 1 / 60;
+    this.lastAtmoMs = nowMs;
+    const atmoKey = resolveAtmosphereKey(
+      this.world.name,
+      customScenery,
+      family,
+      this.world.worldKind ?? 'standard'
+    );
+    const playerTileX = Math.floor((this.player.x + this.player.w * 0.5) / TILE_SIZE);
+    const playerTileY = Math.floor((this.player.y + this.player.h * 0.5) / TILE_SIZE);
+    const surfaceTileY = Math.floor(worldHeight(this.world) * 0.42);
+    let isEnclosedUnderRoof = false;
+    for (let dy = 1; dy <= 8; dy++) {
+      const checkY = playerTileY - dy;
+      if (checkY < 0) break;
+      if (this.isSolidForPhysics(playerTileX, checkY)) {
+        isEnclosedUnderRoof = true;
+        break;
+      }
+    }
+    this.atmosphere.update({
+      dtSec: atmoDtSec,
+      nowMs,
+      key: atmoKey,
+      camX: cx,
+      camY: cy,
+      viewW,
+      viewH,
+      playerX: this.player.x + this.player.w * 0.5,
+      playerY: this.player.y + this.player.h * 0.5,
+      playerVx: this.player.vx,
+      playerVy: this.player.vy,
+      playerTileY,
+      surfaceTileY,
+      isEnclosedUnderRoof,
+      isSolidTile: (tx, ty) => this.isSolidForPhysics(tx, ty),
+    });
+    renderMidgroundAtmosphere(ctx, w, h, this.atmosphere, cx, cy, nowMs);
+
     // Upscaled crisp nearest-neighbor world pass
     ctx.save();
     ctx.scale(viewScale, viewScale);
@@ -6028,6 +6077,12 @@ export class BlockgroveEngine {
         ctx.restore();
       }
     }
+
+    // 7b. Foreground Atmospheric Pass (reactive particles, splashes, light shafts, color grade, vignette)
+    ctx.save();
+    ctx.scale(1 / viewScale, 1 / viewScale);
+    renderForegroundAtmosphere(ctx, w, h, this.atmosphere, cx, cy, viewScale, nowMs);
+    ctx.restore();
 
     // 8. Pooled multi-shape VFX particles & floating world popups
     for (let i = 0; i < MAX_PARTICLES; i++) {
