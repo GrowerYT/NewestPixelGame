@@ -1,5 +1,10 @@
 import { BLOCKGROVE_ART_THEME as THEME } from './artTheme.ts';
 import { ITEM_IDS } from './catalogIds.ts';
+import {
+  applyHiResVolumetricPolish,
+  applySelectiveOuterOutline,
+  applySelectiveOutline,
+} from './characterArtStyle.ts';
 import { PLAYER_MODEL_SCALE } from './constants.ts';
 
 const INK = THEME.ink.outline; // #151b26 crisp pixel outline matching world blocks & modular character
@@ -980,22 +985,15 @@ function createHiResPixelBuffer(gridW: number, gridH: number) {
   };
 
   const applyInkOutline = () => {
-    const outline: Array<[number, number]> = [];
-    for (let y = 0; y < gridH; y++) {
-      for (let x = 0; x < gridW; x++) {
-        if (get(x, y) !== null) continue;
-        const n =
-          (get(x - 1, y) !== null && get(x - 1, y) !== INK) ||
-          (get(x + 1, y) !== null && get(x + 1, y) !== INK) ||
-          (get(x, y - 1) !== null && get(x, y - 1) !== INK) ||
-          (get(x, y + 1) !== null && get(x, y + 1) !== INK);
-        if (n) outline.push([x, y]);
-      }
-    }
-    for (const [ox, oy] of outline) set(ox, oy, INK);
+    applyHiResVolumetricPolish(cells, gridW, gridH, INK);
+    applySelectiveOuterOutline(cells, gridW, gridH, INK);
   };
 
-  const toCanvas = (): HTMLCanvasElement => {
+  const toCanvas = (selOut = true): HTMLCanvasElement => {
+    const outCells = selOut ? cells.slice() : cells;
+    if (selOut) {
+      applySelectiveOutline(outCells, gridW, gridH, INK);
+    }
     const c = document.createElement('canvas');
     c.width = gridW;
     c.height = gridH;
@@ -1003,7 +1001,7 @@ function createHiResPixelBuffer(gridW: number, gridH: number) {
     ctx.imageSmoothingEnabled = false;
     for (let y = 0; y < gridH; y++) {
       for (let x = 0; x < gridW; x++) {
-        const col = cells[y * gridW + x];
+        const col = outCells[y * gridW + x];
         if (!col) continue;
         ctx.fillStyle = col;
         ctx.fillRect(x, y, 1, 1);
@@ -1823,40 +1821,75 @@ export function drawWornHandToolSlashArc(params: {
   profile: WornHandToolSlashVfxProfile;
 }): void {
   const { ctx, arcCx, arcCy, baseAng, progress: pt, profile } = params;
-  const alpha = Math.max(0, (1 - pt) * 0.88);
+  const alpha = Math.max(0, (1 - pt) * 0.92);
   if (alpha <= 0.01) return;
 
-  const startAng = baseAng - 0.88 + pt * 0.36;
-  const endAng = baseAng + 0.88 + pt * 0.36;
-  const radius = 16 + pt * 5;
+  const startAng = baseAng - 0.96 + pt * 0.42;
+  const endAng = baseAng + 0.92 + pt * 0.34;
+  const radius = 16.5 + pt * 5.5;
+  const thick = 5.6 * profile.arcThicknessScale;
+
+  const fillTaperedCrescent = (
+    rMid: number,
+    maxHalfW: number,
+    a0: number,
+    a1: number,
+    color: string,
+    op: number
+  ) => {
+    const segs = 12;
+    ctx.globalAlpha = op;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const ang = a0 + (a1 - a0) * u;
+      // Asymmetric comet taper: razor tail -> full belly near leading edge -> sharp point
+      const env = Math.sin(Math.pow(u, 0.72) * Math.PI);
+      const ro = rMid + maxHalfW * env;
+      const px = arcCx + Math.cos(ang) * ro;
+      const py = arcCy + Math.sin(ang) * ro;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    for (let i = segs; i >= 0; i--) {
+      const u = i / segs;
+      const ang = a0 + (a1 - a0) * u;
+      const env = Math.sin(Math.pow(u, 0.72) * Math.PI);
+      const ri = Math.max(2, rMid - maxHalfW * 0.65 * env);
+      ctx.lineTo(arcCx + Math.cos(ang) * ri, arcCy + Math.sin(ang) * ri);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
 
   ctx.save();
 
-  // 1. Outer colored energy/material ribbon
-  ctx.globalAlpha = alpha * 0.65;
-  ctx.strokeStyle = profile.secondaryArcColor;
-  ctx.lineWidth = 5.2 * profile.arcThicknessScale;
-  ctx.beginPath();
-  ctx.arc(arcCx, arcCy, radius, startAng, endAng);
-  ctx.stroke();
+  // 1. Outer colored energy/material wake
+  fillTaperedCrescent(radius - 0.5, thick * 0.62, startAng, endAng, profile.secondaryArcColor, alpha * 0.68);
 
-  // 2. Primary tool-tinted crescent blade arc
-  ctx.globalAlpha = alpha;
-  ctx.strokeStyle = profile.primaryArcColor;
-  ctx.lineWidth = 3.2 * profile.arcThicknessScale;
-  ctx.beginPath();
-  ctx.arc(arcCx, arcCy, radius + 0.5, startAng + 0.08, endAng - 0.04);
-  ctx.stroke();
+  // 2. Primary tool-tinted crescent smear body
+  fillTaperedCrescent(radius + 0.4, thick * 0.42, startAng + 0.1, endAng - 0.02, profile.primaryArcColor, alpha);
 
-  // 3. Bright leading-edge core highlight
+  // 3. Bright leading-edge specular core blade glint
+  fillTaperedCrescent(
+    radius + 1.0,
+    thick * 0.22,
+    startAng + 0.34,
+    endAng,
+    profile.coreArcColor,
+    Math.min(1, alpha * 1.12)
+  );
+
+  // 4. Crisp 1px pixel-art star glint at leading tip + trailing motes
+  const tipAng = endAng - 0.12;
+  const tx = Math.round(arcCx + Math.cos(tipAng) * (radius + 1));
+  const ty = Math.round(arcCy + Math.sin(tipAng) * (radius + 1));
   ctx.globalAlpha = Math.min(1, alpha * 1.1);
-  ctx.strokeStyle = profile.coreArcColor;
-  ctx.lineWidth = 1.6 * profile.arcThicknessScale;
-  ctx.beginPath();
-  ctx.arc(arcCx, arcCy, radius + 1, startAng + 0.25, endAng);
-  ctx.stroke();
+  ctx.fillStyle = profile.coreArcColor;
+  ctx.fillRect(tx - 2, ty, 5, 1);
+  ctx.fillRect(tx, ty - 2, 1, 5);
 
-  // 4. Trailing crystal/cosmic/furrow motes along the swing arc
   if (profile.hasCrystalMotes || profile.hasCosmicStars || profile.isFurrowSpray) {
     const moteCount = profile.hasCosmicStars ? 4 : 3;
     for (let i = 0; i < moteCount; i++) {
@@ -1866,7 +1899,7 @@ export function drawWornHandToolSlashArc(params: {
       const mx = Math.round(arcCx + Math.cos(mAng) * mRad);
       const my = Math.round(arcCy + Math.sin(mAng) * mRad);
       ctx.fillStyle = i % 2 === 0 ? profile.sparkColor : profile.secondarySparkColor;
-      ctx.fillRect(mx - 1, my - 1, 3, 3);
+      ctx.fillRect(mx - 1, my - 1, 2, 2);
     }
   }
 

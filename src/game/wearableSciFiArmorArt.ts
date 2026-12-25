@@ -1,5 +1,10 @@
 import { BLOCKGROVE_ART_THEME as THEME } from './artTheme.ts';
 import { ITEM_IDS } from './catalogIds.ts';
+import {
+  applyHiResVolumetricPolish,
+  applySelectiveOuterOutline,
+  applySelectiveOutline,
+} from './characterArtStyle.ts';
 
 const INK = THEME.ink.outline; // '#151b26'
 
@@ -452,6 +457,11 @@ function createHiResBuffer(gridW: number, gridH: number) {
   };
 
   const applyInkOutline = (outlineCol = INK) => {
+    if (outlineCol === INK) {
+      applyHiResVolumetricPolish(cells, gridW, gridH, INK);
+      applySelectiveOuterOutline(cells, gridW, gridH, INK);
+      return;
+    }
     const toOutline: Array<[number, number]> = [];
     for (let y = 0; y < gridH; y++) {
       for (let x = 0; x < gridW; x++) {
@@ -469,7 +479,11 @@ function createHiResBuffer(gridW: number, gridH: number) {
     }
   };
 
-  const toCanvas = (): HTMLCanvasElement => {
+  const toCanvas = (selOut = true): HTMLCanvasElement => {
+    const outCells = selOut ? cells.slice() : cells;
+    if (selOut) {
+      applySelectiveOutline(outCells, gridW, gridH, INK);
+    }
     const c = document.createElement('canvas');
     c.width = gridW;
     c.height = gridH;
@@ -477,7 +491,7 @@ function createHiResBuffer(gridW: number, gridH: number) {
     ctx.imageSmoothingEnabled = false;
     for (let y = 0; y < gridH; y++) {
       for (let x = 0; x < gridW; x++) {
-        const col = cells[y * gridW + x];
+        const col = outCells[y * gridW + x];
         if (!col) continue;
         ctx.fillStyle = col;
         ctx.fillRect(x, y, 1, 1);

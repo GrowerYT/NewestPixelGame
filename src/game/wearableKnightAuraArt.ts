@@ -1,4 +1,10 @@
 import { BLOCKGROVE_ART_THEME as THEME } from './artTheme.ts';
+import {
+  applyHiResVolumetricPolish,
+  applySelectiveOuterOutline,
+  applySelectiveOutline,
+  upscaleTexelsToHiRes1px,
+} from './characterArtStyle.ts';
 
 const INK = THEME.ink.outline; // '#151b26'
 const TEX = 2; // 2x2 logical px per texel matching playerSpriteHD.ts
@@ -430,26 +436,24 @@ function createTexelBuffer(gridW: number, gridH: number) {
     shadeCol: string,
     chamfer = 1
   ) => {
+    const inside = (dx: number, dy: number): boolean => {
+      if (dx < 0 || dy < 0 || dx >= w || dy >= h) return false;
+      const cut =
+        (dx < chamfer && dy < chamfer && dx + dy < chamfer) ||
+        (dx >= w - chamfer && dy < chamfer && w - 1 - dx + dy < chamfer) ||
+        (dx < chamfer && dy >= h - chamfer && dx + (h - 1 - dy) < chamfer) ||
+        (dx >= w - chamfer && dy >= h - chamfer && w - 1 - dx + (h - 1 - dy) < chamfer);
+      return !cut;
+    };
     for (let dy = 0; dy < h; dy++) {
       for (let dx = 0; dx < w; dx++) {
-        const cornerDist =
-          (dx < chamfer && dy < chamfer && dx + dy < chamfer) ||
-          (dx >= w - chamfer && dy < chamfer && w - 1 - dx + dy < chamfer) ||
-          (dx < chamfer && dy >= h - chamfer && dx + (h - 1 - dy) < chamfer) ||
-          (dx >= w - chamfer && dy >= h - chamfer && w - 1 - dx + (h - 1 - dy) < chamfer);
-        if (!cornerDist) {
-          set(x + dx, y + dy, INK);
-        }
-      }
-    }
-    for (let dy = 1; dy < h - 1; dy++) {
-      for (let dx = 1; dx < w - 1; dx++) {
-        const onOuter =
-          (dx === 1 && dy === 1 && chamfer >= 1) ||
-          (dx === w - 2 && dy === 1 && chamfer >= 1) ||
-          (dx === 1 && dy === h - 2 && chamfer >= 1) ||
-          (dx === w - 2 && dy === h - 2 && chamfer >= 1);
-        if (onOuter) {
+        if (!inside(dx, dy)) continue;
+        const isBorder =
+          !inside(dx - 1, dy) ||
+          !inside(dx + 1, dy) ||
+          !inside(dx, dy - 1) ||
+          !inside(dx, dy + 1);
+        if (isBorder) {
           set(x + dx, y + dy, INK);
           continue;
         }
@@ -461,12 +465,24 @@ function createTexelBuffer(gridW: number, gridH: number) {
     }
   };
 
-  const toCanvas = (): HTMLCanvasElement => {
+  const toCanvas = (selOut = true): HTMLCanvasElement => {
     const c = document.createElement('canvas');
     c.width = gridW * TEX;
     c.height = gridH * TEX;
     const ctx = c.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
+    if (selOut) {
+      const hi = upscaleTexelsToHiRes1px(cells, gridW, gridH, INK);
+      for (let y = 0; y < hi.height; y++) {
+        for (let x = 0; x < hi.width; x++) {
+          const col = hi.cells[y * hi.width + x];
+          if (!col) continue;
+          ctx.fillStyle = col;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
     for (let y = 0; y < gridH; y++) {
       for (let x = 0; x < gridW; x++) {
         const col = cells[y * gridW + x];
@@ -572,6 +588,11 @@ function createHiResPixelBuffer(gridW: number, gridH: number) {
   };
 
   const applyInkOutline = (outlineCol = INK) => {
+    if (outlineCol === INK) {
+      applyHiResVolumetricPolish(cells, gridW, gridH, INK);
+      applySelectiveOuterOutline(cells, gridW, gridH, INK);
+      return;
+    }
     const toOutline: Array<[number, number]> = [];
     for (let y = 0; y < gridH; y++) {
       for (let x = 0; x < gridW; x++) {
@@ -589,7 +610,11 @@ function createHiResPixelBuffer(gridW: number, gridH: number) {
     }
   };
 
-  const toCanvas = (): HTMLCanvasElement => {
+  const toCanvas = (selOut = true): HTMLCanvasElement => {
+    const outCells = selOut ? cells.slice() : cells;
+    if (selOut) {
+      applySelectiveOutline(outCells, gridW, gridH, INK);
+    }
     const c = document.createElement('canvas');
     c.width = gridW;
     c.height = gridH;
@@ -597,7 +622,7 @@ function createHiResPixelBuffer(gridW: number, gridH: number) {
     ctx.imageSmoothingEnabled = false;
     for (let y = 0; y < gridH; y++) {
       for (let x = 0; x < gridW; x++) {
-        const col = cells[y * gridW + x];
+        const col = outCells[y * gridW + x];
         if (!col) continue;
         ctx.fillStyle = col;
         ctx.fillRect(x, y, 1, 1);

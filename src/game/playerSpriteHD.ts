@@ -1,5 +1,12 @@
 import { BLOCKGROVE_ART_THEME as THEME } from './artTheme.ts';
 import { isWingCapabilityItem } from './catalog.ts';
+import {
+  applySelectiveOutline,
+  drawNeutralContactShadow,
+  hueShiftHex,
+  selectOutlineColor,
+  upscaleTexelsToHiRes1px,
+} from './characterArtStyle.ts';
 import { PLAYER_HEIGHT, PLAYER_MODEL_SCALE, PLAYER_WIDTH } from './constants.ts';
 import {
   buildKnightWearableCanvas,
@@ -1090,28 +1097,26 @@ function createTexelBuffer(gridW: number, gridH: number) {
     shadeCol: string,
     chamfer = 1
   ) => {
-    // Outer ink silhouette with 1-texel stepped corner bevel
+    const inside = (dx: number, dy: number): boolean => {
+      if (dx < 0 || dy < 0 || dx >= w || dy >= h) return false;
+      const cornerCut =
+        (dx < chamfer && dy < chamfer && dx + dy < chamfer) ||
+        (dx >= w - chamfer && dy < chamfer && (w - 1 - dx) + dy < chamfer) ||
+        (dx < chamfer && dy >= h - chamfer && dx + (h - 1 - dy) < chamfer) ||
+        (dx >= w - chamfer && dy >= h - chamfer && (w - 1 - dx) + (h - 1 - dy) < chamfer);
+      return !cornerCut;
+    };
+
+    // Exact 1-texel continuous 4-connected border + directional top-left planar shading
     for (let dy = 0; dy < h; dy++) {
       for (let dx = 0; dx < w; dx++) {
-        const cornerDist =
-          (dx < chamfer && dy < chamfer && dx + dy < chamfer) ||
-          (dx >= w - chamfer && dy < chamfer && (w - 1 - dx) + dy < chamfer) ||
-          (dx < chamfer && dy >= h - chamfer && dx + (h - 1 - dy) < chamfer) ||
-          (dx >= w - chamfer && dy >= h - chamfer && (w - 1 - dx) + (h - 1 - dy) < chamfer);
-        if (!cornerDist) {
-          set(x + dx, y + dy, INK);
-        }
-      }
-    }
-    // Inner skin fill + Planar top-left lighting & right/bottom planar shading
-    for (let dy = 1; dy < h - 1; dy++) {
-      for (let dx = 1; dx < w - 1; dx++) {
-        const onOuter =
-          (dx === 1 && dy === 1 && chamfer >= 1) ||
-          (dx === w - 2 && dy === 1 && chamfer >= 1) ||
-          (dx === 1 && dy === h - 2 && chamfer >= 1) ||
-          (dx === w - 2 && dy === h - 2 && chamfer >= 1);
-        if (onOuter) {
+        if (!inside(dx, dy)) continue;
+        const isBorder =
+          !inside(dx - 1, dy) ||
+          !inside(dx + 1, dy) ||
+          !inside(dx, dy - 1) ||
+          !inside(dx, dy + 1);
+        if (isBorder) {
           set(x + dx, y + dy, INK);
           continue;
         }
@@ -1123,12 +1128,24 @@ function createTexelBuffer(gridW: number, gridH: number) {
     }
   };
 
-  const toCanvas = (): HTMLCanvasElement => {
+  const toCanvas = (selOut = true): HTMLCanvasElement => {
     const c = document.createElement('canvas');
     c.width = gridW * TEX;
     c.height = gridH * TEX;
     const ctx = c.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
+    if (selOut) {
+      const hi = upscaleTexelsToHiRes1px(cells, gridW, gridH, INK);
+      for (let y = 0; y < hi.height; y++) {
+        for (let x = 0; x < hi.width; x++) {
+          const col = hi.cells[y * hi.width + x];
+          if (!col) continue;
+          ctx.fillStyle = col;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
     for (let y = 0; y < gridH; y++) {
       for (let x = 0; x < gridW; x++) {
         const col = cells[y * gridW + x];
@@ -1144,13 +1161,8 @@ function createTexelBuffer(gridW: number, gridH: number) {
 }
 
 /**
- * Builds the default naked player character on a crisp TEX=2 (24x37 texel) pixel-art grid:
- * - Sculpted, 25% smaller Head module (15x13 texels cranium = 30x26 px, vs old bulky 20x18 cube)
- *   with a tapered jawline, rounded crown bevel, and a hidden sub-chin neck column (y = 12..14)
- *   that sits merged inside the Torso collar at rest and reveals dynamically during movement/tilts.
- * - Restyled, expressive Face module (11x7 texels = 22x14 px) tailored to the sculpted head contour.
- * - Compact lower-leg & foot module (9x9 texels = 18x18 px) + balanced torso (16x18 texels = 32x36 px)
- *   and proportioned arms (8x15 texels = 16x30 px).
+ * Builds the default naked player character at true 1px HD pixel-art precision
+ * across the 55x85 logical character grid (exact same sub-layer dimensions & sockets).
  */
 function buildDefaultNakedPartTextures(
   skinPal = SKIN,
@@ -1158,101 +1170,155 @@ function buildDefaultNakedPartTextures(
   isStatue = false
 ): CharacterPartTextures {
   // ============================================================================
-  // 1. HEAD SUB-LAYER (15x13 texels = 30x26 px; cranium is 14x13 texels = 28x26 px, >25% smaller!)
-  // Sculpted, non-cubic head silhouette: 2-texel top crown bevel, tapered cheekbone-to-chin jaw,
-  // and compact ear tab. At rest, its chin (y = 12) sits flush on top of the Torso collarbone,
-  // covering the tucked neck column until movement/jumping lifts or tilts the head.
+  // 1. HEAD SUB-LAYER (15x13 texels -> 30x26 1px HD canvas)
   // ============================================================================
   const headBuf = createTexelBuffer(15, 13);
-  // 1) Sculpted cranium & tapered jaw (x = 1..14, y = 0..12) — NOT a bulky cube!
-  // Upper cranium dome with 2-texel chamfered crown corners (y = 0..9)
   headBuf.chamferBox(1, 0, 14, 10, skinPal.mid, skinPal.lit, skinPal.warm, 2);
-  // Tapered lower cheek & chin block (x = 2..13, y = 7..12) so the jaw narrows naturally instead of a square box
   headBuf.chamferBox(2, 7, 12, 6, skinPal.mid, skinPal.hi, skinPal.warm, 1);
-  // Seamless interior face plane merge & multi-tone anatomical shading
   headBuf.fill(3, 2, 10, 9, skinPal.mid);
-  // Soft rounded crown & forehead specular highlight
   headBuf.fill(4, 1, 7, 1, skinPal.spec);
   headBuf.fill(3, 2, 9, 2, skinPal.lit);
   headBuf.fill(2, 3, 3, 5, skinPal.hi);
-  // Sculpted temple, cheekbone highlight, and tapered chin shadow
   headBuf.set(2, 3, skinPal.lit);
-  headBuf.fill(12, 3, 2, 6, skinPal.warm);
+  headBuf.fill(12, 3, 2, 5, skinPal.warm);
+  headBuf.set(12, 8, skinPal.warm);
+  headBuf.set(13, 8, INK);
   headBuf.fill(4, 11, 8, 1, skinPal.shade);
   headBuf.set(3, 10, skinPal.warm);
   headBuf.set(12, 10, skinPal.shade);
 
-  // 2) Compact sculpted ear tab on left temple (x = 0..2, y = 5..9)
+  // Compact sculpted ear tab on left temple (x = 0..2, y = 5..9)
   headBuf.fill(0, 5, 2, 4, INK);
   headBuf.fill(1, 6, 1, 2, skinPal.warm);
   headBuf.set(1, 6, skinPal.lit);
   const head = headBuf.toCanvas();
 
   // ============================================================================
-  // 2. FACE SUB-LAYER (11x7 texels = 22x14 px)
-  // Restyled to fit the 25% smaller sculpted head while retaining full expressive brows,
-  // crisp dual-tone eyes, nose bridge step, and animated mouths.
+  // 2. FACE SUB-LAYER (Native 22x14 1px HD canvas — double the detail of old 11x7!)
+  // Crisp sculpted 1px eyebrows, upper lash line, dual-tone blue/slate iris gradient,
+  // 1px white catchlight sparkle, subtle 1px nose shadow, and articulated mouths.
   // ============================================================================
   const buildFace = (expr: FaceExpression): HTMLCanvasElement => {
-    const f = createTexelBuffer(11, 7);
-    const brow = skinPal.deep;
-    const eyeSclera = isStatue ? '#e2e8f0' : '#ffffff';
-    const eyeIris = isStatue ? '#64748b' : '#315285';
+    const W = 22;
+    const H = 14;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    const px = (x: number, y: number, col: string) => {
+      if (x < 0 || x >= W || y < 0 || y >= H) return;
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    };
+    const rect = (x: number, y: number, w: number, h: number, col: string) => {
+      for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) px(x + dx, y + dy, col);
+    };
+
+    const browDark = skinPal.deep;
+    const browSoft = skinPal.shade;
+    const sclera = isStatue ? '#e2e8f0' : '#ffffff';
+    const scleraShade = isStatue ? '#cbd5e1' : '#dbeafe';
+    const pupil = '#121826';
+    const irisDark = isStatue ? '#475569' : '#1e3a8a';
+    const irisBright = isStatue ? '#94a3b8' : '#38bdf8';
+    const glint = '#ffffff';
 
     if (expr === 'blink') {
-      f.fill(1, 1, 3, 1, brow);
-      f.fill(6, 1, 3, 1, brow);
-      f.fill(1, 3, 3, 1, INK);
-      f.fill(6, 3, 3, 1, INK);
-      f.set(5, 4, skinPal.shade);
-      f.fill(4, 5, 3, 1, skinPal.deep);
-      return f.toCanvas();
+      rect(2, 3, 6, 1, browSoft);
+      rect(12, 3, 6, 1, browSoft);
+      // Curved 1px closed eyelids with outer lash flick
+      px(2, 6, browDark);
+      rect(3, 7, 5, 1, pupil);
+      px(12, 7, pupil);
+      rect(13, 7, 4, 1, pupil);
+      px(17, 6, browDark);
+      px(10, 8, skinPal.shade);
+      rect(8, 10, 5, 1, skinPal.deep);
+      px(13, 10, skinPal.shade);
+      return c;
     }
 
-    // Restyled expressive brows
+    // 1px sculpted eyebrows
     if (expr === 'effort') {
-      f.set(1, 0, brow);
-      f.fill(2, 1, 2, 1, brow);
-      f.fill(6, 1, 2, 1, brow);
-      f.set(8, 0, brow);
+      rect(2, 1, 2, 1, browDark);
+      rect(4, 2, 3, 1, browDark);
+      px(7, 3, browDark);
+      px(12, 3, browDark);
+      rect(13, 2, 3, 1, browDark);
+      rect(16, 1, 2, 1, browDark);
     } else if (expr === 'jump' || expr === 'fall') {
-      f.fill(1, 0, 3, 1, brow);
-      f.fill(6, 0, 3, 1, brow);
-    } else {
-      f.fill(1, 1, 3, 1, brow);
-      f.fill(6, 1, 3, 1, brow);
-    }
-
-    // Crisp proportioned 3x2 pixel-art eyes with iris highlight
-    const eyeY = expr === 'jump' ? 1 : 2;
-    const shiftX = expr === 'walk' || expr === 'focus' || expr === 'effort' ? 1 : 0;
-    // Left eye
-    f.fill(1, eyeY, 3, 2, eyeSclera);
-    f.fill(1 + shiftX, eyeY, 2, 2, INK);
-    f.set(1 + shiftX, eyeY, eyeIris);
-    // Right eye
-    f.fill(6, eyeY, 3, 2, eyeSclera);
-    f.fill(6 + shiftX, eyeY, 2, 2, INK);
-    f.set(6 + shiftX, eyeY, eyeIris);
-
-    // Subtle nose pixel step
-    f.set(5, 4, skinPal.shade);
-
-    // Expressive mouth fitted to tapered chin
-    if (expr === 'effort') {
-      f.fill(3, 5, 4, 2, INK);
-      f.fill(4, 5, 2, 1, eyeSclera);
-    } else if (expr === 'fall') {
-      f.fill(4, 5, 2, 2, INK);
-    } else if (expr === 'land') {
-      f.fill(3, 5, 4, 1, skinPal.deep);
+      px(2, 2, browSoft);
+      rect(3, 1, 4, 1, browDark);
+      px(7, 2, browSoft);
+      px(12, 2, browSoft);
+      rect(13, 1, 4, 1, browDark);
+      px(17, 2, browSoft);
     } else if (expr === 'focus') {
-      f.fill(4, 5, 3, 1, INK);
+      rect(2, 2, 5, 1, browDark);
+      px(7, 3, browSoft);
+      px(12, 3, browSoft);
+      rect(13, 2, 5, 1, browDark);
     } else {
-      f.fill(4, 5, 2, 1, skinPal.deep);
-      f.set(6, 5, skinPal.shade);
+      px(2, 3, browSoft);
+      rect(3, 2, 5, 1, browDark);
+      rect(12, 2, 5, 1, browDark);
+      px(17, 3, browSoft);
     }
-    return f.toCanvas();
+
+    // 1px high-definition 6x4 eyes with upper lash, shaded sclera, iris gradient & specular glint
+    const eyeY = expr === 'jump' ? 3 : 4;
+    const lookX = expr === 'walk' || expr === 'focus' || expr === 'effort' ? 1 : 0;
+    for (const ex of [2, 12]) {
+      // Sclera base + upper lid shadow
+      rect(ex, eyeY, 6, 4, sclera);
+      rect(ex, eyeY, 6, 1, scleraShade);
+      // Crisp 1px upper lash arch
+      rect(ex, eyeY - 1, 6, 1, browDark);
+      px(ex, eyeY - 1, browSoft);
+      // 4x4 pupil + dual-tone iris block
+      const ix = ex + 1 + lookX;
+      rect(ix, eyeY, 4, 4, pupil);
+      rect(ix, eyeY + 1, 4, 3, irisDark);
+      rect(ix + 1, eyeY + 1, 2, 2, pupil);
+      rect(ix + 1, eyeY + 3, 3, 1, irisBright);
+      px(ix + 3, eyeY + 2, irisBright);
+      // Crisp 1px top-left catchlight sparkle
+      px(ix, eyeY, glint);
+      px(ix + 1, eyeY, sclera);
+    }
+
+    // Soft warm 1px cheek blush + sculpted nose bridge & nostril shadow
+    if (!isStatue && (expr === 'neutral' || expr === 'walk' || expr === 'land')) {
+      rect(1, 9, 2, 1, '#e5987e');
+      rect(17, 9, 2, 1, '#d8896f');
+    }
+    px(10, 7, skinPal.lit);
+    px(10, 8, skinPal.warm);
+    rect(10, 9, 2, 1, skinPal.shade);
+
+    // 1px articulated mouths
+    if (expr === 'effort') {
+      rect(7, 10, 7, 3, pupil);
+      rect(8, 10, 5, 1, sclera); // clenched upper teeth glint
+      rect(8, 12, 5, 1, '#be4b4b');
+    } else if (expr === 'fall') {
+      rect(9, 10, 3, 3, pupil);
+      px(10, 11, '#be4b4b');
+    } else if (expr === 'land') {
+      px(7, 10, skinPal.shade);
+      rect(8, 11, 5, 1, skinPal.deep);
+      px(13, 10, skinPal.shade);
+    } else if (expr === 'focus') {
+      rect(8, 11, 5, 1, browDark);
+      px(13, 10, skinPal.shade);
+    } else {
+      // Friendly subtle asymmetric smirk
+      rect(8, 11, 4, 1, skinPal.deep);
+      px(12, 10, skinPal.deep);
+      px(7, 10, skinPal.warm);
+    }
+    return c;
   };
 
   // ============================================================================
@@ -1303,14 +1369,14 @@ function buildDefaultNakedPartTextures(
     span(9, 3, 12, skinPal.mid);
     span(10, 3, 12, skinPal.mid);
 
-    // 3) Soft 12-texel iliac hip crest transitioning into arched leg sockets (y = 11..13)
+    // 3) Soft 12-texel iliac hip crest & grounded hip-socket cradle (y = 11..13)
     span(11, 2, 13, skinPal.mid);
     span(12, 2, 13, skinPal.mid);
-    span(13, 3, 12, skinPal.mid);
+    span(13, 2, 13, skinPal.mid);
 
-    // 4) Sculpted lower pelvis & crotch taper with clean arched hip cutouts (y = 14..17)
-    span(14, 4, 11, skinPal.warm);
-    span(15, 5, 10, skinPal.warm);
+    // 4) Sculpted lower pelvis & crotch taper seated cleanly onto leg tops (y = 14..17)
+    span(14, 3, 12, skinPal.warm);
+    span(15, 4, 11, skinPal.warm);
     span(16, 5, 10, skinPal.shade);
     t.fill(6, 17, 4, 1, INK);
 
@@ -1338,15 +1404,16 @@ function buildDefaultNakedPartTextures(
     t.fill(8 + shift, 9, 2, 1, skinPal.mid);
     t.set(7 + shift, 10, skinPal.deep); // subtle navel
 
-    // Soft iliac hip contour & pelvic V-lines (y = 11..15)
+    // Soft iliac hip contour & pelvic V-lines (y = 11..16)
     t.fill(3, 11, 3, 2, skinPal.hi);
     t.fill(10, 11, 3, 2, skinPal.warm);
     t.fill(6 + shift, 11, 4, 2, skinPal.mid);
-    t.fill(4, 13, 3, 1, skinPal.warm);
-    t.fill(9, 13, 3, 1, skinPal.shade);
-    t.fill(5, 14, 3, 1, skinPal.warm);
-    t.fill(8, 14, 3, 1, skinPal.shade);
-    t.fill(6, 15, 4, 1, skinPal.shade);
+    t.fill(3, 13, 4, 1, skinPal.hi);
+    t.fill(9, 13, 4, 1, skinPal.warm);
+    t.fill(4, 14, 3, 1, skinPal.warm);
+    t.fill(9, 14, 3, 1, skinPal.shade);
+    t.fill(5, 15, 3, 1, skinPal.warm);
+    t.fill(8, 15, 3, 1, skinPal.shade);
     t.fill(6, 16, 4, 1, skinPal.deep);
 
     if (variant === 'stretch') {
@@ -1414,53 +1481,106 @@ function buildDefaultNakedPartTextures(
   };
 
   // ============================================================================
-  // 5. FEET / LOWER-LEGS SUB-LAYER (9x9 texels = 18x18 px — HALF the previous 18-texel height!)
-  // Upper elongated thigh portion cut off completely, leaving a compact lower-leg/ankle cuff
-  // (y = 0..4) overlapping the pelvis hip socket + a chunky 9-texel (18px) flat-soled blocky
-  // foot planted flush at y = 0 (bottom of hitbox).
+  // 5. FEET / LOWER-LEGS SUB-LAYER (9x9 texels = 18x18 px)
+  // Sculpted lower-leg anatomy preserving exact socket/pivot alignment (pivotX=7, pivotY=3):
+  // calf cuff -> slightly narrowed ankle -> rounded heel -> sloped instep -> tapered toe & flat sole.
   // ============================================================================
   const buildFoot = (front: boolean, variant: FootVariant): HTMLCanvasElement => {
     const pal = front ? skinPal : backSkinPal;
     const b = createTexelBuffer(9, 9);
 
+    const hSpan = (y: number, x0: number, x1: number, col: string) => {
+      if (x1 < x0) return;
+      b.set(x0, y, INK);
+      b.set(x1, y, INK);
+      if (x1 - x0 > 1) {
+        b.fill(x0 + 1, y, x1 - x0 - 1, 1, col);
+      }
+    };
+
+    const shadeRow = (y: number, x0: number, x1: number, litW = 2, shadeW = 1) => {
+      const inner0 = x0 + 1;
+      const inner1 = x1 - 1;
+      if (inner1 < inner0) return;
+      for (let x = inner0; x <= inner1; x++) {
+        if (x < inner0 + litW) b.set(x, y, front ? pal.lit : pal.hi);
+        else if (x > inner1 - shadeW) b.set(x, y, pal.shade);
+        else b.set(x, y, pal.mid);
+      }
+    };
+
     if (variant === 'jump_tuck') {
-      b.chamferBox(0, 0, 7, 5, pal.mid, pal.lit, pal.warm, 1);
-      b.chamferBox(1, 3, 8, 5, pal.hi, pal.lit, pal.shade, 1);
-      b.fill(1, 2, 5, 3, pal.mid);
+      // Tucked shin curving into slightly pointed airborne foot
+      b.fill(1, 0, 5, 1, INK);
+      hSpan(1, 0, 6, pal.mid); shadeRow(1, 0, 6, 2, 1);
+      hSpan(2, 0, 6, pal.mid); shadeRow(2, 0, 6, 2, 1);
+      hSpan(3, 1, 6, pal.warm); shadeRow(3, 1, 6, 2, 2);
+      hSpan(4, 1, 7, pal.mid); shadeRow(4, 1, 7, 2, 1);
+      hSpan(5, 1, 8, pal.hi); shadeRow(5, 1, 8, 3, 1);
+      hSpan(6, 2, 8, pal.warm); shadeRow(6, 2, 8, 2, 2);
+      b.fill(3, 7, 5, 1, INK);
+      b.set(2, 3, pal.warm); // subtle ankle crease
       return b.toCanvas();
     }
 
     if (variant === 'land_crouch') {
-      b.chamferBox(0, 1, 7, 5, pal.mid, pal.lit, pal.warm, 1);
-      b.chamferBox(0, 4, 9, 5, pal.hi, pal.lit, pal.shade, 1);
-      b.fill(1, 3, 5, 2, pal.mid);
+      // Bent athletic shin + firmly planted heel-to-toe foot flush at y=8
+      b.fill(1, 1, 5, 1, INK);
+      hSpan(2, 0, 6, pal.mid); shadeRow(2, 0, 6, 2, 1);
+      hSpan(3, 0, 6, pal.mid); shadeRow(3, 0, 6, 2, 2);
+      hSpan(4, 0, 6, pal.warm); shadeRow(4, 0, 6, 2, 1);
+      hSpan(5, 0, 7, pal.mid); shadeRow(5, 0, 7, 3, 1);
+      hSpan(6, 0, 8, pal.hi); shadeRow(6, 0, 8, 3, 1);
+      hSpan(7, 0, 8, pal.shade);
       b.fill(1, 7, 7, 1, pal.shade);
+      b.fill(2, 7, 3, 1, pal.warm);
+      b.fill(1, 8, 7, 1, INK);
       return b.toCanvas();
     }
 
     if (variant === 'stride_fwd') {
-      b.chamferBox(0, 0, 7, 5, pal.mid, pal.lit, pal.warm, 1);
-      b.chamferBox(1, 3, 8, 6, pal.hi, pal.lit, pal.shade, 1);
-      b.fill(1, 2, 5, 3, pal.mid);
-      b.fill(2, 7, 6, 1, pal.shade);
+      // Forward heel-strike stride: calf angled forward, heel grounded, toe slightly raised
+      b.fill(1, 0, 5, 1, INK);
+      hSpan(1, 0, 6, pal.mid); shadeRow(1, 0, 6, 2, 1);
+      hSpan(2, 1, 6, pal.mid); shadeRow(2, 1, 6, 2, 1);
+      hSpan(3, 1, 6, pal.warm); shadeRow(3, 1, 6, 2, 2);
+      hSpan(4, 1, 7, pal.mid); shadeRow(4, 1, 7, 3, 1);
+      hSpan(5, 1, 8, pal.hi); shadeRow(5, 1, 8, 3, 1);
+      hSpan(6, 1, 8, pal.warm); shadeRow(6, 1, 8, 2, 2);
+      hSpan(7, 1, 7, pal.shade);
+      b.fill(2, 8, 5, 1, INK);
+      b.set(6, 7, INK);
+      b.set(7, 6, INK); // lifted toe curve
       return b.toCanvas();
     }
 
     if (variant === 'stride_back') {
-      b.chamferBox(1, 0, 7, 5, pal.mid, pal.hi, pal.warm, 1);
-      b.chamferBox(0, 3, 8, 6, pal.mid, pal.hi, pal.shade, 1);
-      b.fill(1, 2, 5, 3, pal.mid);
-      b.fill(1, 7, 6, 1, pal.shade);
+      // Push-off trailing foot: heel lifted off ground, weight planted on forefoot/ball
+      b.fill(2, 0, 5, 1, INK);
+      hSpan(1, 1, 7, pal.mid); shadeRow(1, 1, 7, 2, 1);
+      hSpan(2, 1, 6, pal.mid); shadeRow(2, 1, 6, 2, 1);
+      hSpan(3, 1, 6, pal.warm); shadeRow(3, 1, 6, 2, 2);
+      hSpan(4, 0, 6, pal.mid); shadeRow(4, 0, 6, 2, 1);
+      hSpan(5, 0, 7, pal.hi); shadeRow(5, 0, 7, 3, 1);
+      hSpan(6, 1, 8, pal.warm); shadeRow(6, 1, 8, 2, 2);
+      hSpan(7, 2, 8, pal.shade);
+      b.fill(3, 8, 5, 1, INK);
+      b.set(1, 6, INK); // lifted heel curve
       return b.toCanvas();
     }
 
-    // 'stand': Compact 7-texel lower leg & ankle + 9-texel (18px) flat foot flush at bottom (y = 8)
-    b.chamferBox(0, 0, 7, 6, pal.mid, pal.lit, pal.warm, 1);
-    b.chamferBox(0, 3, 9, 6, pal.hi, pal.lit, pal.shade, 1);
-    // Seamless ankle merge and flat foot sole
-    b.fill(1, 2, 5, 3, pal.mid);
-    b.fill(2, 4, 6, 2, pal.lit);
+    // 'stand': Natural sculpted calf -> narrowed ankle -> rounded heel -> sloped instep -> tapered toe flush at y=8
+    b.fill(1, 0, 5, 1, INK);
+    hSpan(1, 0, 6, pal.mid); shadeRow(1, 0, 6, 2, 1); // calf top
+    hSpan(2, 0, 6, pal.mid); shadeRow(2, 0, 6, 2, 1); // lower calf
+    hSpan(3, 1, 6, pal.mid); shadeRow(3, 1, 6, 2, 1); // ankle taper
+    hSpan(4, 1, 6, pal.warm); shadeRow(4, 1, 6, 2, 2); // ankle crease
+    hSpan(5, 0, 7, pal.mid); shadeRow(5, 0, 7, 3, 1); // heel + instep bridge
+    hSpan(6, 0, 8, pal.hi); shadeRow(6, 0, 8, 3, 1);  // foot body + toe box
+    hSpan(7, 0, 8, pal.shade);                        // grounded sole bevel
     b.fill(1, 7, 7, 1, pal.shade);
+    b.fill(2, 7, 3, 1, pal.warm);                     // subtle sole arch lighting
+    b.fill(1, 8, 7, 1, INK);                          // crisp flat bottom sole
     return b.toCanvas();
   };
 
@@ -1657,38 +1777,38 @@ export function computeModularPlayerRig(
     const liftFront = Math.pow(Math.max(0, Math.cos(walkTheta)), 1.3);
     const liftBack = Math.pow(Math.max(0, -Math.cos(walkTheta)), 1.3);
 
-    torsoBobY += -Math.abs(Math.cos(walkTheta)) * 2.1 * speedRatio;
-    torsoAngle += 0.055 * speedRatio;
+    torsoBobY += -Math.abs(Math.cos(walkTheta)) * 1.35 * speedRatio;
+    torsoAngle += 0.05 * speedRatio;
     torsoVariant = Math.abs(stride) * speedRatio > 0.55 ? 'twist' : 'neutral';
 
     // Movement lifts and tilts the head smoothly, revealing the tucked neck column above the torso collar
-    headAngle = -0.045 * speedRatio;
-    headLagX = -1.1 * speedRatio;
-    headBobY = (-2.0 + Math.sin(walkTheta * 2 - 0.35) * 1.0) * speedRatio;
+    headAngle = -0.04 * speedRatio;
+    headLagX = -1.0 * speedRatio;
+    headBobY = (-1.6 + Math.sin(walkTheta * 2 - 0.35) * 0.8) * speedRatio;
 
-    // Compact feet elliptical stride connected at hip sockets
-    frontFootX = -5 + stride * 7.4 * speedRatio;
-    frontFootY = -15 - liftFront * 3.4 * speedRatio;
-    frontFootAngle = -stride * 0.24 * speedRatio;
+    // Compact feet elliptical stride connected firmly at hip sockets
+    frontFootX = -5 + stride * 5.8 * speedRatio;
+    frontFootY = -15 - liftFront * 2.8 * speedRatio;
+    frontFootAngle = -stride * 0.22 * speedRatio;
     frontFootVariant =
       stride * speedRatio > 0.28 ? 'stride_fwd' : stride * speedRatio < -0.28 ? 'stride_back' : 'stand';
 
-    backFootX = 5 - stride * 7.4 * speedRatio;
-    backFootY = -15 - liftBack * 3.4 * speedRatio;
-    backFootAngle = stride * 0.24 * speedRatio;
+    backFootX = 5 - stride * 5.8 * speedRatio;
+    backFootY = -15 - liftBack * 2.8 * speedRatio;
+    backFootAngle = stride * 0.22 * speedRatio;
     backFootVariant =
       -stride * speedRatio > 0.28 ? 'stride_fwd' : -stride * speedRatio < -0.28 ? 'stride_back' : 'stand';
 
     // Opposing arm pendulums rotating smoothly from the shoulder sockets
-    frontHandX = -10.5 + (0.5 - stride * 2.2) * speedRatio;
+    frontHandX = -10.5 + (0.5 - stride * 2.0) * speedRatio;
     frontHandY = -44 + torsoBobY;
-    frontHandAngle += stride * 0.48 * speedRatio;
+    frontHandAngle += stride * 0.44 * speedRatio;
     frontHandVariant =
       stride * speedRatio < -0.25 ? 'swing_fwd' : stride * speedRatio > 0.25 ? 'swing_back' : 'rest';
 
-    backHandX = 10.5 + (-0.5 + stride * 2.2) * speedRatio;
+    backHandX = 10.5 + (-0.5 + stride * 2.0) * speedRatio;
     backHandY = -44 + torsoBobY;
-    backHandAngle += -stride * 0.44 * speedRatio;
+    backHandAngle += -stride * 0.4 * speedRatio;
     backHandVariant =
       stride * speedRatio > 0.25 ? 'swing_fwd' : stride * speedRatio < -0.25 ? 'swing_back' : 'rest';
   } else if (!grounded) {
@@ -1702,22 +1822,22 @@ export function computeModularPlayerRig(
     frontFootVariant = smoothFall > 0.55 ? 'stride_fwd' : 'jump_tuck';
     backFootVariant = smoothFall > 0.55 ? 'jump_tuck' : 'stride_back';
 
-    torsoBobY = -2.0 + smoothFall * 1.0;
+    torsoBobY = -1.2 + smoothFall * 0.8;
     torsoAngle += -0.04 + smoothFall * 0.085;
-    headAngle = -0.065 + smoothFall * 0.13;
-    headBobY = -2.7 + smoothFall * 0.55;
+    headAngle = -0.06 + smoothFall * 0.12;
+    headBobY = -2.2 + smoothFall * 0.5;
     frontHandX = -10.5;
     backHandX = 10.5;
     frontHandY = -45 + smoothFall * 1.0;
     backHandY = -45 + smoothFall * 1.0;
     frontHandAngle = -0.78 - smoothFall * 0.26;
     backHandAngle = -0.88 + smoothFall * 1.48;
-    frontFootX = -5 - smoothFall * 0.5;
-    backFootX = 5 + smoothFall * 0.5;
-    frontFootY = -17 + smoothFall * 1.0;
-    backFootY = -16 - smoothFall * 1.0;
-    frontFootAngle = 0.15 - smoothFall * 0.28;
-    backFootAngle = -0.13 + smoothFall * 0.30;
+    frontFootX = -5 - smoothFall * 0.4;
+    backFootX = 5 + smoothFall * 0.4;
+    frontFootY = -16.5 + smoothFall * 0.8;
+    backFootY = -15.5 - smoothFall * 0.8;
+    frontFootAngle = 0.14 - smoothFall * 0.25;
+    backFootAngle = -0.12 + smoothFall * 0.26;
   } else if (landing) {
     if (typeof params.squashX !== 'number') {
       scaleX *= 1.035;
@@ -2190,7 +2310,7 @@ function buildWearableCanvas(itemId: number): HTMLCanvasElement | null {
       // Contoured 12-texel utility hip belt & side pouches (y = 11..13)
       span(11, 2, 13, '#334155');
       span(12, 2, 13, '#475569');
-      span(13, 3, 12, '#334155');
+      span(13, 2, 13, '#334155');
       b.fill(3, 11, 2, 2, '#64748b');
       b.fill(11, 11, 2, 2, '#64748b');
       b.fill(6, 11, 4, 2, INK);
@@ -2198,9 +2318,9 @@ function buildWearableCanvas(itemId: number): HTMLCanvasElement | null {
       b.set(3, 12, '#22d3ee');
       b.set(12, 12, '#22d3ee');
 
-      // Sculpted armored pelvic codpiece tapering to 6-texel base (y = 14..17)
-      span(14, 4, 11, '#cbd5e1');
-      span(15, 5, 10, '#e2e8f0');
+      // Sculpted armored pelvic codpiece seated cleanly onto leg tops (y = 14..17)
+      span(14, 3, 12, '#cbd5e1');
+      span(15, 4, 11, '#e2e8f0');
       span(16, 5, 10, '#64748b');
       b.fill(6, 17, 4, 1, INK);
       b.fill(7, 14, 2, 2, '#f8fafc');
@@ -2223,9 +2343,9 @@ function buildWearableCanvas(itemId: number): HTMLCanvasElement | null {
       b.fill(6, 11, 4, 2, '#cbd5e1'); // metallic belt buckle
       b.set(4, 12, '#22d3ee');
       b.set(11, 12, '#22d3ee');
-      span(13, 3, 12, '#e2e8f0'); // padded trouser hip girdle
-      span(14, 4, 11, '#cbd5e1');
-      span(15, 5, 10, '#e2e8f0');
+      span(13, 2, 13, '#e2e8f0'); // padded trouser hip girdle
+      span(14, 3, 12, '#cbd5e1');
+      span(15, 4, 11, '#e2e8f0');
       span(16, 5, 10, '#94a3b8');
       b.fill(6, 17, 4, 1, INK);
       canvas = b.toCanvas();
@@ -2884,6 +3004,94 @@ export function drawMannequinPedestal(
   ctx.restore();
 }
 
+interface LegBridgePalette {
+  lit: string;
+  mid: string;
+  shade: string;
+  outline: string;
+}
+
+const legBridgeColorCache = new WeakMap<HTMLCanvasElement, LegBridgePalette>();
+
+function sampleLegBridgeColors(
+  canvas: HTMLCanvasElement,
+  fallbackLit: string,
+  fallbackMid: string,
+  fallbackShade: string
+): LegBridgePalette {
+  const cached = legBridgeColorCache.get(canvas);
+  if (cached) return cached;
+
+  let mid = fallbackMid;
+  let lit = fallbackLit;
+  let shade = fallbackShade;
+  try {
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const px = ctx.getImageData(6, 4, 1, 1).data;
+      if (px[3] >= 200) {
+        mid = `#${px[0].toString(16).padStart(2, '0')}${px[1].toString(16).padStart(2, '0')}${px[2].toString(16).padStart(2, '0')}`;
+        lit = hueShiftHex(mid, -4, -0.02, 0.08);
+        shade = hueShiftHex(mid, -12, 0.06, -0.14);
+      }
+    }
+  } catch {
+    // Fallback cleanly to skin palette if pixel readback is unavailable
+  }
+  const palette: LegBridgePalette = {
+    lit,
+    mid,
+    shade,
+    outline: selectOutlineColor(mid, false),
+  };
+  legBridgeColorCache.set(canvas, palette);
+  return palette;
+}
+
+/**
+ * Draws a crisp TEX=2 pixel-snapped thigh joint bridging the rotated torso hip socket
+ * directly into the top of the leg/calf canvas so breathing, walking, jumping, and
+ * landing can never expose empty air between the torso and legs.
+ */
+function drawHipThighBridge(
+  ctx: CanvasRenderingContext2D,
+  torsoRig: SubLayerTransform,
+  hipLocalX: number,
+  legRig: SubLayerTransform,
+  palette: LegBridgePalette
+): void {
+  const cos = Math.cos(torsoRig.angleRad);
+  const sin = Math.sin(torsoRig.angleRad);
+  const hipLocalY = -5;
+  const x0 = torsoRig.x + hipLocalX * cos - hipLocalY * sin;
+  const y0 = torsoRig.y + hipLocalX * sin + hipLocalY * cos;
+  const x1 = legRig.x - 1;
+  const y1 = legRig.y + 3;
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  const steps = Math.max(3, Math.ceil(dist));
+
+  // Pass 1: crisp 1px sel-out outer border
+  ctx.fillStyle = palette.outline;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const cx = Math.round(x0 + (x1 - x0) * t);
+    const cy = Math.round(y0 + (y1 - y0) * t);
+    ctx.fillRect(cx - 4, cy - 2, 8, 4);
+  }
+  // Pass 2: inner 6px 3-tone cylindrical thigh shading (1px outline remains on left/right!)
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const cx = Math.round(x0 + (x1 - x0) * t);
+    const cy = Math.round(y0 + (y1 - y0) * t);
+    ctx.fillStyle = palette.lit;
+    ctx.fillRect(cx - 3, cy - 2, 2, 4);
+    ctx.fillStyle = palette.mid;
+    ctx.fillRect(cx - 1, cy - 2, 2, 4);
+    ctx.fillStyle = palette.shade;
+    ctx.fillRect(cx + 1, cy - 2, 2, 4);
+  }
+}
+
 export function drawModularCharacter(
   ctx: CanvasRenderingContext2D,
   drawX: number,
@@ -2907,28 +3115,17 @@ export function drawModularCharacter(
   ctx.imageSmoothingEnabled = false;
   ctx.save();
 
-  // Dynamic Ground Contact Shadow & Motion Wake Pass
-  ctx.save();
-  if (params.grounded) {
-    const walkPulse = Math.abs(params.vx) > 10 ? 1.0 + Math.sin(params.nowMs * 0.02) * 0.15 : 1.0;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
-    ctx.beginPath();
-    ctx.ellipse(drawX + PLAYER_LOGICAL_W * 0.5, drawY + PLAYER_LOGICAL_H, 18 * walkPulse, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Inner soft highlight
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
-    ctx.beginPath();
-    ctx.ellipse(drawX + PLAYER_LOGICAL_W * 0.5, drawY + PLAYER_LOGICAL_H - 1, 10 * walkPulse, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
-    ctx.beginPath();
-    const airDist = Math.min(24, Math.abs(params.vy) * 0.015);
-    const shadowW = Math.max(6, 16 - airDist);
-    ctx.ellipse(drawX + PLAYER_LOGICAL_W * 0.5, drawY + PLAYER_LOGICAL_H, shadowW, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
+  // Dynamic Neutral Ground Contact Shadow (reserves colored glow for auras/magic/sci-fi gear)
+  drawNeutralContactShadow(
+    ctx,
+    drawX + PLAYER_LOGICAL_W * 0.5,
+    drawY + PLAYER_LOGICAL_H,
+    params.grounded,
+    params.vx,
+    params.vy,
+    params.nowMs,
+    isStaticPose
+  );
 
   ctx.save();
   ctx.translate(rig.centerX, rig.groundBottomY);
@@ -3009,7 +3206,21 @@ export function drawModularCharacter(
     rig.frontFootVariant,
     isStatueGrey
   );
+  const backBridgePal = sampleLegBridgeColors(
+    backFootImg,
+    isStatueGrey ? STATUE_BACK_SKIN.lit : BACK_SKIN.lit,
+    isStatueGrey ? STATUE_BACK_SKIN.mid : BACK_SKIN.mid,
+    isStatueGrey ? STATUE_BACK_SKIN.shade : BACK_SKIN.shade
+  );
+  const frontBridgePal = sampleLegBridgeColors(
+    frontFootImg,
+    isStatueGrey ? STATUE_SKIN.lit : SKIN.lit,
+    isStatueGrey ? STATUE_SKIN.mid : SKIN.mid,
+    isStatueGrey ? STATUE_SKIN.shade : SKIN.shade
+  );
+  drawHipThighBridge(ctx, rig.torso, 4.5, rig.footBack, backBridgePal);
   drawSubLayerPart(ctx, backFootImg, rig.footBack);
+  drawHipThighBridge(ctx, rig.torso, -4.5, rig.footFront, frontBridgePal);
   drawSubLayerPart(ctx, frontFootImg, rig.footFront);
 
   // 4. Torso Sub-Layer & Torso Armor/Pants Waist Girdle
