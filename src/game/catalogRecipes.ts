@@ -90,4 +90,10 @@ export const RETIRED_ITEM_IDS: ReadonlySet<number> = new Set<number>([
   // Retired legacy Farmablocks (900..939) & legacy Seeds (950..989)
   ...Array.from({ length: 40 }, (_, i) => 900 + i),
   ...Array.from({ length: 40 }, (_, i) => 950 + i),
+  // Residual legacy Growpixel blocks, props & signs (unreferenced in worldGen / Marketplace)
+  504, 505, 512, 513, 514, 515, 516, 523, 524, 526, 527, 528, 529, 530, 531, 533, 534, 535, 536, 537, 539, 540, 541,
+  // Residual unlisted Sci-Fi blocks, walls & signs
+  1103, 1104, 1110, 1111, 1113, 1115, 1117, 1118, 1119, 1120, 1121, 1122, 1123, 1124, 1125, 1127, 1129, 1130, 1131, 1132, 1133, 1134, 1135,
+  // Residual unlisted Modern Structural blocks & walls
+  1141, 1142, 1143, 1144, 1145, 1147, 1148, 1149, 1151, 1152, 1153, 1154, 1155, 1156, 1157, 1159, 1160, 1161, 1162, 1163, 1164, 1165, 1168, 1169,
 ]);
