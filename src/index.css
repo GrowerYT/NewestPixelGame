@@ -2530,3 +2530,295 @@
      1px  1px 0 #040914,
      0    2px 0 #040914;
 }
+
+/* ============================================================================
+   UNIFIED LIVE ON-WORLD HUD: SLEEK DARK-GLASS PIXEL HYBRID
+   Deep Cosmic Slate translucent glass + crisp 1.5px glowing rims + subtle
+   top specular highlight + pixel-art corner accents.
+   Desktop: backdrop-filter blur(6px); Coarse/Mobile: blur disabled for 60fps.
+   ============================================================================ */
+.hud-glass-surface {
+  background: linear-gradient(
+    180deg,
+    rgba(14, 32, 64, 0.80) 0%,
+    rgba(6, 14, 30, 0.84) 100%
+  );
+  border: 1.5px solid rgba(56, 189, 248, 0.62);
+  border-radius: 6px;
+  color: #ecf6ff;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.28),
+    inset 0 -2px 0 rgba(2, 6, 16, 0.72),
+    0 6px 16px rgba(2, 6, 18, 0.55);
+}
+
+.hud-glass-surface--cyan {
+  border-color: rgba(56, 189, 248, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.30),
+    inset 0 -2px 0 rgba(2, 6, 16, 0.72),
+    0 6px 16px rgba(2, 6, 18, 0.55),
+    0 0 10px rgba(56, 189, 248, 0.14);
+}
+
+.hud-glass-surface--gold {
+  background: linear-gradient(
+    180deg,
+    rgba(42, 26, 12, 0.82) 0%,
+    rgba(18, 11, 8, 0.86) 100%
+  );
+  border-color: rgba(245, 185, 66, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.32),
+    inset 0 -2px 0 rgba(10, 5, 2, 0.78),
+    0 6px 16px rgba(6, 3, 2, 0.60),
+    0 0 12px rgba(245, 185, 66, 0.18);
+}
+
+.hud-glass-surface--emerald {
+  background: linear-gradient(
+    180deg,
+    rgba(8, 38, 30, 0.82) 0%,
+    rgba(4, 19, 17, 0.86) 100%
+  );
+  border-color: rgba(52, 211, 153, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.28),
+    inset 0 -2px 0 rgba(2, 10, 8, 0.76),
+    0 6px 16px rgba(2, 8, 10, 0.55),
+    0 0 10px rgba(52, 211, 153, 0.14);
+}
+
+.hud-glass-surface--rose {
+  background: linear-gradient(
+    180deg,
+    rgba(40, 12, 22, 0.82) 0%,
+    rgba(20, 6, 14, 0.86) 100%
+  );
+  border-color: rgba(251, 113, 133, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 205, 211, 0.26),
+    inset 0 -2px 0 rgba(12, 2, 6, 0.76),
+    0 6px 16px rgba(10, 2, 6, 0.58),
+    0 0 10px rgba(251, 113, 133, 0.14);
+}
+
+/* Interactive Dark-Glass Pixel Button */
+.hud-glass-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  background: linear-gradient(
+    180deg,
+    rgba(16, 36, 72, 0.80) 0%,
+    rgba(7, 16, 34, 0.84) 100%
+  );
+  color: #ecf6ff;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.30),
+    inset 0 -2px 0 rgba(2, 6, 16, 0.76),
+    0 4px 12px rgba(2, 6, 18, 0.55);
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 100ms ease, background 140ms ease;
+}
+
+.hud-glass-btn--cyan:hover {
+  border-color: rgba(125, 211, 252, 0.95);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 242, 254, 0.42),
+    inset 0 -2px 0 rgba(2, 6, 16, 0.72),
+    0 4px 14px rgba(2, 6, 18, 0.62),
+    0 0 12px rgba(56, 189, 248, 0.38);
+}
+
+.hud-glass-btn--cyan.is-active {
+  border-color: #7dd3fc;
+  background: linear-gradient(
+    180deg,
+    rgba(18, 56, 102, 0.88) 0%,
+    rgba(8, 28, 58, 0.90) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(224, 242, 254, 0.48),
+    inset 0 -1px 0 rgba(2, 6, 16, 0.65),
+    0 0 14px rgba(56, 189, 248, 0.48);
+}
+
+.hud-glass-btn--gold {
+  border-color: rgba(245, 185, 66, 0.72);
+  background: linear-gradient(
+    180deg,
+    rgba(48, 30, 14, 0.82) 0%,
+    rgba(22, 13, 8, 0.86) 100%
+  );
+  color: #fef3c7;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.32),
+    inset 0 -2px 0 rgba(10, 5, 2, 0.80),
+    0 4px 12px rgba(6, 3, 2, 0.58);
+}
+
+.hud-glass-btn--gold:hover {
+  border-color: rgba(253, 224, 71, 0.95);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 249, 195, 0.46),
+    inset 0 -2px 0 rgba(10, 5, 2, 0.74),
+    0 4px 14px rgba(6, 3, 2, 0.64),
+    0 0 12px rgba(245, 185, 66, 0.42);
+}
+
+.hud-glass-btn--gold.is-active {
+  border-color: #fde047;
+  background: linear-gradient(
+    180deg,
+    rgba(74, 44, 14, 0.90) 0%,
+    rgba(36, 20, 8, 0.92) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(254, 249, 195, 0.52),
+    inset 0 -1px 0 rgba(10, 5, 2, 0.65),
+    0 0 14px rgba(245, 185, 66, 0.52);
+}
+
+.hud-glass-btn:active {
+  transform: scale(0.96) translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.22),
+    inset 0 2px 4px rgba(2, 6, 16, 0.45),
+    0 1px 4px rgba(2, 6, 18, 0.6);
+}
+
+/* Player Profile Plate (Top-Left) */
+.hud-glass-plate {
+  position: relative;
+  border-radius: 6px;
+  border: 1.5px solid rgba(56, 189, 248, 0.72);
+  background: linear-gradient(
+    180deg,
+    rgba(14, 34, 68, 0.82) 0%,
+    rgba(6, 14, 30, 0.86) 100%
+  );
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.34),
+    inset 0 -2px 0 rgba(2, 6, 16, 0.78),
+    0 6px 18px rgba(2, 6, 18, 0.58),
+    0 0 12px rgba(56, 189, 248, 0.16);
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+}
+
+.hud-glass-plate:hover {
+  border-color: rgba(125, 211, 252, 0.96);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 242, 254, 0.44),
+    inset 0 -2px 0 rgba(2, 6, 16, 0.74),
+    0 6px 20px rgba(2, 6, 18, 0.64),
+    0 0 14px rgba(56, 189, 248, 0.34);
+}
+
+.hud-glass-plate--admin {
+  border-color: rgba(245, 185, 66, 0.80);
+  background: linear-gradient(
+    180deg,
+    rgba(44, 28, 12, 0.84) 0%,
+    rgba(18, 11, 8, 0.88) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.36),
+    inset 0 -2px 0 rgba(10, 5, 2, 0.82),
+    0 6px 18px rgba(6, 3, 2, 0.62),
+    0 0 14px rgba(245, 185, 66, 0.22);
+}
+
+.hud-glass-plate--admin:hover {
+  border-color: rgba(253, 224, 71, 0.98);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 249, 195, 0.48),
+    inset 0 -2px 0 rgba(10, 5, 2, 0.76),
+    0 6px 20px rgba(6, 3, 2, 0.68),
+    0 0 16px rgba(245, 185, 66, 0.42);
+}
+
+.hud-glass-plate:active {
+  transform: scale(0.97) translateY(1px);
+}
+
+/* Ghosted Dark-Glass Touch Controls */
+.hud-glass-ghost {
+  border-radius: 6px;
+  background: rgba(6, 14, 30, 0.44);
+  border: 1.5px solid rgba(56, 189, 248, 0.36);
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.14);
+  transition: border-color 110ms ease, background-color 110ms ease, box-shadow 110ms ease, transform 90ms ease;
+}
+
+.hud-glass-ghost:active,
+.hud-glass-ghost.is-active {
+  background: rgba(11, 53, 89, 0.72);
+  border-color: rgba(125, 211, 252, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 242, 254, 0.35),
+    0 0 12px rgba(56, 189, 248, 0.45);
+}
+
+/* Disable backdrop-filter on coarse/touch pointers for 60fps Canvas2D */
+@media (pointer: coarse) {
+  .hud-glass-surface,
+  .hud-glass-btn,
+  .hud-glass-plate {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(
+      180deg,
+      rgba(12, 28, 56, 0.86) 0%,
+      rgba(6, 14, 30, 0.88) 100%
+    );
+  }
+  .hud-glass-surface--gold,
+  .hud-glass-btn--gold,
+  .hud-glass-plate--admin {
+    background: linear-gradient(
+      180deg,
+      rgba(42, 26, 12, 0.86) 0%,
+      rgba(18, 11, 8, 0.88) 100%
+    );
+  }
+}
+
+/* Hotbar dark-glass unification */
+.hud-hotbar-tray {
+  border-radius: 6px !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.68) !important;
+  background: linear-gradient(
+    180deg,
+    rgba(12, 28, 56, 0.80) 0%,
+    rgba(6, 14, 30, 0.84) 100%
+  ) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.28),
+    inset 0 -2px 0 rgba(2, 6, 16, 0.74),
+    0 8px 22px rgba(2, 6, 18, 0.62),
+    0 0 12px rgba(56, 189, 248, 0.14) !important;
+}
+
+@media (pointer: coarse) {
+  .hud-hotbar-tray {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(
+      180deg,
+      rgba(12, 28, 56, 0.86) 0%,
+      rgba(6, 14, 30, 0.88) 100%
+    ) !important;
+  }
+}
+

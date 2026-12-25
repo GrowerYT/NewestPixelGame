@@ -64,11 +64,11 @@ function getBalanceNumeralClass(kind: ReactiveValueIndicator['kind']): string {
 function getBalanceChipFrameClass(kind: ReactiveValueIndicator['kind']): string {
   switch (kind) {
     case 'gems':
-      return 'bg-[#1a0b18]/94 border-[#fb7185]/70 shadow-[0_6px_14px_rgba(2,8,20,0.84)]';
+      return 'hud-glass-surface hud-glass-surface--rose';
     case 'alterbits':
     case 'pixobytes':
     default:
-      return 'bg-[#071d26]/94 border-[#2dd4bf]/70 shadow-[0_6px_14px_rgba(2,8,20,0.84)]';
+      return 'hud-glass-surface hud-glass-surface--emerald';
   }
 }
 
@@ -112,7 +112,7 @@ const TreasuryBalanceChip: React.FC<{
       }`}
     >
       <div
-        className={`hud-balance-chip-inner alteria-wallet-frame w-auto inline-flex items-center gap-1.5 px-2.5 py-1 ${getBalanceChipFrameClass(
+        className={`hud-balance-chip-inner w-auto inline-flex items-center gap-1.5 px-2.5 py-1 ${getBalanceChipFrameClass(
           ind.kind
         )}`}
       >
