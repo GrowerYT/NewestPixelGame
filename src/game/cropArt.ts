@@ -482,76 +482,105 @@ export function drawCrop30Sprite(
   if (!spec) return false;
 
   if (isCropSeed(itemId)) {
-    // Detailed Botanical Seed Pouch (crimped top seal, textured linen body, rarity band, mini produce crest)
+    // Upgraded Botanical Seed Pouch: crimped foil seal, stitched linen body, glossy rarity band, framed crest
     const { trim, trimHi, trimSh } = getRarityTrim(spec.rarity);
-    // Crimped top notches
+    // Crimped top notches with alternating sheen
     rect(ctx, 5, 2, 20, 4, out);
     for (let sx = 6; sx < 24; sx += 2) {
-      rect(ctx, sx, 3, 1, 2, '#f5deb3');
-      rect(ctx, sx + 1, 3, 1, 2, '#d6b47c');
+      rect(ctx, sx, 3, 1, 2, '#fff3cf');
+      rect(ctx, sx + 1, 3, 1, 2, '#c8a165');
     }
-    // Main linen/parchment seed pouch
+    // Subtle foil tear-line beneath crimp
+    rect(ctx, 5, 5, 20, 1, '#a98249');
+    // Main linen/parchment seed pouch with subtle fold shading
     bevel(ctx, 4, 5, 22, 23, '#f7e6c4', '#fffbeb', '#c7a46c', out);
-    // Subtle kraft weave speckles
-    for (let y = 11; y <= 25; y += 3) {
-      px(ctx, 7 + (y % 2), y, '#e6c893');
-      px(ctx, 21 - (y % 2), y + 1, '#d4b077');
+    rect(ctx, 5, 6, 2, 21, '#eed6a7');
+    rect(ctx, 23, 6, 2, 21, '#dfc088');
+    // Stitched side seams
+    for (let y = 7; y <= 25; y += 3) {
+      px(ctx, 5, y, '#9b7440');
+      px(ctx, 24, y, '#9b7440');
     }
-    // Rarity-tinted label header & botanical corner pips
+    // Kraft weave speckles
+    for (let y = 12; y <= 25; y += 4) {
+      px(ctx, 8 + (y % 2), y, '#e6c893');
+      px(ctx, 20 - (y % 2), y + 1, '#d4b077');
+    }
+    // Glossy rarity-tinted label header with specular top sheen
     bevel(ctx, 6, 7, 18, 4, trim, trimHi, trimSh, out);
+    rect(ctx, 7, 7, 16, 1, '#ffffff');
     px(ctx, 7, 8, '#ffffff');
     px(ctx, 22, 8, '#ffffff');
-    // Framed inner emblem card
-    rect(ctx, 7, 12, 16, 13, '#2d1c10');
-    rect(ctx, 8, 13, 14, 11, '#102218');
-    drawCropProduceCore30(ctx, spec, 15, 19, 0.44, out);
-    // Tiny sprout mark at bottom-right corner
-    px(ctx, 21, 24, '#4ade80');
-    px(ctx, 20, 23, '#86efac');
+    // Framed inner botanical emblem card with vignette border
+    rect(ctx, 6, 12, 18, 13, out);
+    rect(ctx, 7, 13, 16, 11, '#1b3526');
+    rect(ctx, 8, 14, 14, 9, '#0f2218');
+    // Subtle grounded shadow inside emblem card behind crest
+    rect(ctx, 11, 21, 8, 2, '#07130d');
+    drawCropProduceCore30(ctx, spec, 15, 18, 0.44, out);
+    // Crisp twin-leaf sprout stamp at bottom-right corner
+    px(ctx, 21, 24, '#14532d');
+    px(ctx, 21, 23, '#4ade80');
+    px(ctx, 20, 22, '#86efac');
+    px(ctx, 22, 22, '#22c55e');
     return true;
   }
 
   if (isCropBlock(itemId)) {
-    // Rich Ripe Harvested Crop Bed Block (furrowed dark loam + layered foliage + harvestable produce)
+    // Upgraded Sculpted Dark-Loam Crop Bed Block matching full-scale in-world crop beds
     const leaves = getLeafPalette(spec);
-    // Sculpted loamy soil bed at bottom (y=21..29)
-    bevel(ctx, 1, 21, 28, 8, '#5a351b', '#8d5932', '#331c0d', out);
-    rect(ctx, 3, 23, 24, 1, '#3b2110');
-    rect(ctx, 4, 26, 22, 1, '#3b2110');
-    px(ctx, 7, 24, '#a6744c');
-    px(ctx, 19, 25, '#a6744c');
-    px(ctx, 24, 23, '#7c4d2b');
+    // Crisp dark outline + tiered dark-loam bed (y=21..29)
+    bevel(ctx, 1, 21, 28, 8, '#4f2e17', '#80502a', '#2d180b', out);
+    rect(ctx, 3, 22, 24, 1, '#6d4425');
+    rect(ctx, 2, 25, 26, 2, '#3a2110');
+    // Clod/pebble micro-texture & root-grip shadow
+    rect(ctx, 6, 23, 2, 1, '#261409');
+    rect(ctx, 18, 26, 3, 1, '#261409');
+    px(ctx, 11, 24, '#9a6840');
+    px(ctx, 23, 24, '#8d5932');
+    rect(ctx, 11, 21, 8, 1, '#261409');
 
     if (spec.archetype === 'root') {
-      // Lush leafy crown + 2 plump root shoulders poking out of the soil
-      disc(ctx, 9, 13, 4.5, leaves.mid, leaves.bright, leaves.dark, out, false);
-      disc(ctx, 21, 13, 4.5, leaves.mid, leaves.bright, leaves.dark, out, false);
-      disc(ctx, 15, 10, 5.2, leaves.bright, leaves.tip, leaves.mid, out, false);
+      // Feathered 3-tone leafy crown + twin plump root shoulders poking from cracked soil
+      disc(ctx, 9, 13, 4.6, leaves.mid, leaves.bright, leaves.dark, out, false);
+      disc(ctx, 21, 13, 4.6, leaves.mid, leaves.bright, leaves.dark, out, false);
+      disc(ctx, 15, 9.5, 5.4, leaves.bright, leaves.tip, leaves.mid, out, false);
       drawCropProduceCore30(ctx, spec, 10, 19, 0.46, out);
       drawCropProduceCore30(ctx, spec, 20, 19, 0.46, out);
     } else if (spec.archetype === 'stalk') {
-      // Twin upright stalks with blades & produce
-      rect(ctx, 8, 6, 3, 16, leaves.dark);
-      rect(ctx, 9, 6, 1, 16, leaves.bright);
-      rect(ctx, 19, 5, 3, 17, leaves.dark);
-      rect(ctx, 20, 5, 1, 17, leaves.bright);
+      // Twin segmented stalks with internode rings, sweeping blades, and ripe produce
+      rect(ctx, 8, 5, 3, 17, leaves.dark);
+      rect(ctx, 9, 5, 1, 17, leaves.bright);
+      rect(ctx, 19, 4, 3, 18, leaves.dark);
+      rect(ctx, 20, 4, 1, 18, leaves.bright);
+      px(ctx, 8, 10, '#052e16');
+      px(ctx, 8, 16, '#052e16');
+      px(ctx, 19, 9, '#052e16');
+      px(ctx, 19, 15, '#052e16');
+      rect(ctx, 4, 13, 4, 2, leaves.mid);
+      rect(ctx, 22, 12, 4, 2, leaves.mid);
       drawCropProduceCore30(ctx, spec, 10, 12, 0.52, out);
       drawCropProduceCore30(ctx, spec, 20, 11, 0.52, out);
     } else if (spec.archetype === 'leafy') {
-      // Dense rosette bed
-      disc(ctx, 7, 17, 5.0, leaves.dark, leaves.mid, '#052e16', out, false);
-      disc(ctx, 23, 17, 5.0, leaves.dark, leaves.mid, '#052e16', out, false);
+      // Dense ruffled rosette bed with shadowed outer wrap leaves
+      disc(ctx, 7, 17, 5.2, leaves.dark, leaves.mid, '#052e16', out, false);
+      disc(ctx, 23, 17, 5.2, leaves.dark, leaves.mid, '#052e16', out, false);
       drawCropProduceCore30(ctx, spec, 15, 16, 0.72, out);
     } else if (spec.archetype === 'ground') {
-      // Creeping floor vines + large ground fruit sitting firmly on soil
-      line30(ctx, 3, 21, 27, 21, leaves.mid, 2);
-      disc(ctx, 6, 18, 3.6, leaves.mid, leaves.bright, leaves.dark, out, false);
-      disc(ctx, 24, 18, 3.6, leaves.mid, leaves.bright, leaves.dark, out, false);
+      // Lush creeping floor vines + curling tendrils + full ground fruit
+      line30(ctx, 2, 21, 28, 21, leaves.dark, 2);
+      line30(ctx, 3, 20, 27, 20, leaves.mid, 1);
+      disc(ctx, 6, 18, 3.8, leaves.mid, leaves.bright, leaves.dark, out, false);
+      disc(ctx, 24, 18, 3.8, leaves.mid, leaves.bright, leaves.dark, out, false);
+      px(ctx, 3, 16, leaves.tip);
+      px(ctx, 26, 16, leaves.tip);
       drawCropProduceCore30(ctx, spec, 15, 16, 0.74, out);
     } else {
-      // Bush & Vine: layered fruiting shrub with wooden trellis stake
+      // Bush & Vine: layered fruiting shrub with wooden trellis stake & crossbar lashing
       if (spec.archetype === 'vine') {
-        rect(ctx, 14, 4, 2, 18, '#78350f');
+        rect(ctx, 14, 3, 2, 19, '#5c2d0e');
+        rect(ctx, 15, 3, 1, 18, '#8b4d22');
+        rect(ctx, 8, 9, 14, 2, '#451a03');
       }
       disc(ctx, 9, 14, 5.5, leaves.dark, leaves.mid, '#052e16', out, false);
       disc(ctx, 21, 14, 5.5, leaves.dark, leaves.mid, '#052e16', out, false);
@@ -564,11 +593,23 @@ export function drawCrop30Sprite(
   }
 
   if (isCropItem(itemId)) {
-    // Full 30x30 High-Detail Harvested Produce Sprite
-    drawCropProduceCore30(ctx, spec, 15, 16, 1.0, out);
-    if (spec.rarity === 'legendary') {
+    // Full 30x30 High-Detail Harvested Produce Sprite with grounded oval shadow & rarity polish
+    oval(ctx, 15, 25, 7.5, 2.2, '#0c121e', '#1a2436', '#05080f', '#05080f', false);
+    drawCropProduceCore30(ctx, spec, 15, 15, 1.0, out);
+    if (spec.rarity === 'rare' || spec.rarity === 'epic') {
+      px(ctx, 5, 6, spec.rarity === 'epic' ? '#e9d5ff' : '#bae6fd');
+    } else if (spec.rarity === 'legendary') {
+      // Twin plus-shaped sparkles for legendary produce
       px(ctx, 4, 5, '#fef08a');
-      px(ctx, 25, 6, '#a7f3d0');
+      px(ctx, 4, 4, '#fef9c3');
+      px(ctx, 4, 6, '#fef9c3');
+      px(ctx, 3, 5, '#fef9c3');
+      px(ctx, 5, 5, '#fef9c3');
+      px(ctx, 25, 7, '#a7f3d0');
+      px(ctx, 25, 6, '#ecfdf5');
+      px(ctx, 25, 8, '#ecfdf5');
+      px(ctx, 24, 7, '#ecfdf5');
+      px(ctx, 26, 7, '#ecfdf5');
     }
     return true;
   }

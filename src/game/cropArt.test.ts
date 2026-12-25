@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { CROP_SPECS } from './catalog.ts';
 import {
   computeContinuousCropScale,
+  drawCrop30Sprite,
   drawPlantedCropStage,
   type CropGrowthStageName,
 } from './cropArt.ts';
@@ -114,6 +115,19 @@ describe('drawPlantedCropStage', () => {
             assert.equal(spriteCalls, 0, 'Planted crops should render tilled furrow + seeds, not raw inventory icon');
           }
         }
+      }
+    }
+  });
+});
+
+describe('drawCrop30Sprite', () => {
+  it('renders all 20 crops across seed, block, and harvested produce variants', () => {
+    for (const spec of CROP_SPECS) {
+      for (const itemId of [spec.seedId, spec.blockId, spec.cropItemId]) {
+        const mock = createMockCtx();
+        const handled = drawCrop30Sprite(mock.ctx, itemId);
+        assert.equal(handled, true, `Expected drawCrop30Sprite to handle itemId ${itemId} (${spec.name})`);
+        assert.ok(mock.fillRectCount > 20, `Expected rich pixel output for ${spec.name} itemId ${itemId}`);
       }
     }
   });
