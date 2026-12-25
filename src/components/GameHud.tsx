@@ -84,6 +84,8 @@ import {
   POND_BAIT_SPECS,
   WATERING_CAN_MAX_CHARGES,
   isPondRodItemId,
+  isRodUpgradeReady,
+  type RodMkRank,
 } from '../game/pondCatalog.ts';
 import { isHomeworldV2 } from '../game/homeworld.ts';
 import type { WorldState } from '../game/worldGen.ts';
@@ -1550,6 +1552,34 @@ export const GameHud: React.FC<GameHudProps> = ({
                       referrerPolicy="no-referrer"
                     />
                   )}
+                  {isPondRodItemId(effectiveId) && (() => {
+                    const rodLv = Math.max(1, Math.min(10, invSlot?.rodLevel ?? 1));
+                    const rodMk = Math.max(1, Math.min(5, invSlot?.rodUpgradeRank ?? 1)) as RodMkRank;
+                    const roman = ['I', 'II', 'III', 'IV', 'V'][rodMk - 1] ?? 'I';
+                    const ready = isRodUpgradeReady(rodLv, rodMk);
+                    return (
+                      <>
+                        <span
+                          className={`pointer-events-none absolute bottom-[2px] left-[2px] px-[3px] py-[0.5px] rounded-[2px] text-[6.5px] font-mono-num font-black leading-none border ${
+                            rodMk >= 5
+                              ? 'bg-[#3b2905]/95 text-[#fde047] border-[#facc15]/80'
+                              : 'bg-[#081224]/92 text-[#7dd3fc] border-[#38bdf8]/55'
+                          }`}
+                        >
+                          Mk {roman}
+                        </span>
+                        <span className="pointer-events-none absolute top-[2px] right-[2px] px-[2.5px] py-[0.5px] rounded-[2px] bg-[#081224]/90 text-[6.5px] font-mono-num font-bold text-[#cbd5e1] leading-none">
+                          L{rodLv}
+                        </span>
+                        {ready && (
+                          <span
+                            title="Masterwork Upgrade Ready at Fishing Station!"
+                            className="pointer-events-none absolute top-[2px] left-[2px] w-2 h-2 rounded-full bg-[#34d399] border border-[#052e16] animate-pulse shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+                          />
+                        )}
+                      </>
+                    );
+                  })()}
                   {qty !== null && !hasDurability && (
                     <span
                       data-testid={`hotbar-item-qty-${idx + 1}`}

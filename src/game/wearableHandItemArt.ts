@@ -1744,7 +1744,8 @@ export function drawEquippedHandItemOnFrontHand(
   itemId: number,
   pose: ComputedWornHandToolPose,
   gauntletStyle: WornHandGauntletStyle,
-  nowMs: number
+  nowMs: number,
+  rodMkRank?: number
 ): void {
   const spec = getWornHandItemSpec(itemId);
   if (!spec) return;
@@ -1872,6 +1873,37 @@ export function drawEquippedHandItemOnFrontHand(
     ctx.fillRect(Math.round(tipRelX - 1), Math.round(tipRelY - 3), 2, 6);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(Math.round(tipRelX * 0.55), Math.round(tipRelY - 1), 2, 2);
+  }
+
+  // 2b. Masterwork Mk IV-V shimmer VFX on held Pond Rods
+  if (spec.category === 'rod' && rodMkRank && rodMkRank >= 4) {
+    if (rodMkRank >= 5) {
+      const orbit = nowMs * 0.0072;
+      const haloAlpha = (0.35 + Math.sin(nowMs * 0.008) * 0.2).toFixed(2);
+      ctx.fillStyle = `rgba(253, 224, 71, ${haloAlpha})`;
+      ctx.beginPath();
+      ctx.arc(Math.round(tipRelX), Math.round(tipRelY), 5, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 2; i++) {
+        const ang = orbit + i * Math.PI;
+        const mx = Math.round(tipRelX + Math.cos(ang) * 6);
+        const my = Math.round(tipRelY + Math.sin(ang) * 5);
+        ctx.fillStyle = i === 0 ? '#fef08a' : '#f472b6';
+        ctx.fillRect(mx - 1, my - 1, 2, 2);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(tipRelX - 1), Math.round(tipRelY - 1), 2, 2);
+    } else {
+      const pulse = Math.sin(nowMs * 0.0075);
+      if (pulse > 0.2) {
+        const alpha = (0.55 + pulse * 0.35).toFixed(2);
+        ctx.fillStyle = `rgba(165, 243, 252, ${alpha})`;
+        ctx.fillRect(Math.round(tipRelX - 3), Math.round(tipRelY - 1), 6, 2);
+        ctx.fillRect(Math.round(tipRelX - 1), Math.round(tipRelY - 3), 2, 6);
+        ctx.fillStyle = '#f0f9ff';
+        ctx.fillRect(Math.round(tipRelX - 1), Math.round(tipRelY - 1), 2, 2);
+      }
+    }
   }
 
   ctx.restore();

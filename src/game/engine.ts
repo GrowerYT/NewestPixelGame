@@ -392,7 +392,7 @@ export interface EngineCallbacks {
   onPickupDrop?: (dropId: string, x?: number, y?: number) => void;
   onInspectTile?: (info: TileInspectInfo | null) => void;
   onCoordsChange?: (tx: number, ty: number) => void;
-  onCastFishing?: (tx: number, ty: number, rodItemId: number, baitItemId: number | null) => void;
+  onCastFishing?: (tx: number, ty: number, rodItemId: number, baitItemId: number | null, inHotspot?: boolean) => void;
   onFishingEarlyCancel?: () => void;
   onFishingActionPress?: () => void;
   onUseConsumable?: (itemId: number, tx?: number, ty?: number) => void;
@@ -1612,9 +1612,58 @@ export class BlockgroveEngine {
   }
 
   private localRodMkRank: RodMkRank = 1;
+  private pondHotspots: Array<{ tx: number; ty: number; expiresAtMs: number }> = [];
+  private nextHotspotScanMs = 0;
 
   public setLocalRodMkRank(mkRank?: number) {
     this.localRodMkRank = Math.max(1, Math.min(5, Math.floor(mkRank || 1))) as RodMkRank;
+  }
+
+  public isPondHotspotAt(tx: number, ty: number): boolean {
+    return this.pondHotspots.some((h) => h.tx === tx && h.ty === ty);
+  }
+
+  public consumePondHotspotAt(tx: number, ty: number): void {
+    const prevLen = this.pondHotspots.length;
+    this.pondHotspots = this.pondHotspots.filter((h) => !(h.tx === tx && h.ty === ty));
+    if (this.pondHotspots.length < prevLen) {
+      this.nextHotspotScanMs = 0;
+    }
+  }
+
+  private refreshPondHotspots(nowMs: number): void {
+    this.pondHotspots = this.pondHotspots.filter(
+      (h) =>
+        h.expiresAtMs > nowMs &&
+        inBoundsWorld(this.world, h.tx, h.ty) &&
+        this.world.fg[tileIndexIn(this.world, h.tx, h.ty)] === ITEM_IDS.POND_WATER
+    );
+    if (nowMs < this.nextHotspotScanMs) return;
+    this.nextHotspotScanMs = nowMs + 5000;
+
+    const surfaceTiles: Array<{ tx: number; ty: number }> = [];
+    const ww = this.world.width;
+    const wh = this.world.height;
+    for (let ty = 1; ty < wh; ty++) {
+      for (let tx = 0; tx < ww; tx++) {
+        const idx = ty * ww + tx;
+        if (this.world.fg[idx] !== ITEM_IDS.POND_WATER) continue;
+        if (this.world.fg[(ty - 1) * ww + tx] === ITEM_IDS.POND_WATER) continue;
+        surfaceTiles.push({ tx, ty });
+      }
+    }
+    if (surfaceTiles.length === 0) {
+      this.pondHotspots = [];
+      return;
+    }
+    const maxHotspots = Math.min(3, Math.max(1, Math.floor(surfaceTiles.length / 8)));
+    let guard = 0;
+    while (this.pondHotspots.length < maxHotspots && guard < 24) {
+      guard += 1;
+      const pick = surfaceTiles[Math.floor(Math.random() * surfaceTiles.length)];
+      if (this.pondHotspots.some((h) => h.tx === pick.tx && h.ty === pick.ty)) continue;
+      this.pondHotspots.push({ tx: pick.tx, ty: pick.ty, expiresAtMs: nowMs + 45_000 });
+    }
   }
 
   /**
@@ -2242,6 +2291,8 @@ export class BlockgroveEngine {
     this.world.coreTokens = this.world.coreTokens ?? 0;
     this.tileAnims.clear();
     this.popups = [];
+    this.pondHotspots = [];
+    this.nextHotspotScanMs = 0;
     ensureFluidArrays(this.world);
 
     this.terrainChunks.syncWorld(this.world.name, worldWidth(this.world), worldHeight(this.world));
@@ -3408,7 +3459,13 @@ export class BlockgroveEngine {
       }
       this.punchTimer = 0.45;
       this.body.facing = hitTarget.tx * TILE_SIZE + TILE_SIZE * 0.5 >= this.body.x + PLAYER_WIDTH * 0.5 ? 1 : -1;
-      this.callbacks.onCastFishing?.(hitTarget.tx, hitTarget.ty, activeRodId, baitId);
+      this.callbacks.onCastFishing?.(
+        hitTarget.tx,
+        hitTarget.ty,
+        activeRodId,
+        baitId,
+        this.isPondHotspotAt(hitTarget.tx, hitTarget.ty)
+      );
       return;
     }
 
@@ -5808,6 +5865,45 @@ export class BlockgroveEngine {
         }
       }
 
+      // Dynamic shimmering pond hotspots on surface POND_WATER tiles
+      this.refreshPondHotspots(nowMs);
+      for (let i = 0; i < this.pondHotspots.length; i++) {
+        const spot = this.pondHotspots[i];
+        const sx = spot.tx * TILE_SIZE + TILE_SIZE * 0.5 - cx;
+        const sy = spot.ty * TILE_SIZE + TILE_SIZE * 0.42 - cy;
+        if (sx < -48 || sx > viewW + 48 || sy < -48 || sy > viewH + 48) continue;
+        const phase = nowMs * 0.0028 + i * 2.1;
+        ctx.save();
+        for (let r = 0; r < 2; r++) {
+          const ringP = (phase + r * 0.5) % 1;
+          const rx = 5 + ringP * 11;
+          const ry = 2.2 + ringP * 4.4;
+          ctx.globalAlpha = (1 - ringP) * 0.65;
+          ctx.strokeStyle = r === 0 ? '#fde047' : '#67e8f9';
+          ctx.lineWidth = r === 0 ? 1.5 : 1.1;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Soft surface glow
+        const pulse = 0.22 + Math.sin(nowMs * 0.006 + i * 1.7) * 0.1;
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 8, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Rising sparkle motes
+        for (let m = 0; m < 3; m++) {
+          const mp = (nowMs * 0.0009 + m * 0.37 + i * 0.5) % 1;
+          const mx = sx + Math.sin(mp * Math.PI * 2 + m * 2.1) * (6 + m * 2);
+          const my = sy - 2 - mp * 16;
+          ctx.globalAlpha = Math.sin(mp * Math.PI) * 0.9;
+          ctx.fillStyle = m % 2 === 0 ? '#fef9c3' : '#a5f3fc';
+          ctx.fillRect(Math.round(mx), Math.round(my), 2, 2);
+        }
+        ctx.restore();
+      }
+
       // Highlighted 2-block surface water tiles with animated pixel-art fish hook icon
       // Shown ONLY when a Fishing Rod is both worn in Hand AND selected in Slot 1 during IDLE_READY.
       if (this.localFishingPhase === 'IDLE_READY' && this.getActiveWornFishingRodId()) {
@@ -7047,6 +7143,7 @@ export class BlockgroveEngine {
       leanRad,
       fishingState,
       fishingYankProgress,
+      rodMkRank: this.localRodMkRank,
       equipped,
     });
   }

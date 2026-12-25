@@ -488,6 +488,22 @@ export function App() {
     engineRef.current?.setSelectedItem(selectedItemId);
   }, [selectedItemId]);
 
+  // Keep equipped pond rod Mk rank synced with engine for live Mk IV-V shimmer VFX
+  useEffect(() => {
+    const equippedHandId = profile?.equipped?.hand;
+    const activeRodId = isPondRodItemId(selectedItemId)
+      ? selectedItemId
+      : equippedHandId && isPondRodItemId(equippedHandId)
+        ? equippedHandId
+        : null;
+    if (!activeRodId) {
+      engineRef.current?.setLocalRodMkRank(1);
+      return;
+    }
+    const rodSlot = profile?.inventory.find((s) => s.itemId === activeRodId && s.qty > 0);
+    engineRef.current?.setLocalRodMkRank(rodSlot?.rodUpgradeRank ?? 1);
+  }, [selectedItemId, profile?.equipped?.hand, profile?.inventory]);
+
   // Persist FPS/Hz HUD preference and immediately sync live metrics text when shown
   useEffect(() => {
     writeBoolPref(STORAGE_KEYS.showFpsHz, showFpsHz);
@@ -624,7 +640,7 @@ export function App() {
           setFrameMetrics(metrics);
         }
       },
-      onCastFishing: (tx, ty, rodItemId, baitItemId) => {
+      onCastFishing: (tx, ty, rodItemId, baitItemId, inHotspotArg) => {
         const ctrl = fishingControllerRef.current;
         if (!ctrl) return;
         const curProfile = profileRef.current;
@@ -644,7 +660,10 @@ export function App() {
             payload: { baitItemId: effectiveBaitId },
           });
         }
-        const inHotspot = Math.random() < 0.25;
+        const inHotspot = Boolean(inHotspotArg);
+        if (inHotspot) {
+          showToast('Shimmering Hotspot! (-40% Wait · +Rare/Weight)');
+        }
         const rodSlot = curProfile?.inventory.find((s) => s.itemId === rodItemId && s.qty > 0);
         const rodLevel = Math.max(1, Math.min(10, rodSlot?.rodLevel ?? 1));
         const rodMkRank = Math.max(1, Math.min(5, rodSlot?.rodUpgradeRank ?? 1)) as RodMkRank;
@@ -1430,6 +1449,9 @@ export function App() {
     const isPerfect = qualityScore >= PERFECT_CATCH_THRESHOLD;
     fishingAccuracyRef.current = { totalSec: 0, overlapSec: 0 };
     if (!cast) return;
+    if (cast.inHotspot) {
+      engineRef.current?.consumePondHotspotAt(cast.tx, cast.ty);
+    }
     socketRef.current?.send({
       type: 'tile_action',
       kind: 'pond_fish_catch',

@@ -27,7 +27,12 @@ const getFishSizeBadgeSpec = (_tier?: unknown): { label: string; badgeClass: str
 const getFishSpeciesProfile = (_id: number, _sys?: unknown): { minWeightGrams: number } | null => null;
 const getFishVisualScale = (_tier?: unknown): number => 1;
 const getIndividualFishGemValue = (_id: number, _w?: number, _v?: number, _sys?: unknown): number => 0;
-import { isPondFishItemId } from '../../game/pondCatalog.ts';
+import {
+  isPondFishItemId,
+  isPondRodItemId,
+  isRodUpgradeReady,
+  type RodMkRank,
+} from '../../game/pondCatalog.ts';
 import { formatHudNumber } from '../../game/format.ts';
 import type { InventorySlot, UserRole } from '../../game/network.ts';
 import { getItemIconUrl, type EquippedWearables } from '../../game/pixelArt.ts';
@@ -1082,6 +1087,32 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
           style={isFish ? { transform: `scale(${fishScale})` } : undefined}
           referrerPolicy="no-referrer"
         />
+
+        {isPondRodItemId(slot.itemId) && (() => {
+          const rodLv = Math.max(1, Math.min(10, slot.rodLevel ?? 1));
+          const rodMk = Math.max(1, Math.min(5, slot.rodUpgradeRank ?? 1)) as RodMkRank;
+          const roman = ['I', 'II', 'III', 'IV', 'V'][rodMk - 1] ?? 'I';
+          const ready = isRodUpgradeReady(rodLv, rodMk);
+          return (
+            <>
+              <span
+                className={`pointer-events-none absolute bottom-0.5 left-0.5 px-1 rounded-[2px] text-[7px] font-mono-num font-black leading-tight border ${
+                  rodMk >= 5
+                    ? 'bg-[#3b2905]/95 text-[#fde047] border-[#facc15]/80'
+                    : 'bg-[#081224]/92 text-[#7dd3fc] border-[#38bdf8]/55'
+                }`}
+              >
+                Mk {roman}
+              </span>
+              {ready && (
+                <span
+                  title="Masterwork Upgrade Ready at Fishing Station!"
+                  className="pointer-events-none absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-[#34d399] border border-[#052e16] animate-pulse shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+                />
+              )}
+            </>
+          );
+        })()}
 
         {/* Top-Left: Hotbar #badge */}
         {assignedSlotNum !== null && (

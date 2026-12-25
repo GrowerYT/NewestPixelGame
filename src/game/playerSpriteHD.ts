@@ -947,6 +947,7 @@ export interface CharacterAnimParams {
   leanRad?: number;
   fishingState?: 'none' | 'hold' | 'reel' | 'yank';
   fishingYankProgress?: number;
+  rodMkRank?: number;
   equipped?: EquippedWearables;
   /** Renders the Default Player body in sculpted stone-grey statue tones for Mannequin blocks */
   statueGrey?: boolean;
@@ -3316,7 +3317,8 @@ export function drawModularCharacter(
       rig.equippedHandItemId,
       rig.wornHandPose,
       resolveWornHandGauntletStyle(equipped?.torso),
-      effectiveNowMs
+      effectiveNowMs,
+      params.rodMkRank
     );
   } else if (rig.activeProp === 'pickaxe') {
     ctx.drawImage(parts.pickaxe, -2, 13);
