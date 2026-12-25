@@ -576,9 +576,127 @@ export function drawCrop30Sprite(
   return false;
 }
 
+export type CropGrowthStageName = 'planted' | 'sprout' | 'young' | 'developing' | 'mature';
+
 /**
- * Draws the in-world 5-stage animated crop growth sprite (planted -> sprout -> young -> developing -> mature)
- * tailored to each crop's archetype, palette, wind sway, and applied Fertilizer indicator.
+ * Continuous micro-growth interpolation between the 5 crop stages.
+ * Growing stages remain strictly static (sway = 0); only mature harvest-ready plants animate.
+ */
+export function computeContinuousCropScale(
+  stage: CropGrowthStageName,
+  progress: number,
+  animNowMs = 0,
+  seedKey = 0
+): { stageScale: number; sway: number; bob: number } {
+  const p = Math.max(0, Math.min(1, progress));
+  let stageScale: number;
+  if (stage === 'planted') {
+    stageScale = 0.08 + (p / 0.1) * 0.1;
+  } else if (stage === 'sprout') {
+    const local = Math.max(0, Math.min(1, (p - 0.1) / 0.2));
+    stageScale = 0.22 + local * 0.18;
+  } else if (stage === 'young') {
+    const local = Math.max(0, Math.min(1, (p - 0.3) / 0.3));
+    stageScale = 0.44 + local * 0.24;
+  } else if (stage === 'developing') {
+    const local = Math.max(0, Math.min(1, (p - 0.6) / 0.4));
+    stageScale = 0.72 + local * 0.24;
+  } else {
+    stageScale = 1.0;
+  }
+
+  if (stage !== 'mature') {
+    return { stageScale: Math.min(1, stageScale), sway: 0, bob: 0 };
+  }
+  const sway = Math.round(Math.sin(animNowMs * 0.0026 + seedKey) * 1.8);
+  const bob = Math.round(Math.sin(animNowMs * 0.0044 + seedKey * 1.3) * 0.9);
+  return { stageScale: 1.0, sway, bob };
+}
+
+/**
+ * Shared Harvest-Ready aura for both mature soil-sown crops and mature planted trees/plants:
+ * soft ground-level glow, warm rim shimmer pixels, and staggered rising sparkle motes.
+ */
+export function drawHarvestReadyAura(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  canopyTopY: number,
+  width: number,
+  animNowMs: number,
+  seedKey: number,
+  accentColor: string,
+  isLegendary: boolean,
+  scale: number
+): void {
+  const pulse = (Math.sin(animNowMs * 0.0045 + seedKey) + 1) * 0.5;
+  const glowColor = isLegendary ? '#fbbf24' : accentColor;
+  const r = Math.max(10, Math.round(width * 0.55));
+
+  ctx.save();
+  // Soft warm ground-level glow
+  ctx.globalAlpha = 0.14 + pulse * 0.1;
+  ctx.fillStyle = glowColor;
+  const gw = Math.round(width * 0.92);
+  const gh = Math.max(4, Math.round(7 * scale));
+  ctx.fillRect(Math.round(cx - gw * 0.5), Math.round(baseY - gh * 0.5), gw, gh);
+  ctx.globalAlpha = 0.08 + pulse * 0.06;
+  ctx.fillRect(Math.round(cx - gw * 0.62), Math.round(baseY - gh * 0.3), Math.round(gw * 1.24), Math.max(3, Math.round(gh * 0.6)));
+
+  // Warm rim shimmer dots hugging upper crown
+  const shimmer = (Math.sin(animNowMs * 0.0065 + seedKey * 1.7) + 1) * 0.5;
+  if (shimmer > 0.25) {
+    ctx.globalAlpha = 0.55 + shimmer * 0.35;
+    ctx.fillStyle = isLegendary ? '#fef08a' : '#fffbeb';
+    const rimSz = Math.max(1, Math.round(2 * scale));
+    ctx.fillRect(Math.round(cx - r * 0.45), Math.round(canopyTopY + 1), rimSz, rimSz);
+    ctx.fillRect(Math.round(cx + r * 0.3), Math.round(canopyTopY + Math.round(3 * scale)), rimSz, rimSz);
+  }
+
+  // 3 staggered rising plus-shaped pixel sparkle motes
+  const height = Math.max(18, baseY - canopyTopY);
+  for (let i = 0; i < 3; i++) {
+    const phase = ((animNowMs * 0.00055 + seedKey * 0.23 + i * 0.33) % 1 + 1) % 1;
+    const my = Math.round(baseY - 6 * scale - phase * (height + 10 * scale));
+    const mx = Math.round(cx + (i - 1) * width * 0.3 + Math.sin(phase * Math.PI * 2 + i) * 3 * scale);
+    const alpha = Math.sin(phase * Math.PI) * 0.88;
+    if (alpha <= 0.1) continue;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = i === 1 || isLegendary ? '#fef08a' : '#ffffff';
+    const arm = Math.max(1, Math.round(1.5 * scale));
+    ctx.fillRect(mx, my - arm, 1, arm * 2 + 1);
+    ctx.fillRect(mx - arm, my, arm * 2 + 1, 1);
+  }
+  ctx.restore();
+}
+
+function drawPixelFruit(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  fill: string,
+  shade: string,
+  shine: string
+): void {
+  const s = Math.max(3, Math.round(size));
+  const ix = Math.round(x);
+  const iy = Math.round(y);
+  ctx.fillStyle = '#121822';
+  ctx.fillRect(ix - 1, iy, s + 2, s);
+  ctx.fillRect(ix, iy - 1, s, s + 2);
+  ctx.fillStyle = shade;
+  ctx.fillRect(ix, iy, s, s);
+  ctx.fillStyle = fill;
+  ctx.fillRect(ix, iy, Math.max(2, s - 1), Math.max(2, s - 1));
+  ctx.fillStyle = shine;
+  ctx.fillRect(ix + 1, iy + 1, Math.max(1, Math.floor(s * 0.34)), Math.max(1, Math.floor(s * 0.34)));
+}
+
+/**
+ * Draws the in-world 5-stage full-scale crop growth sprite (planted -> sprout -> young -> developing -> mature)
+ * tailored to each crop's archetype, palette, continuous growth interpolation, fertilizer mineral FX,
+ * static crisp growing frames, and rich harvest-ready aura & produce.
  */
 export function drawPlantedCropStage(
   ctx: CanvasRenderingContext2D,
@@ -587,241 +705,400 @@ export function drawPlantedCropStage(
   sy: number,
   animNowMs: number,
   wallNowMs: number,
-  getTileSprite: (itemId: number) => HTMLCanvasElement
+  _getTileSprite: (itemId: number) => HTMLCanvasElement
 ): void {
   const spec = getCropSpec(plant.seedId);
-  const { stage } = getPlantGrowthState(plant, wallNowMs);
+  const { stage, progress } = getPlantGrowthState(plant, wallNowMs);
   const scale = TILE_SIZE / 48;
-  const sway = Math.round(
-    Math.sin(animNowMs * 0.0026 + plant.x * 0.73 + plant.y * 0.31) * (stage === 'mature' ? 2.4 : 1.2)
-  );
+  const seedKey = plant.x * 0.73 + plant.y * 0.31;
+  const { stageScale, sway, bob } = computeContinuousCropScale(stage, progress, animNowMs, seedKey);
+  const isMature = stage === 'mature';
+  const isDev = stage === 'developing';
+  const isYoung = stage === 'young';
+
   const primary = spec?.colorPrimary ?? '#22c55e';
   const secondary = spec?.colorSecondary ?? '#15803d';
   const accent = spec?.colorAccent ?? '#bbf7d0';
-  const leaves = spec
+  const baseLeaves = spec
     ? getLeafPalette(spec)
     : { dark: '#14532d', mid: '#16a34a', bright: '#4ade80', tip: '#bbf7d0' };
+  // Subtle vibrancy boost when fertilized
+  const leaves = plant.fertilizerKind
+    ? {
+        dark: baseLeaves.dark,
+        mid: baseLeaves.mid,
+        bright: mixHex(baseLeaves.bright, plant.fertilizerKind === 'speed' ? '#6ee7b7' : '#fde047', 0.18),
+        tip: mixHex(baseLeaves.tip, '#fef9c3', 0.2),
+      }
+    : baseLeaves;
   const archetype = spec?.archetype ?? 'bush';
+  const cx = sx + Math.round(TILE_SIZE * 0.5);
 
-  // Sculpted loamy soil mound shared base
-  const moundW = Math.round(38 * scale);
-  const moundH = Math.round(8 * scale);
+  // Full-tile sculpted soil bed (anchored cleanly inside horizontal tile bounds)
+  const moundW = Math.round(44 * scale);
+  const moundH = Math.round(10 * scale);
   const moundX = sx + Math.round((TILE_SIZE - moundW) / 2);
   const moundY = sy + TILE_SIZE - moundH - Math.round(1 * scale);
-  ctx.fillStyle = '#151b26';
-  ctx.fillRect(moundX - 1, moundY - 1, moundW + 2, moundH + 2);
-  ctx.fillStyle = '#5a351b';
-  ctx.fillRect(moundX, moundY, moundW, moundH);
-  ctx.fillStyle = plant.fertilizerKind === 'speed' ? '#10b981' : plant.fertilizerKind === 'yield' ? '#f59e0b' : '#8b5a2b';
-  ctx.fillRect(moundX + 2, moundY + 1, moundW - 4, Math.max(2, Math.round(2 * scale)));
-  ctx.fillStyle = '#3b2110';
-  ctx.fillRect(moundX + 3, moundY + moundH - Math.round(2 * scale), moundW - 6, Math.max(1, Math.round(2 * scale)));
 
+  // Crisp dark outline + tiered dark-loam sculpted bed
+  ctx.fillStyle = '#121822';
+  ctx.fillRect(moundX - 1, moundY, moundW + 2, moundH + 1);
+  ctx.fillRect(moundX + 2, moundY - 1, moundW - 4, moundH + 2);
+  // Base shadow loam
+  ctx.fillStyle = '#3a2110';
+  ctx.fillRect(moundX, moundY + Math.round(2 * scale), moundW, moundH - Math.round(2 * scale));
+  // Mid loam body
+  ctx.fillStyle = stage === 'planted' ? '#5c371c' : '#502e17';
+  ctx.fillRect(moundX + 1, moundY + 1, moundW - 2, moundH - Math.round(3 * scale));
+  // Ridge highlight + damp soil sheen
+  const ridgeColor =
+    plant.fertilizerKind === 'speed'
+      ? '#10b981'
+      : plant.fertilizerKind === 'yield'
+        ? '#f59e0b'
+        : '#80502a';
+  ctx.fillStyle = ridgeColor;
+  ctx.fillRect(moundX + 3, moundY + 1, moundW - 6, Math.max(2, Math.round(2 * scale)));
+  // Pebble / clod micro-texture
+  ctx.fillStyle = '#2d180b';
+  ctx.fillRect(moundX + Math.round(7 * scale), moundY + Math.round(6 * scale), Math.round(3 * scale), Math.round(2 * scale));
+  ctx.fillRect(moundX + Math.round(29 * scale), moundY + Math.round(5 * scale), Math.round(4 * scale), Math.round(2 * scale));
+  ctx.fillStyle = '#6d4425';
+  ctx.fillRect(moundX + Math.round(15 * scale), moundY + Math.round(4 * scale), Math.round(3 * scale), Math.round(2 * scale));
+  // Root-grip shadow once sprouted
+  if (stage !== 'planted') {
+    ctx.fillStyle = '#261409';
+    ctx.fillRect(cx - Math.round(6 * scale), moundY, Math.round(12 * scale), Math.round(2 * scale));
+  }
+
+  // Fertilizer mineral glint flecks in soil ridge
+  if (plant.fertilizerKind) {
+    const glint = plant.fertilizerKind === 'speed' ? '#6ee7b7' : '#fde047';
+    ctx.fillStyle = glint;
+    ctx.fillRect(moundX + Math.round(8 * scale), moundY + 1, Math.round(2 * scale), Math.round(2 * scale));
+    ctx.fillRect(moundX + Math.round(24 * scale), moundY + 1, Math.round(2 * scale), Math.round(2 * scale));
+    ctx.fillRect(moundX + Math.round(35 * scale), moundY + 2, Math.round(2 * scale), Math.round(2 * scale));
+  }
+
+  // === STAGE 1: PLANTED (tilled furrow + 3 tucked pixel-art seeds, NO raw inventory icon) ===
   if (stage === 'planted') {
-    const seedSize = Math.round(15 * scale);
-    ctx.drawImage(
-      getTileSprite(plant.seedId),
-      Math.round(sx + (TILE_SIZE - seedSize) * 0.5),
-      sy + TILE_SIZE - Math.round(17 * scale),
-      seedSize,
-      seedSize
-    );
-    const seedY = moundY - Math.round(2 * scale);
-    ctx.fillStyle = primary;
-    ctx.fillRect(sx + Math.round(18 * scale), seedY, Math.round(3 * scale), Math.round(3 * scale));
-    ctx.fillRect(sx + Math.round(27 * scale), seedY + 1, Math.round(3 * scale), Math.round(2 * scale));
+    const furrowY = moundY + Math.round(2 * scale);
+    ctx.fillStyle = '#261409';
+    ctx.fillRect(moundX + Math.round(6 * scale), furrowY, moundW - Math.round(12 * scale), Math.round(3 * scale));
+    const seedOffsets = [-10, 0, 10];
+    for (let i = 0; i < 3; i++) {
+      const sdx = cx + Math.round(seedOffsets[i] * scale);
+      const sdy = furrowY - Math.round((i === 1 ? 2 : 1) * scale);
+      const sw = Math.round((i === 1 ? 4 : 3) * scale);
+      const sh = Math.round(3 * scale);
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(sdx - 1, sdy - 1, sw + 2, sh + 2);
+      ctx.fillStyle = i === 1 ? primary : secondary;
+      ctx.fillRect(sdx, sdy, sw, sh);
+      ctx.fillStyle = accent;
+      ctx.fillRect(sdx, sdy, Math.max(1, Math.round(sw * 0.5)), Math.max(1, Math.round(sh * 0.5)));
+    }
+    if (plant.fertilizerKind) {
+      const pulse = (Math.sin(animNowMs * 0.006 + plant.x * 1.1) + 1) * 0.5;
+      if (pulse > 0.35) {
+        ctx.fillStyle = plant.fertilizerKind === 'speed' ? '#6ee7b7' : '#fde047';
+        ctx.fillRect(cx + Math.round((pulse - 0.5) * 20 * scale), moundY - Math.round((4 + pulse * 6) * scale), Math.max(1, Math.round(2 * scale)), Math.max(1, Math.round(2 * scale)));
+      }
+    }
     return;
   }
 
+  // === STAGE 2: SPROUT (static crisp archetype-aware cotyledon shoots) ===
   if (stage === 'sprout') {
-    const cx = sx + Math.round(24 * scale) + sway;
-    const baseStemY = moundY - Math.round(11 * scale);
-    ctx.fillStyle = '#151b26';
-    ctx.fillRect(cx - 2, baseStemY - 1, Math.round(5 * scale), Math.round(12 * scale));
+    const stemH = Math.round((10 + stageScale * 8) * scale);
+    const stemY = moundY - stemH;
+    ctx.fillStyle = '#121822';
+    ctx.fillRect(cx - 2, stemY - 1, Math.round(5 * scale), stemH + 2);
+    ctx.fillStyle = leaves.dark;
+    ctx.fillRect(cx - 1, stemY, Math.round(3 * scale), stemH);
     ctx.fillStyle = leaves.mid;
-    ctx.fillRect(cx - 1, baseStemY, Math.round(3 * scale), Math.round(11 * scale));
+    ctx.fillRect(cx - 1, stemY, Math.round(2 * scale), Math.max(2, stemH - 2));
 
     if (archetype === 'stalk') {
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(cx - Math.round(5 * scale), stemY - Math.round(5 * scale), Math.round(4 * scale), Math.round(8 * scale));
+      ctx.fillRect(cx + Math.round(2 * scale), stemY - Math.round(6 * scale), Math.round(4 * scale), Math.round(9 * scale));
       ctx.fillStyle = leaves.bright;
-      ctx.fillRect(cx - Math.round(4 * scale), baseStemY - Math.round(3 * scale), Math.round(3 * scale), Math.round(7 * scale));
-      ctx.fillRect(cx + Math.round(2 * scale), baseStemY - Math.round(4 * scale), Math.round(3 * scale), Math.round(8 * scale));
+      ctx.fillRect(cx - Math.round(4 * scale), stemY - Math.round(4 * scale), Math.round(2 * scale), Math.round(6 * scale));
+      ctx.fillRect(cx + Math.round(3 * scale), stemY - Math.round(5 * scale), Math.round(2 * scale), Math.round(7 * scale));
     } else if (archetype === 'ground') {
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(cx - Math.round(10 * scale), stemY + Math.round(3 * scale), Math.round(9 * scale), Math.round(6 * scale));
+      ctx.fillRect(cx + Math.round(2 * scale), stemY + Math.round(2 * scale), Math.round(9 * scale), Math.round(6 * scale));
       ctx.fillStyle = leaves.bright;
-      ctx.fillRect(cx - Math.round(8 * scale), baseStemY + Math.round(4 * scale), Math.round(7 * scale), Math.round(4 * scale));
-      ctx.fillRect(cx + Math.round(2 * scale), baseStemY + Math.round(3 * scale), Math.round(7 * scale), Math.round(4 * scale));
+      ctx.fillRect(cx - Math.round(9 * scale), stemY + Math.round(4 * scale), Math.round(7 * scale), Math.round(4 * scale));
+      ctx.fillRect(cx + Math.round(3 * scale), stemY + Math.round(3 * scale), Math.round(7 * scale), Math.round(4 * scale));
     } else {
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(cx - Math.round(8 * scale), stemY - Math.round(1 * scale), Math.round(7 * scale), Math.round(6 * scale));
+      ctx.fillRect(cx + Math.round(2 * scale), stemY, Math.round(7 * scale), Math.round(6 * scale));
       ctx.fillStyle = leaves.bright;
-      ctx.fillRect(cx - Math.round(6 * scale), baseStemY, Math.round(5 * scale), Math.round(4 * scale));
-      ctx.fillRect(cx + Math.round(2 * scale), baseStemY + 1, Math.round(5 * scale), Math.round(4 * scale));
-      ctx.fillStyle = accent;
-      ctx.fillRect(cx - Math.round(1 * scale), baseStemY - Math.round(2 * scale), Math.round(3 * scale), Math.round(2 * scale));
+      ctx.fillRect(cx - Math.round(7 * scale), stemY, Math.round(5 * scale), Math.round(4 * scale));
+      ctx.fillRect(cx + Math.round(3 * scale), stemY + 1, Math.round(5 * scale), Math.round(4 * scale));
+      ctx.fillStyle = leaves.tip;
+      ctx.fillRect(cx - Math.round(1 * scale), stemY - Math.round(3 * scale), Math.round(3 * scale), Math.round(2 * scale));
     }
     return;
   }
 
-  const isYoung = stage === 'young';
-  const isDev = stage === 'developing';
-  const isMature = stage === 'mature';
-  const stageScale = isYoung ? 0.56 : isDev ? 0.8 : 1.0;
+  // Track crown top for Harvest-Ready aura and READY! badge placement
+  let canopyTopY = moundY - Math.round(24 * scale);
 
+  // Draw soft aura behind mature crop so produce pops crisply in front
+  if (isMature) {
+    const estTop =
+      archetype === 'stalk' || archetype === 'vine'
+        ? moundY - Math.round(52 * scale)
+        : moundY - Math.round(36 * scale);
+    drawHarvestReadyAura(
+      ctx,
+      cx + Math.round(sway * 0.5),
+      moundY,
+      estTop,
+      Math.round(40 * scale),
+      animNowMs,
+      seedKey,
+      accent,
+      spec?.rarity === 'legendary',
+      scale
+    );
+  }
+
+  // === STAGES 3-5: BESPOKE FULL-SCALE ARCHETYPES ===
   if (archetype === 'root') {
-    const fanCount = isYoung ? 3 : 5;
+    const fanCount = isYoung ? 5 : 7;
+    let minY = moundY;
     for (let i = 0; i < fanCount; i++) {
       const offset = i - (fanCount - 1) / 2;
-      const fx = sx + Math.round(24 * scale + offset * 6 * stageScale * scale) + sway;
-      const fh = Math.round((13 + (2 - Math.abs(offset)) * 3) * stageScale * scale);
+      const fx = cx + Math.round(offset * 5.2 * stageScale * scale) + sway;
+      const fh = Math.round((16 + (3 - Math.abs(offset)) * 4.2) * stageScale * scale);
       const fy = moundY - fh;
-      ctx.fillStyle = '#151b26';
-      ctx.fillRect(fx - 3, fy - 1, Math.round(6 * scale), fh + 2);
+      if (fy < minY) minY = fy;
+      const fw = Math.round((i === Math.floor(fanCount / 2) ? 5 : 4) * scale);
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(fx - Math.round(fw * 0.5) - 1, fy - 1, fw + 2, fh + 2);
       ctx.fillStyle = i % 2 === 0 ? leaves.mid : leaves.dark;
-      ctx.fillRect(fx - 2, fy, Math.round(4 * scale), fh);
+      ctx.fillRect(fx - Math.round(fw * 0.5), fy, fw, fh);
       ctx.fillStyle = leaves.bright;
-      ctx.fillRect(fx - 1, fy, Math.round(2 * scale), Math.max(3, Math.round(fh * 0.55)));
+      ctx.fillRect(fx - Math.round(fw * 0.5) + 1, fy, Math.max(1, fw - 2), Math.max(3, Math.round(fh * 0.6)));
+      ctx.fillStyle = leaves.tip;
+      ctx.fillRect(fx - Math.round(fw * 0.5) + 1, fy, Math.max(1, fw - 2), Math.max(1, Math.round(2 * scale)));
     }
+    canopyTopY = minY;
+
     if (isDev || isMature) {
-      const rootW = Math.round((isMature ? 14 : 9) * scale);
-      const rootH = Math.round((isMature ? 8 : 5) * scale);
-      const rx = sx + Math.round((TILE_SIZE - rootW) / 2);
-      const ry = moundY - Math.round(rootH * 0.65);
-      ctx.fillStyle = '#151b26';
-      ctx.fillRect(rx - 1, ry - 1, rootW + 2, rootH + 2);
-      ctx.fillStyle = isMature ? primary : mixHex(primary, '#a3e635', 0.55);
+      const rootW = Math.round((isMature ? 18 : 11) * scale);
+      const rootH = Math.round((isMature ? 12 : 7) * scale);
+      const rx = cx - Math.round(rootW * 0.5);
+      const ry = moundY - Math.round(rootH * 0.62) + (isMature ? Math.round(bob * 0.4) : 0);
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(rx - 1, ry, rootW + 2, rootH);
+      ctx.fillRect(rx + 1, ry - 1, rootW - 2, rootH + 2);
+      ctx.fillStyle = isMature ? secondary : mixHex(secondary, '#a3e635', 0.45);
       ctx.fillRect(rx, ry, rootW, rootH);
+      ctx.fillStyle = isMature ? primary : mixHex(primary, '#a3e635', 0.45);
+      ctx.fillRect(rx + 1, ry + 1, rootW - 2, Math.max(2, rootH - 3));
+      // Specular crown shine
       ctx.fillStyle = accent;
-      ctx.fillRect(rx + 2, ry + 1, Math.max(2, Math.round(rootW * 0.45)), Math.max(2, Math.round(rootH * 0.4)));
+      ctx.fillRect(rx + 2, ry + 1, Math.max(2, Math.round(rootW * 0.4)), Math.max(2, Math.round(rootH * 0.35)));
     }
   } else if (archetype === 'leafy') {
-    const headW = Math.round((16 + stageScale * 20) * scale);
-    const headH = Math.round((10 + stageScale * 14) * scale);
-    const hx = sx + Math.round((TILE_SIZE - headW) / 2) + Math.round(sway * 0.5);
+    const headW = Math.round((20 + stageScale * 22) * scale);
+    const headH = Math.round((13 + stageScale * 21) * scale);
+    const hx = cx - Math.round(headW * 0.5) + Math.round(sway * 0.5);
     const hy = moundY - headH;
-    ctx.fillStyle = '#151b26';
-    ctx.fillRect(hx - 2, hy - 2, headW + 4, headH + 4);
+    canopyTopY = hy;
+
+    // Outer ruffled wrap leaves
+    ctx.fillStyle = '#121822';
+    ctx.fillRect(hx - 2, hy + 2, headW + 4, headH - 1);
+    ctx.fillRect(hx + 2, hy - 2, headW - 4, headH + 4);
     ctx.fillStyle = leaves.dark;
-    ctx.fillRect(hx, hy, headW, headH);
-    ctx.fillStyle = isMature ? primary : leaves.mid;
-    ctx.fillRect(hx + 3, hy + 2, Math.max(4, headW - 6), Math.max(4, headH - 4));
-    ctx.fillStyle = isMature ? accent : leaves.bright;
-    ctx.fillRect(hx + Math.round(headW * 0.25), hy + 3, Math.max(3, Math.round(headW * 0.5)), Math.max(2, Math.round(headH * 0.35)));
+    ctx.fillRect(hx, hy + 2, headW, headH - 2);
+    ctx.fillRect(hx + 2, hy, headW - 4, headH);
+    // Mid-tier overlapping leaves
+    ctx.fillStyle = isMature ? secondary : leaves.mid;
+    ctx.fillRect(hx + 3, hy + 2, Math.max(4, headW - 6), Math.max(4, headH - 5));
+    // Bright crinkled inner heart
+    ctx.fillStyle = isMature ? primary : leaves.bright;
+    ctx.fillRect(hx + Math.round(headW * 0.2), hy + 3, Math.max(4, Math.round(headW * 0.6)), Math.max(4, Math.round(headH * 0.6)));
+    ctx.fillStyle = isMature ? accent : leaves.tip;
+    ctx.fillRect(hx + Math.round(headW * 0.3), hy + 4, Math.max(3, Math.round(headW * 0.4)), Math.max(2, Math.round(headH * 0.3)));
+    // Center vein detail
     if (isDev || isMature) {
-      ctx.fillStyle = secondary;
-      ctx.fillRect(hx + Math.round(headW * 0.45), hy + Math.round(headH * 0.4), Math.round(3 * scale), Math.round(headH * 0.45));
+      ctx.fillStyle = leaves.dark;
+      ctx.fillRect(cx - 1 + Math.round(sway * 0.5), hy + Math.round(headH * 0.4), Math.round(2 * scale), Math.round(headH * 0.45));
     }
   } else if (archetype === 'stalk') {
-    const stalkH = Math.round((14 + stageScale * 20) * scale);
-    const stalkX = sx + Math.round(22 * scale) + sway;
+    // Tall upward-overflowing segmented culm (~1.35x tile height when mature)
+    const stalkH = Math.round((18 + stageScale * 34) * scale);
+    const stalkW = Math.round(5 * scale);
+    const stalkX = cx - Math.round(stalkW * 0.5) + sway;
     const stalkY = moundY - stalkH;
-    ctx.fillStyle = '#151b26';
-    ctx.fillRect(stalkX - 1, stalkY - 1, Math.round(6 * scale), stalkH + 2);
+    canopyTopY = stalkY - Math.round(10 * scale);
+
+    ctx.fillStyle = '#121822';
+    ctx.fillRect(stalkX - 1, stalkY - 1, stalkW + 2, stalkH + 2);
     ctx.fillStyle = leaves.dark;
-    ctx.fillRect(stalkX, stalkY, Math.round(4 * scale), stalkH);
+    ctx.fillRect(stalkX, stalkY, stalkW, stalkH);
     ctx.fillStyle = leaves.bright;
-    ctx.fillRect(stalkX + 1, stalkY + 1, Math.round(2 * scale), stalkH - 2);
-    const bladeW = Math.round((7 + stageScale * 6) * scale);
+    ctx.fillRect(stalkX + 1, stalkY + 1, Math.max(1, stalkW - 2), stalkH - 2);
+    // Internode rings
+    ctx.fillStyle = leaves.dark;
+    for (let ny = stalkY + Math.round(10 * scale); ny < moundY - 4; ny += Math.round(10 * scale)) {
+      ctx.fillRect(stalkX, ny, stalkW, Math.max(1, Math.round(2 * scale)));
+    }
+    // Sweeping arched leaf blades
+    const bladeW = Math.round((9 + stageScale * 8) * scale);
+    const bladeH = Math.round(4 * scale);
     ctx.fillStyle = leaves.mid;
-    ctx.fillRect(stalkX - bladeW, stalkY + Math.round(stalkH * 0.45), bladeW, Math.round(4 * scale));
-    ctx.fillRect(stalkX + Math.round(4 * scale), stalkY + Math.round(stalkH * 0.28), bladeW, Math.round(4 * scale));
+    ctx.fillRect(stalkX - bladeW, stalkY + Math.round(stalkH * 0.52), bladeW, bladeH);
+    ctx.fillRect(stalkX + stalkW, stalkY + Math.round(stalkH * 0.34), bladeW, bladeH);
+    ctx.fillStyle = leaves.bright;
+    ctx.fillRect(stalkX - bladeW + 1, stalkY + Math.round(stalkH * 0.52), Math.max(2, bladeW - 2), Math.max(1, bladeH - 2));
+    ctx.fillRect(stalkX + stalkW + 1, stalkY + Math.round(stalkH * 0.34), Math.max(2, bladeW - 2), Math.max(1, bladeH - 2));
+    // Plump ears / grain head / tassel
     if (isDev || isMature) {
-      const fSize = Math.round((isMature ? 10 : 6) * scale);
-      const fx = stalkX - Math.round((fSize - 4 * scale) / 2);
-      const fy = stalkY - Math.round(fSize * 0.5);
-      ctx.fillStyle = '#151b26';
-      ctx.fillRect(fx - 1, fy - 1, fSize + 2, fSize + 2);
-      ctx.fillStyle = isMature ? primary : '#bef264';
-      ctx.fillRect(fx, fy, fSize, fSize);
-      ctx.fillStyle = accent;
-      ctx.fillRect(fx + 1, fy + 1, Math.max(2, Math.round(fSize * 0.45)), Math.max(2, Math.round(fSize * 0.45)));
+      const fSize = Math.round((isMature ? 11 : 7) * scale);
+      const fx = stalkX - Math.round((fSize - stalkW) * 0.5);
+      const fy = stalkY - Math.round(fSize * 0.65) + (isMature ? bob : 0);
+      drawPixelFruit(ctx, fx, fy, fSize, isMature ? primary : '#bef264', isMature ? secondary : leaves.mid, accent);
+      if (isMature) {
+        drawPixelFruit(ctx, stalkX + stalkW + 1, stalkY + Math.round(stalkH * 0.22) + bob, Math.round(6 * scale), primary, secondary, accent);
+      }
     }
   } else if (archetype === 'ground') {
-    const vineSpan = Math.round((20 + stageScale * 18) * scale);
-    const vx = sx + Math.round((TILE_SIZE - vineSpan) / 2);
+    const vineSpan = Math.round((24 + stageScale * 18) * scale);
+    const vx = cx - Math.round(vineSpan * 0.5);
+    ctx.fillStyle = '#121822';
+    ctx.fillRect(vx - 1, moundY - Math.round(5 * scale), vineSpan + 2, Math.round(6 * scale));
     ctx.fillStyle = leaves.dark;
     ctx.fillRect(vx, moundY - Math.round(4 * scale), vineSpan, Math.round(4 * scale));
     ctx.fillStyle = leaves.bright;
-    ctx.fillRect(vx + 2, moundY - Math.round(6 * scale), Math.round(7 * scale), Math.round(4 * scale));
-    ctx.fillRect(vx + vineSpan - Math.round(9 * scale), moundY - Math.round(6 * scale), Math.round(7 * scale), Math.round(4 * scale));
+    ctx.fillRect(vx + 2, moundY - Math.round(7 * scale), Math.round(8 * scale), Math.round(5 * scale));
+    ctx.fillRect(vx + vineSpan - Math.round(10 * scale), moundY - Math.round(7 * scale), Math.round(8 * scale), Math.round(5 * scale));
+
     if (isYoung) {
+      canopyTopY = moundY - Math.round(12 * scale);
       ctx.fillStyle = '#fef08a';
-      ctx.fillRect(sx + Math.round(22 * scale), moundY - Math.round(8 * scale), Math.round(4 * scale), Math.round(4 * scale));
+      ctx.fillRect(cx - Math.round(2 * scale), moundY - Math.round(9 * scale), Math.round(4 * scale), Math.round(4 * scale));
     } else {
-      const fruitW = Math.round((isMature ? 20 : 12) * scale);
-      const fruitH = Math.round((isMature ? 17 : 10) * scale);
-      const fx = sx + Math.round((TILE_SIZE - fruitW) / 2);
-      const fy = moundY - fruitH - Math.round(1 * scale);
-      ctx.fillStyle = '#151b26';
-      ctx.fillRect(fx - 2, fy - 2, fruitW + 4, fruitH + 4);
+      const fruitW = Math.round((isMature ? 24 : 14) * scale);
+      const fruitH = Math.round((isMature ? 20 : 12) * scale);
+      const fx = cx - Math.round(fruitW * 0.5);
+      const fy = moundY - fruitH - Math.round(1 * scale) + (isMature ? Math.round(bob * 0.5) : 0);
+      canopyTopY = fy - Math.round(4 * scale);
+
+      // Ribbed plump gourd/melon
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(fx - 2, fy + 1, fruitW + 4, fruitH - 1);
+      ctx.fillRect(fx + 2, fy - 2, fruitW - 4, fruitH + 4);
       ctx.fillStyle = isMature ? secondary : '#3f6212';
       ctx.fillRect(fx, fy, fruitW, fruitH);
       ctx.fillStyle = isMature ? primary : '#84cc16';
       ctx.fillRect(fx + 2, fy + 2, Math.max(4, fruitW - 4), Math.max(4, fruitH - 4));
+      // Rib shadow lines
+      ctx.fillStyle = isMature ? shadeHex(secondary, 0.85) : '#365314';
+      ctx.fillRect(cx - Math.round(fruitW * 0.2), fy + 1, Math.round(2 * scale), fruitH - 2);
+      ctx.fillRect(cx + Math.round(fruitW * 0.16), fy + 1, Math.round(2 * scale), fruitH - 2);
+      // Stem cap + specular shine
+      ctx.fillStyle = leaves.dark;
+      ctx.fillRect(cx - Math.round(2 * scale), fy - Math.round(3 * scale), Math.round(4 * scale), Math.round(4 * scale));
       ctx.fillStyle = accent;
-      ctx.fillRect(fx + 3, fy + 2, Math.max(3, Math.round(fruitW * 0.35)), Math.max(2, Math.round(fruitH * 0.3)));
+      ctx.fillRect(fx + 3, fy + 2, Math.max(3, Math.round(fruitW * 0.28)), Math.max(2, Math.round(fruitH * 0.24)));
     }
   } else {
-    if (archetype === 'vine') {
-      const stakeH = Math.round((16 + stageScale * 18) * scale);
+    // VINE (wooden trellis) & BUSH (tiered scalloped 3-lobe canopy)
+    const isVine = archetype === 'vine';
+    if (isVine) {
+      const stakeH = Math.round((20 + stageScale * 30) * scale);
+      const stTop = moundY - stakeH;
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(cx - Math.round(3 * scale), stTop - 1, Math.round(6 * scale), stakeH + 2);
+      ctx.fillStyle = '#5c2d0e';
+      ctx.fillRect(cx - Math.round(2 * scale), stTop, Math.round(4 * scale), stakeH);
+      ctx.fillStyle = '#8b4d22';
+      ctx.fillRect(cx - Math.round(1 * scale), stTop + 1, Math.round(2 * scale), stakeH - 2);
+      // Crossbar lashing
       ctx.fillStyle = '#451a03';
-      ctx.fillRect(sx + Math.round(22 * scale), moundY - stakeH, Math.round(4 * scale), stakeH);
+      ctx.fillRect(cx - Math.round(10 * scale), stTop + Math.round(stakeH * 0.35), Math.round(20 * scale), Math.round(3 * scale));
     }
-    const bushW = Math.round((16 + stageScale * 22) * scale);
-    const bushH = Math.round((10 + stageScale * 19) * scale);
-    const bushX = sx + Math.round((TILE_SIZE - bushW) / 2) + sway;
-    const bushY = moundY - bushH;
 
-    ctx.fillStyle = '#151b26';
-    ctx.fillRect(bushX - 2, bushY - 2, bushW + 4, bushH + 4);
+    const bushW = Math.round((20 + stageScale * 22) * scale);
+    const bushH = Math.round((13 + stageScale * (isVine ? 26 : 21)) * scale);
+    const bushX = cx - Math.round(bushW * 0.5) + sway;
+    const bushY = moundY - bushH;
+    canopyTopY = bushY;
+
+    // 3-lobe scalloped pixel canopy
+    const lobeInset = Math.round(bushW * 0.16);
+    ctx.fillStyle = '#121822';
+    ctx.fillRect(bushX - 2, bushY + Math.round(bushH * 0.25), bushW + 4, Math.round(bushH * 0.75) + 2);
+    ctx.fillRect(bushX + lobeInset - 2, bushY - 2, bushW - lobeInset * 2 + 4, Math.round(bushH * 0.55) + 2);
+
     ctx.fillStyle = leaves.dark;
-    ctx.fillRect(bushX, bushY, bushW, bushH);
+    ctx.fillRect(bushX, bushY + Math.round(bushH * 0.25), bushW, Math.round(bushH * 0.75));
+    ctx.fillRect(bushX + lobeInset, bushY, bushW - lobeInset * 2, Math.round(bushH * 0.55));
+
     ctx.fillStyle = leaves.mid;
-    ctx.fillRect(bushX + 2, bushY + 2, Math.max(4, bushW - 4), Math.max(3, Math.floor(bushH * 0.65)));
+    ctx.fillRect(bushX + 2, bushY + Math.round(bushH * 0.25) + 1, Math.max(4, bushW - 4), Math.round(bushH * 0.5));
+    ctx.fillRect(bushX + lobeInset + 2, bushY + 2, Math.max(4, bushW - lobeInset * 2 - 4), Math.round(bushH * 0.38));
+
     ctx.fillStyle = leaves.bright;
-    ctx.fillRect(bushX + 4, bushY + 2, Math.max(3, Math.floor(bushW * 0.55)), Math.max(2, Math.floor(bushH * 0.3)));
+    ctx.fillRect(bushX + lobeInset + 3, bushY + 2, Math.max(3, Math.round((bushW - lobeInset * 2) * 0.6)), Math.max(2, Math.round(bushH * 0.22)));
 
     if (isYoung) {
       ctx.fillStyle = '#fef9c3';
-      ctx.fillRect(bushX + Math.round(bushW * 0.25), bushY + Math.round(bushH * 0.4), Math.round(3 * scale), Math.round(3 * scale));
-      ctx.fillRect(bushX + Math.round(bushW * 0.65), bushY + Math.round(bushH * 0.3), Math.round(3 * scale), Math.round(3 * scale));
+      ctx.fillRect(bushX + Math.round(bushW * 0.22), bushY + Math.round(bushH * 0.45), Math.round(3 * scale), Math.round(3 * scale));
+      ctx.fillRect(bushX + Math.round(bushW * 0.66), bushY + Math.round(bushH * 0.32), Math.round(3 * scale), Math.round(3 * scale));
     } else {
-      const fruitSize = Math.round((isMature ? 7.5 : 4.5) * scale);
-      for (const [fx, fy] of [
-        [bushX + Math.round(bushW * 0.18), bushY + Math.round(bushH * 0.45)],
-        [bushX + Math.round(bushW * 0.48), bushY + Math.round(bushH * 0.26)],
-        [bushX + Math.round(bushW * 0.7), bushY + Math.round(bushH * 0.52)],
-      ]) {
-        ctx.fillStyle = '#151b26';
-        ctx.fillRect(fx - 1, fy - 1, fruitSize + 2, fruitSize + 2);
-        ctx.fillStyle = isMature ? primary : '#bef264';
-        ctx.fillRect(fx, fy, fruitSize, fruitSize);
-        ctx.fillStyle = accent;
-        ctx.fillRect(fx, fy, Math.max(2, Math.floor(fruitSize * 0.48)), Math.max(2, Math.floor(fruitSize * 0.48)));
+      const fruitSize = Math.round((isMature ? 7 : 4.5) * scale);
+      const pts: [number, number][] = [
+        [bushX + Math.round(bushW * 0.16), bushY + Math.round(bushH * 0.48)],
+        [bushX + Math.round(bushW * 0.42), bushY + Math.round(bushH * 0.2)],
+        [bushX + Math.round(bushW * 0.68), bushY + Math.round(bushH * 0.44)],
+        [bushX + Math.round(bushW * 0.44), bushY + Math.round(bushH * 0.66)],
+      ];
+      for (let i = 0; i < pts.length; i++) {
+        const [fx, fy] = pts[i];
+        drawPixelFruit(
+          ctx,
+          fx,
+          fy + (isMature ? Math.round(bob * (i % 2 === 0 ? 0.5 : -0.4)) : 0),
+          fruitSize,
+          isMature ? primary : '#bef264',
+          isMature ? secondary : leaves.mid,
+          accent
+        );
       }
     }
   }
 
+  // Rising fertilizer micro-motes while growing
   if (plant.fertilizerKind && !isMature) {
-    const pulse = (Math.sin(animNowMs * 0.008 + plant.x * 1.1) + 1) * 0.5;
-    if (pulse > 0.3) {
-      const px0 = sx + Math.round((12 + pulse * 22) * scale);
-      const py0 = moundY - Math.round((10 + pulse * 14) * scale);
-      ctx.fillStyle = plant.fertilizerKind === 'speed' ? '#6ee7b7' : '#fde047';
-      ctx.fillRect(px0, py0, Math.max(2, Math.round(2 * scale)), Math.max(2, Math.round(2 * scale)));
+    const moteColor = plant.fertilizerKind === 'speed' ? '#6ee7b7' : '#fde047';
+    ctx.fillStyle = moteColor;
+    for (let i = 0; i < 2; i++) {
+      const phase = ((animNowMs * 0.0007 + plant.x * 0.31 + i * 0.5) % 1 + 1) % 1;
+      const mx = cx + Math.round((i === 0 ? -9 : 9) * scale + Math.sin(phase * 6) * 2 * scale);
+      const my = moundY - Math.round((6 + phase * 22) * scale);
+      ctx.fillRect(mx, my, Math.max(1, Math.round(2 * scale)), Math.max(1, Math.round(2 * scale)));
     }
   }
 
+  // Harvest-Ready badge placed cleanly above taller full-scale crop top
   if (isMature) {
-    const pulse = (Math.sin(animNowMs * 0.006 + plant.x * 1.7) + 1) * 0.5;
-    if (pulse > 0.35) {
-      const gx = sx + Math.round(14 * scale + pulse * 18 * scale);
-      const gy = moundY - Math.round((18 + pulse * 10) * scale);
-      ctx.fillStyle = spec?.rarity === 'legendary' ? '#fef08a' : '#ffffff';
-      ctx.fillRect(gx, gy, Math.max(2, Math.round(2 * scale)), Math.max(2, Math.round(2 * scale)));
-    }
     const bounce = Math.sin(animNowMs * 0.007 + plant.x) * 2;
-    const badgeTop = sy + Math.round(2 * scale + bounce);
+    const badgeTop = Math.min(sy + Math.round(2 * scale), canopyTopY - Math.round(10 * scale)) + bounce;
     ctx.font = COSMIC_CANVAS_FONTS.mono(8, 700);
     const tag = 'READY!';
     const tw = ctx.measureText(tag).width;
-    const bx = Math.round(sx + TILE_SIZE / 2 - tw / 2 - 4);
+    const bx = Math.round(cx - tw / 2 - 4);
     const by = Math.round(badgeTop - 6);
     ctx.fillStyle = '#052e16';
     ctx.fillRect(bx - 1, by - 1, tw + 8, 13);
@@ -831,4 +1108,5 @@ export function drawPlantedCropStage(
     ctx.fillText(tag, bx + 3, by + 8);
   }
 }
+
 

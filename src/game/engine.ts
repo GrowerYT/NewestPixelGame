@@ -31,7 +31,7 @@ import {
   preloadEnhancedGeneratorSprites,
 } from './generatorSprites.ts';
 import { COSMIC_CANVAS_FONTS } from './uiTheme.ts';
-import { drawPlantedCropStage } from './cropArt.ts';
+import { drawHarvestReadyAura, drawPlantedCropStage } from './cropArt.ts';
 import {
   ATM_MIN_INTERVAL_MS,
   CATALOG,
@@ -6336,7 +6336,7 @@ export class BlockgroveEngine {
     const highlight = def?.colorAccent ?? '#b8f58c';
 
     const scale = TILE_SIZE / 48;
-    const sway = Math.round(Math.sin(animNowMs * 0.0025 + plant.x * 0.7) * (stage === 'mature' ? 2 : 1));
+    const sway = stage === 'mature' ? Math.round(Math.sin(animNowMs * 0.0025 + plant.x * 0.7) * 1.8) : 0;
     const growthScale = stage === 'planted' ? 0.08 : stage === 'sprout' ? 0.28 : stage === 'young' ? 0.52 : stage === 'developing' ? 0.78 : 1;
 
     // Soil-sown Crop Seeds grow as distinct archetype-aware multi-stage vegetable/fruit crop beds
@@ -6431,16 +6431,38 @@ export class BlockgroveEngine {
       ctx.fillRect(canopyX + canopyW - 8, canopyY + Math.floor(canopyH * 0.42), 4, 4);
     }
     if (stage === 'mature') {
-      // Mature ripe fruit/crystal clusters on canopy + twinkle
-      ctx.fillStyle = '#151b26';
-      ctx.fillRect(canopyX + 3, canopyY + Math.floor(canopyH * 0.45), 6, 6);
-      ctx.fillRect(canopyX + canopyW - 10, canopyY + Math.floor(canopyH * 0.38), 6, 6);
-      ctx.fillStyle = highlight;
-      ctx.fillRect(canopyX + 4, canopyY + Math.floor(canopyH * 0.45) + 1, 4, 4);
-      ctx.fillRect(canopyX + canopyW - 9, canopyY + Math.floor(canopyH * 0.38) + 1, 4, 4);
-      const glint = 0.35 + 0.3 * Math.sin(animNowMs * 0.005 + plant.x);
-      ctx.fillStyle = `rgba(255, 255, 210, ${glint})`;
-      ctx.fillRect(canopyX + Math.floor(canopyW * 0.5), canopyY + 3, 4, 4);
+      const seedKey = plant.x * 0.73 + plant.y * 0.31;
+      const bob = Math.round(Math.sin(animNowMs * 0.0044 + seedKey * 1.3) * 0.9);
+      drawHarvestReadyAura(
+        ctx,
+        sx + Math.round(TILE_SIZE * 0.5) + Math.round(sway * 0.5),
+        sy + TILE_SIZE - Math.round(2 * scale),
+        canopyY,
+        canopyW,
+        animNowMs,
+        seedKey,
+        highlight,
+        def?.rarity === 'legendary',
+        scale
+      );
+      // 3 plump outlined fruit/crystal clusters with 2-tone shading, specular shine, and subtle bob
+      const clusterSize = Math.max(5, Math.round(6 * scale));
+      const clusters: [number, number][] = [
+        [canopyX + Math.round(canopyW * 0.14), canopyY + Math.round(canopyH * 0.44) + bob],
+        [canopyX + Math.round(canopyW * 0.45), canopyY + Math.round(canopyH * 0.22) - bob],
+        [canopyX + Math.round(canopyW * 0.68), canopyY + Math.round(canopyH * 0.48) + bob],
+      ];
+      for (const [fx, fy] of clusters) {
+        ctx.fillStyle = '#121822';
+        ctx.fillRect(fx - 1, fy, clusterSize + 2, clusterSize);
+        ctx.fillRect(fx, fy - 1, clusterSize, clusterSize + 2);
+        ctx.fillStyle = shadeLeaf;
+        ctx.fillRect(fx, fy, clusterSize, clusterSize);
+        ctx.fillStyle = highlight;
+        ctx.fillRect(fx, fy, clusterSize - 1, clusterSize - 1);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx + 1, fy + 1, Math.max(1, Math.floor(clusterSize * 0.34)), Math.max(1, Math.floor(clusterSize * 0.34)));
+      }
     }
   }
 
