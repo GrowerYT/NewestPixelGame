@@ -21,7 +21,17 @@ import {
 import type { GameConfig } from '../../game/config.ts';
 const clampRodHandlingQuality = (v?: number): number => Math.max(1, Math.min(5, Math.round(v ?? 1)));
 const formatFishWeight = (_g?: number): string => '';
-import { getPondBaitSpec, isPondFishItemId } from '../../game/pondCatalog.ts';
+import {
+  FISH_ARCHETYPE_SPECS,
+  POND_TIER_SPECS,
+  computeEffectivePondRodStats,
+  getPondBaitSpec,
+  getPondFishSpec,
+  isPondFishItemId,
+  isPondRodItemId,
+  isRodUpgradeReady,
+  type RodMkRank,
+} from '../../game/pondCatalog.ts';
 const getBaitProfile = (id: number, _sys?: unknown): { intendedDepth: number; bigFishMagnet: number; exoticFilter: number } | null => {
   const spec = getPondBaitSpec(id);
   if (!spec) return null;
@@ -321,57 +331,84 @@ export function resolveInventoryItemMeta(
   let sortValue = def.gemValue ?? 0;
 
   if (isFish) {
-    const species = getFishSpeciesProfile(def.id);
-    const weightStr = formatFishWeight(slot.fishWeightGrams ?? species?.minWeightGrams ?? 500);
-    const depth = slot.caughtDepth ?? species?.depth ?? def.fishDepth ?? 1;
-    const gemVal = getIndividualFishGemValue(def.id, slot.fishWeightGrams, slot.fishGemValue);
-    sortValue = gemVal;
-    roleLabel = `Caught Fish · Depth ${depth}`;
-    shortSubtitle = `${weightStr} · Appraised ${formatHudNumber(gemVal)} Gems`;
-    usageBadges.push({ label: `Depth ${depth} Catch`, tone: 'teal' });
-    usageBadges.push({ label: `Appraised ${formatHudNumber(gemVal)} Gems`, tone: 'amber' });
-    usageBadges.push({ label: 'Sell or Archive Fish', tone: 'emerald' });
-    connectedLoop = {
-      heading: 'Catch Appraisal',
-      steps: [weightStr, `Depth ${depth}`, `${formatHudNumber(gemVal)} Gems`],
-    };
-  } else if (isBait) {
-    const baitProfile = getBaitProfile(def.id);
-    const depth = baitProfile?.intendedDepth ?? def.baitIntendedDepth ?? 1;
-    roleLabel = `Fishing Bait · Depth ${depth}`;
-    const bigPct = baitProfile ? Math.round(baitProfile.bigFishMagnet * 100) : 0;
-    const exoticPct = baitProfile ? Math.round(baitProfile.exoticFilter * 100) : 0;
-    shortSubtitle = `Depth ${depth} Lure · Big +${bigPct}% · Exotic +${exoticPct}%`;
-    usageBadges.push({ label: 'Pair with Fishing Rod', tone: 'teal' });
-    usageBadges.push({ label: `Target Depth ${depth}`, tone: 'sky' });
-    if (bigPct > 0 || exoticPct > 0) {
-      usageBadges.push({
-        label: `Big +${bigPct}% · Exotic +${exoticPct}%`,
-        tone: 'emerald',
-      });
-    }
-    connectedLoop = {
-      heading: 'Angler Loadout',
-      steps: ['Equip Rod in Hand', `Attach ${def.name}`, `Fish Depth ${depth} Waters`],
-    };
-  } else if (isRod) {
-    const rodProfile = getRodProfile(def.id);
-    const handlingLv = clampRodHandlingQuality(slot.rodHandlingQuality ?? 1);
-    const handlingLabel = ROD_HANDLING_TIER_LABELS[handlingQualityLevelToTier(handlingLv)];
-    const maxDepth = rodProfile?.maxDepth ?? 1;
-    roleLabel = `Fishing Rod · Max Depth ${maxDepth}`;
-    shortSubtitle = `${handlingLabel} (Lv ${handlingLv}/5) · Hand Tool`;
-    usageBadges.push({ label: 'Equip in Hand Slot', tone: 'sky' });
-    usageBadges.push({ label: `${handlingLabel} Lv ${handlingLv}/5`, tone: 'amber' });
-    usageBadges.push({ label: `Reaches Depth ${maxDepth}`, tone: 'teal' });
-    if (typeof slot.maxDurability === 'number' && slot.maxDurability > 0) {
+    const pondFish = getPondFishSpec(def.id);
+    if (pondFish) {
+      const arch = FISH_ARCHETYPE_SPECS[pondFish.archetype];
+      const tierSpec = POND_TIER_SPECS[pondFish.tier];
+      const minHp = Math.round(pondFish.baseHealth * 0.75);
+      const maxHp = Math.round(pondFish.baseHealth * 1.65);
+      sortValue = pondFish.baseHealth;
+      roleLabel = `${tierSpec.name} · ${arch.label}`;
+      shortSubtitle = `${pondFish.baseHealth} Base HP (${minHp}–${maxHp}) · ${pondFish.minWeightGrams}–${pondFish.maxWeightGrams}g`;
+      usageBadges.push({ label: arch.label, tone: arch.tone === 'gold' ? 'amber' : arch.tone });
+      usageBadges.push({ label: `${pondFish.catalystYield}× Bio-Crystal`, tone: 'teal' });
+      usageBadges.push({ label: `+${pondFish.anglerXp} XP`, tone: 'emerald' });
       connectedLoop = {
-        heading: 'Rod Condition',
+        heading: 'Species Stats',
+        steps: [`${pondFish.baseHealth} Base HP`, `${pondFish.catalystYield}× Bio-Crystal`, tierSpec.name],
+      };
+    } else {
+      const species = getFishSpeciesProfile(def.id);
+      const weightStr = formatFishWeight(slot.fishWeightGrams ?? species?.minWeightGrams ?? 500);
+      const depth = slot.caughtDepth ?? species?.depth ?? def.fishDepth ?? 1;
+      const gemVal = getIndividualFishGemValue(def.id, slot.fishWeightGrams, slot.fishGemValue);
+      sortValue = gemVal;
+      roleLabel = `Caught Fish · Depth ${depth}`;
+      shortSubtitle = `${weightStr} · Appraised ${formatHudNumber(gemVal)} Gems`;
+      usageBadges.push({ label: `Depth ${depth} Catch`, tone: 'teal' });
+    }
+  } else if (isBait) {
+    const pondBait = getPondBaitSpec(def.id);
+    if (pondBait) {
+      roleLabel = `Pond Bait · ${pondBait.shortLabel}`;
+      shortSubtitle = `${pondBait.combatPerkLabel} · Bite -${Math.round((1 - pondBait.biteWaitMult) * 100)}%`;
+      usageBadges.push({ label: pondBait.combatPerkLabel, tone: 'emerald' });
+      usageBadges.push({ label: `Wait -${Math.round((1 - pondBait.biteWaitMult) * 100)}%`, tone: 'sky' });
+      if (pondBait.rareTierBonusPct > 0) {
+        usageBadges.push({ label: `Rare +${pondBait.rareTierBonusPct}%`, tone: 'violet' });
+      }
+      connectedLoop = {
+        heading: 'Angler Loadout',
+        steps: ['Select Pond Rod', `Attach ${def.name}`, pondBait.combatPerkLabel],
+      };
+    } else {
+      const baitProfile = getBaitProfile(def.id);
+      const depth = baitProfile?.intendedDepth ?? def.baitIntendedDepth ?? 1;
+      roleLabel = `Fishing Bait · Depth ${depth}`;
+      shortSubtitle = `Depth ${depth} Lure`;
+      usageBadges.push({ label: 'Pair with Fishing Rod', tone: 'teal' });
+    }
+  } else if (isRod) {
+    if (isPondRodItemId(def.id)) {
+      const lv = Math.max(1, Math.min(10, slot.rodLevel ?? 1));
+      const mk = Math.max(1, Math.min(5, slot.rodUpgradeRank ?? 1)) as RodMkRank;
+      const stats = computeEffectivePondRodStats(def.id, lv, mk);
+      const ready = isRodUpgradeReady(lv, mk);
+      roleLabel = `Pond Rod · ${stats.mkLabel} (Lv.${lv})`;
+      shortSubtitle = `Range ${stats.castRangeTiles}t · Drain ${stats.reelStaminaDrain}/s · DMG ${stats.reelerDamagePower} · Line ${stats.lineTensionCapacity}`;
+      usageBadges.push({ label: stats.mkLabel, tone: mk >= 5 ? 'amber' : 'sky' });
+      usageBadges.push({ label: `Lv.${lv}/10`, tone: 'teal' });
+      if (ready) {
+        usageBadges.push({ label: 'Upgrade Ready!', tone: 'emerald' });
+      } else {
+        usageBadges.push({ label: `Range ${stats.castRangeTiles}t`, tone: 'slate' });
+      }
+      connectedLoop = {
+        heading: 'Fishing Station',
         steps: [
-          `Durability ${slot.durability ?? slot.maxDurability}/${slot.maxDurability}`,
-          `Max Depth ${maxDepth}`,
+          `Stamina Drain ${stats.reelStaminaDrain}/s`,
+          `Crank DMG ${stats.reelerDamagePower}`,
+          `Line Cap ${stats.lineTensionCapacity}`,
         ],
       };
+    } else {
+      const rodProfile = getRodProfile(def.id);
+      const handlingLv = clampRodHandlingQuality(slot.rodHandlingQuality ?? 1);
+      const handlingLabel = ROD_HANDLING_TIER_LABELS[handlingQualityLevelToTier(handlingLv)];
+      const maxDepth = rodProfile?.maxDepth ?? 1;
+      roleLabel = `Fishing Rod · Max Depth ${maxDepth}`;
+      shortSubtitle = `${handlingLabel} (Lv ${handlingLv}/5) · Hand Tool`;
+      usageBadges.push({ label: 'Equip in Hand Slot', tone: 'sky' });
     }
   } else if (wardrobeSocket && (def.category === 'wearable' || isWearableHandTool(def.id))) {
     const socketName = SOCKET_DISPLAY_LABELS[wardrobeSocket] ?? wardrobeSocket;

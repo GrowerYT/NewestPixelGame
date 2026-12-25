@@ -53,9 +53,15 @@ type FishingPhase = 'IDLE_READY' | 'WAITING' | 'STRIKE_WINDOW' | 'REELING' | 'DA
 type FishSizeTier = 'tiny' | 'small' | 'normal' | 'large' | 'huge' | 'trophy';
 const FISHING_CAST_MAX_RANGE_TILES = 2;
 function computeAutoFloaterDepth(_a: number, _b: number, _c: number): number { return 1; }
-function getFishVisualScale(_tier?: FishSizeTier | null): number { return 1; }
+import { getFishVisualScale } from './fishing.ts';
 import { isBaitOrLureItem } from './rules.ts';
-import { getPondRodSpec, isPondFishItemId, isPondRodItemId } from './pondCatalog.ts';
+import {
+  computeEffectivePondRodStats,
+  getPondRodSpec,
+  isPondFishItemId,
+  isPondRodItemId,
+  type RodMkRank,
+} from './pondCatalog.ts';
 import { measurePondInfo } from './fluids.ts';
 
 function getRodProfile(itemId: number, _sys?: unknown): { name: string; maxDepth: number; castRangeTiles: number } | null {
@@ -1605,9 +1611,15 @@ export class BlockgroveEngine {
     return handId;
   }
 
+  private localRodMkRank: RodMkRank = 1;
+
+  public setLocalRodMkRank(mkRank?: number) {
+    this.localRodMkRank = Math.max(1, Math.min(5, Math.floor(mkRank || 1))) as RodMkRank;
+  }
+
   /**
-   * Returns all valid surface water tiles within <= 2 blocks of the player.
-   * Shown and castable ONLY while a Fishing Rod is worn and actively selected.
+   * Returns all valid surface water tiles within cast range of the player.
+   * Shown and castable while a Pond Rod is selected (or classic rod worn+selected).
    */
   private getFishableSurfaceTargets(): Array<{
     tx: number;
@@ -1619,9 +1631,10 @@ export class BlockgroveEngine {
     const rodId = this.getActiveWornFishingRodId();
     if (!rodId || this.localFishingPhase !== 'IDLE_READY') return [];
     const rodProfile = getRodProfile(rodId);
-    const rodSpec = getPondRodSpec(rodId);
     const rodMaxDepth = rodProfile?.maxDepth ?? 1;
-    const castRange = rodSpec?.castRangeTiles ?? FISHING_CAST_MAX_RANGE_TILES;
+    const castRange = isPondRodItemId(rodId)
+      ? computeEffectivePondRodStats(rodId, 1, this.localRodMkRank).castRangeTiles
+      : FISHING_CAST_MAX_RANGE_TILES;
     const anchorTx = Math.floor((this.body.x + PLAYER_WIDTH * 0.5) / TILE_SIZE);
     const anchorTy = Math.floor((this.body.y + PLAYER_HEIGHT - 1) / TILE_SIZE);
     const targets: Array<{
@@ -5112,6 +5125,41 @@ export class BlockgroveEngine {
       }
     }
 
+    if (this.world.aquariumTanks) {
+      for (const tank of Object.values(this.world.aquariumTanks)) {
+        const idx = tileIndexIn(this.world, tank.x, tank.y);
+        if (this.world.fg[idx] !== ITEM_IDS.AQUARIUM_TANK) continue;
+        if (!tank.fishItemId) continue;
+        const asx = tank.x * TILE_SIZE - cx;
+        const asy = tank.y * TILE_SIZE - cy;
+        if (asx + TILE_SIZE < 0 || asx > viewW || asy + TILE_SIZE < 0 || asy > viewH) continue;
+        const fishSprite = getTileSprite(tank.fishItemId);
+        if (!fishSprite) continue;
+        const phase = tank.x * 1.37 + tank.y * 0.91 + nowMs * 0.0014;
+        const swimWave = Math.sin(phase);
+        const dir = Math.cos(phase) >= 0 ? 1 : -1;
+        const fishSize = Math.round(TILE_SIZE * 0.56);
+        const fx = asx + TILE_SIZE * 0.5 + swimWave * (TILE_SIZE * 0.16);
+        const fy = asy + TILE_SIZE * 0.52 + Math.sin(phase * 2.1) * 2.0;
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        // Subtle rising micro-bubble
+        const bubbleT = ((nowMs * 0.001 + tank.x * 0.3) % 1);
+        ctx.fillStyle = `rgba(224, 242, 254, ${(0.55 - bubbleT * 0.5).toFixed(2)})`;
+        ctx.fillRect(
+          Math.round(fx + dir * 6),
+          Math.round(fy - 3 - bubbleT * 10),
+          2,
+          2
+        );
+        ctx.translate(Math.round(fx), Math.round(fy));
+        ctx.scale(dir, 1);
+        ctx.drawImage(fishSprite, -fishSize * 0.5, -fishSize * 0.5, fishSize, fishSize);
+        ctx.restore();
+      }
+    }
+
     if (this.world.guestbooks) {
       for (const gb of Object.values(this.world.guestbooks)) {
         const idx = tileIndexIn(this.world, gb.x, gb.y);
@@ -5257,7 +5305,7 @@ export class BlockgroveEngine {
         if (!isSolidFullBlock) {
           // Non-block / non-background / hollow-background items: +20% (24 -> 29px), fishes scale across 5 visual size states
           const iconSize = isFishItem(drop.itemId)
-            ? Math.max(16, Math.round(30 * getFishVisualScale(drop.fishSizeTier)))
+            ? Math.max(16, Math.round(30 * getFishVisualScale(drop.fishSizeTier === 'normal' ? 'medium' : (drop.fishSizeTier as Parameters<typeof getFishVisualScale>[0]))))
             : 29;
           const dx = Math.floor(drop.x - cx - iconSize * 0.5);
           const dy = Math.floor(drop.y - cy - iconSize * 0.5 + bob);
@@ -5452,6 +5500,11 @@ export class BlockgroveEngine {
         ctx.scale(portalVisualScale, portalVisualScale);
         ctx.translate(-pCenterX, -pCenterY);
       }
+      const activeHotbarPondRod = this.getActiveWornFishingRodId();
+      const renderLocalEquipped =
+        activeHotbarPondRod && isPondRodItemId(activeHotbarPondRod)
+          ? { ...this.localEquipped, hand: activeHotbarPondRod }
+          : this.localEquipped;
       const localTopY = this.drawCharacter(
         ctx,
         renderBodyX + portalVisualOffsetX - cx,
@@ -5466,7 +5519,7 @@ export class BlockgroveEngine {
         this.body.walkDistance * 0.165,
         nowMs,
         punchProgress,
-        this.localEquipped,
+        renderLocalEquipped,
         actionKind,
         this.landAnimTimer > 0,
         localFishState,
@@ -5990,13 +6043,37 @@ export class BlockgroveEngine {
         ctx.quadraticCurveTo(midX, midY, bobX, bobY);
         ctx.stroke();
 
-        // Bobber floater
+        // Tier-matched bobber floater
+        const bobRodId = cast.rodItemId ?? 0;
+        if (isLocal && this.localRodMkRank >= 5) {
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.ellipse(bobX, bobY + 3, 10 + Math.sin(nowMs * 0.008) * 1.5, 4, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(Math.round(bobX - 5), Math.round(bobY - 5), 10, 10);
-        ctx.fillStyle = isStrike ? '#22c55e' : isFishRun ? '#f59e0b' : '#ef4444';
-        ctx.fillRect(Math.round(bobX - 3), Math.round(bobY - 3), 6, 4);
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(Math.round(bobX - 3), Math.round(bobY + 1), 6, 3);
+        if (bobRodId === ITEM_IDS.POND_ROD_PRISMATIC) {
+          ctx.fillStyle = isStrike ? '#22c55e' : isFishRun ? '#f59e0b' : '#a855f7';
+          ctx.fillRect(Math.round(bobX - 3), Math.round(bobY - 4), 6, 5);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(Math.round(bobX - 4), Math.round(bobY + 0), 8, 2);
+          ctx.fillStyle = '#67e8f9';
+          ctx.fillRect(Math.round(bobX - 2), Math.round(bobY + 2), 4, 2);
+        } else if (bobRodId === ITEM_IDS.POND_ROD_RIVERGLASS) {
+          ctx.fillStyle = isStrike ? '#22c55e' : isFishRun ? '#f59e0b' : '#0284c7';
+          ctx.fillRect(Math.round(bobX - 3), Math.round(bobY - 3), 6, 5);
+          ctx.fillStyle = '#67e8f9';
+          ctx.fillRect(Math.round(bobX - 2), Math.round(bobY - 2), 2, 2);
+          ctx.fillStyle = '#ccfbf1';
+          ctx.fillRect(Math.round(bobX - 2), Math.round(bobY + 2), 4, 2);
+        } else {
+          ctx.fillStyle = isStrike ? '#22c55e' : isFishRun ? '#f59e0b' : '#dc2626';
+          ctx.fillRect(Math.round(bobX - 3), Math.round(bobY - 3), 6, 4);
+          ctx.fillStyle = '#d6a165';
+          ctx.fillRect(Math.round(bobX - 3), Math.round(bobY + 1), 6, 3);
+        }
 
         // Orbiting golden dizzy stars above bobber when fish is Dazed
         if (isDazed) {
@@ -6108,7 +6185,7 @@ export class BlockgroveEngine {
         const fadeOut = postHandoff
           ? Math.max(0, 1 - (anim.elapsedSec - anim.handoffAtSec) / Math.max(0.05, anim.durationSec - anim.handoffAtSec))
           : 1;
-        const visualScale = anim.isInstantCatch ? 0.85 : getFishVisualScale(anim.sizeTier);
+        const visualScale = anim.isInstantCatch ? 0.85 : getFishVisualScale(anim.sizeTier === 'normal' ? 'medium' : (anim.sizeTier as Parameters<typeof getFishVisualScale>[0]));
         const drawSize = 46 * visualScale * (0.85 + 0.35 * easeT) * (postHandoff ? 1 + (1 - fadeOut) * 0.35 : 1);
         const flopAngle =
           flyT < 1

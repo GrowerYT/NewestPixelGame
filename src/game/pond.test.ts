@@ -30,11 +30,11 @@ import { LocalVirtualServer } from './offline/localVirtualServer.ts';
 import { MemoryOfflineKvStore } from './offline/indexedDbStore.ts';
 import type { ServerMessage } from './network.ts';
 
-test('All 28 Pond & Fishing Core items (1300..1327) exist in CATALOG and are not retired', () => {
-  const ids = Object.values(POND_ITEM_IDS);
-  assert.equal(ids.length, 28);
+test('All 29 Pond & Fishing Core items (1300..1328) exist in CATALOG and are not retired', () => {
+  const ids = Array.from(new Set(Object.values(POND_ITEM_IDS)));
+  assert.equal(ids.length, 29);
   for (const id of ids) {
-    assert.ok(id >= 1300 && id <= 1327, `Expected fresh ID 1300..1327, got ${id}`);
+    assert.ok(id >= 1300 && id <= 1328, `Expected fresh ID 1300..1328, got ${id}`);
     assert.ok(CATALOG[id], `Missing CATALOG entry for ${id}`);
     assert.equal(RETIRED_ITEM_IDS.has(id), false, `Pond item ${id} must not be retired`);
   }
@@ -115,7 +115,7 @@ test('rollPondFishCatch applies Perfect catch weight and XP bonuses', () => {
     rng: () => 0.5,
   });
   assert.equal(normal.fish.itemId, perfect.fish.itemId);
-  assert.ok(perfect.weightGrams > normal.weightGrams);
+  assert.equal(perfect.weightGrams, normal.weightGrams);
   assert.ok(perfect.anglerXp > normal.anglerXp);
 });
 

@@ -18,6 +18,7 @@ import { DigiBitsIcon } from '../DigiBitsIcon.tsx';
 import { WindowCloseButton } from '../WindowCloseButton.tsx';
 import { AquariumTankModal } from './AquariumTankModal.tsx';
 import { BioInfuserModal } from './BioInfuserModal.tsx';
+import { FishingStationModal } from './FishingStationModal.tsx';
 import { DisplayBlockModal } from './DisplayBlockModal.tsx';
 import { HomeworldOverviewModal } from './HomeworldOverviewModal.tsx';
 import { HudLazyFallback } from './HudLazyFallback.tsx';
@@ -121,6 +122,18 @@ export const TileInspectModal: React.FC<TileInspectModalProps> = ({
     );
   }
 
+  if (inspectInfo.fgId === ITEM_IDS.FISHING_STATION && currentWorld) {
+    return (
+      <FishingStationModal
+        tx={inspectInfo.tx}
+        ty={inspectInfo.ty}
+        inventory={inventory}
+        alterbits={alterbits ?? 0}
+        onClose={onDismissInspect}
+      />
+    );
+  }
+
   if (inspectInfo.fgId === ITEM_IDS.AQUARIUM_TANK && currentWorld) {
     const tank = currentWorld.aquariumTanks?.[`${inspectInfo.tx},${inspectInfo.ty}`] ?? null;
     return (
@@ -206,8 +219,8 @@ export const TileInspectModal: React.FC<TileInspectModalProps> = ({
                 {alreadyOverclocked
                   ? 'Overclocked This Cycle'
                   : hasCatalyst
-                    ? 'Overclock (-20% Time · 1 Bio-Catalyst)'
-                    : 'Need 1 Bio-Catalyst'}
+                    ? 'Overclock (-20% Time · 1 Bio-Crystal)'
+                    : 'Need 1 Bio-Crystal'}
               </button>
             )}
             {status === 'ready' && (

@@ -3,7 +3,7 @@ import { ArrowRight, Check, Sparkles, Star } from 'lucide-react';
 import { getItemDef, isShifterOrbItem } from '../../game/catalog.ts';
 import type { GameConfig } from '../../game/config.ts';
 const getFishSizeBadgeSpec = (_tier?: unknown): { label: string; badgeClass: string } | null => null;
-const getFishVisualScale = (_tier?: unknown): number => 1;
+import { getFishVisualScale } from '../../game/fishing.ts';
 import { isPondFishItemId } from '../../game/pondCatalog.ts';
 import { isBaitOrLureItem } from '../../game/rules.ts';
 const isBaitItem = (id?: number | null): boolean => isBaitOrLureItem(id);
@@ -121,7 +121,9 @@ export const InventoryItemPassport: React.FC<InventoryItemPassportProps> = ({
                     activeIsFish
                       ? {
                           transform: `scale(${getFishVisualScale(
-                            activeSelectedSlot.fishSizeTier
+                            activeSelectedSlot.fishSizeTier === 'normal'
+                              ? 'medium'
+                              : (activeSelectedSlot.fishSizeTier as Parameters<typeof getFishVisualScale>[0])
                           )})`,
                         }
                       : undefined

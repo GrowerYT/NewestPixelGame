@@ -50,6 +50,7 @@ export type VendorActionPayload = {
     | 'buy_seed'
     | 'buy_fertilizer'
     | 'buy_pond_water'
+    | 'buy_fishing_station'
     | 'sell_crop'
     | 'sell_all_crops';
   itemId?: number;
@@ -1078,6 +1079,69 @@ export const HubMarketplacePage: React.FC<HubMarketplacePageProps> = ({
                       </div>
                     </>
                   )}
+                </ExpandableProductCard>
+              );
+            })()}
+            {(() => {
+              const stationKey = 'fishing_station';
+              const owned = qtyByItemId.get(ITEM_IDS.FISHING_STATION) ?? 0;
+              const stationQty = getProductQty('farmers_market', stationKey, 5);
+              const stationPreview = computePurchasePreview(250, stationQty, alterbits, 5);
+              return (
+                <ExpandableProductCard
+                  testId="market-fishing-station"
+                  expanded={expandedProductKey === stationKey}
+                  onToggleExpand={() => toggleProductExpanded(stationKey)}
+                  theme={theme}
+                  name="Fishing Station"
+                  icon={
+                    <img
+                      src={getItemIconUrl(ITEM_IDS.FISHING_STATION)}
+                      alt="Fishing Station"
+                      className="w-9 h-9 pixelated"
+                      referrerPolicy="no-referrer"
+                    />
+                  }
+                  unitPriceNode={
+                    <span className="inline-flex items-center gap-1 font-mono-num tabular-nums text-[11px] font-bold text-[#7dd3fc]">
+                      <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>250</span>
+                    </span>
+                  }
+                  ownedBadge={`×${owned}`}
+                >
+                  <>
+                    <p className="text-[11px] leading-relaxed text-[#cfe7ff]/85">
+                      Angler workbench for upgrading leveled Pond Rods from Mk I to Mk V Masterwork
+                      using Bio-Crystals and DigiBits.
+                    </p>
+                    <CustomAmountControls
+                      qty={stationPreview.qty}
+                      maxQty={5}
+                      presets={[1, 2]}
+                      theme={theme}
+                      testIdPrefix="fishing-station"
+                      onChangeQty={(n) => setProductQty('farmers_market', stationKey, n, 5)}
+                    />
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 font-mono-num text-[11px] font-bold text-[#7dd3fc]">
+                        <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{formatHudNumber(stationPreview.totalCost)}</span>
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="market-buy-fishing-station"
+                        disabled={!stationPreview.canAfford}
+                        onClick={() => {
+                          onUiClick();
+                          onVendorAction({ action: 'buy_fishing_station', qty: stationPreview.qty });
+                        }}
+                        className={`hub-press-btn min-h-[38px] px-4 rounded-[9px] border font-pixel text-[11px] cursor-pointer disabled:opacity-40 ${theme.buyBtn}`}
+                      >
+                        {stationPreview.canAfford ? `Buy ×${stationPreview.qty}` : 'Need Digibits'}
+                      </button>
+                    </div>
+                  </>
                 </ExpandableProductCard>
               );
             })()}

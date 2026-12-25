@@ -46,6 +46,12 @@ export interface InventorySlot {
   rodInstanceId?: string;
   /** Persisted individual rod upgrade level (1–3). */
   rodUpgradeLevel?: 1 | 2 | 3;
+  /** Personal Rod XP level (1–10) for Pond Rods. */
+  rodLevel?: number;
+  /** Current XP toward next Personal Rod Level. */
+  rodXp?: number;
+  /** Fishing Station upgrade rank (1 = Mk I .. 5 = Mk V Masterwork). */
+  rodUpgradeRank?: 1 | 2 | 3 | 4 | 5;
   /** Persisted individual rod Handling Quality level (1–5, fresh rods start at 1). */
   rodHandlingQuality?: RodHandlingQualityLevel;
   /** Optional per-rod attribute overrides (Reel Strength, Damage Power, Line Tension Capacity). */
@@ -429,11 +435,16 @@ export interface TileActionPayloadMap {
     inHotspot?: boolean;
     qualityScore: number;
     isPerfect: boolean;
+    hookedFishItemId?: number;
+    hookedWeightGrams?: number;
   };
   bio_infuser_refine: {
-    mode: 'catalyst' | 'decor';
+    mode: 'catalyst' | 'decor' | 'fishing_station';
     fishItemId?: number;
     decorItemId?: number;
+  };
+  fishing_station_upgrade: {
+    rodItemId: number;
   };
   overclock_provider: Record<string, never>;
   aquarium_tank: {
@@ -695,6 +706,7 @@ export type ClientMessagePayload =
         | 'sell_crop'
         | 'sell_all_crops'
         | 'sell_cart'
+        | 'buy_fishing_station'
         | 'buy_pixobyte';
       itemId?: number;
       qty?: number;
@@ -936,6 +948,15 @@ export type ServerMessage =
       isPerfect: boolean;
       bonusCatalyst: boolean;
       bonusCatalystGranted: boolean;
+      archetype?: 'cruiser' | 'sprinter' | 'tank' | 'trickster' | 'apex';
+      rodItemId?: number;
+      rodXpGained?: number;
+      rodLevel?: number;
+      rodPrevLevel?: number;
+      rodXp?: number;
+      rodNextLevelXp?: number;
+      rodMkRank?: 1 | 2 | 3 | 4 | 5;
+      rodUpgradeReady?: boolean;
     }
   | {
       type: 'world_resized';

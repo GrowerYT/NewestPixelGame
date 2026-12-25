@@ -21,7 +21,14 @@ import {
 import { FisherPointIcon } from '../FisherPointIcon.tsx';
 import type { InventorySlot } from '../../game/network.ts';
 import { getItemDef, type ItemRarity as Rarity } from '../../game/catalog.ts';
-import { anglerXpForNextLevel } from '../../game/pondCatalog.ts';
+import {
+  FISH_ARCHETYPE_SPECS,
+  MAX_ROD_PERSONAL_LEVEL,
+  ROD_MK_LABELS,
+  anglerXpForNextLevel,
+  type FishCombatArchetype,
+  type RodMkRank,
+} from '../../game/pondCatalog.ts';
 import { openingFrameTick } from '../../game/openingFrameTick.ts';
 import {
   ConsoleCornerPlate,
@@ -62,6 +69,15 @@ export interface CaughtFishSummary {
   anglerMasteryLevel?: number;
   anglerMasteryXp?: number;
   bonusCatalystGranted?: boolean;
+  archetype?: FishCombatArchetype;
+  rodItemId?: number;
+  rodXpGained?: number;
+  rodLevel?: number;
+  rodPrevLevel?: number;
+  rodXp?: number;
+  rodNextLevelXp?: number;
+  rodMkRank?: RodMkRank;
+  rodUpgradeReady?: boolean;
   morphOrigin?: { x: number; y: number } | null;
 }
 
@@ -1327,12 +1343,21 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
                 </div>
               )}
 
+              {caughtFishSummary.archetype && (
+                <div
+                  data-testid="fishing-catch-archetype"
+                  className="inline-flex items-center rounded-full border border-sky-300/35 bg-sky-500/18 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-sky-100"
+                >
+                  {FISH_ARCHETYPE_SPECS[caughtFishSummary.archetype].label}
+                </div>
+              )}
+
               {caughtFishSummary.bonusCatalystGranted && (
                 <div
                   data-testid="fishing-catch-bonus-catalyst"
                   className="w-full rounded-[8px] border border-fuchsia-400/45 bg-fuchsia-500/18 px-2.5 py-1 text-center text-[10px] font-bold text-fuchsia-200"
                 >
-                  +1 Bonus Bio-Catalyst!
+                  +1 Bonus Bio-Crystal!
                 </div>
               )}
 
@@ -1361,6 +1386,52 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
                         style={{ width: `${xpPct}%` }}
                       />
                     </div>
+                  </div>
+                );
+              })()}
+
+              {typeof caughtFishSummary.rodLevel === 'number' && (() => {
+                const rLv = caughtFishSummary.rodLevel;
+                const rPrevLv = caughtFishSummary.rodPrevLevel ?? rLv;
+                const rXp = Math.max(0, caughtFishSummary.rodXp ?? 0);
+                const rNext = Math.max(1, caughtFishSummary.rodNextLevelXp ?? 1);
+                const rPct =
+                  rLv >= MAX_ROD_PERSONAL_LEVEL
+                    ? 100
+                    : Math.min(100, Math.round((rXp / rNext) * 100));
+                const mkLabel = ROD_MK_LABELS[caughtFishSummary.rodMkRank ?? 1];
+                return (
+                  <div
+                    data-testid="fishing-catch-rod-xp"
+                    className="w-full pt-1 flex flex-col gap-1"
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-bold text-amber-200/95 leading-none">
+                      <span>
+                        Rod {mkLabel} · Lv.{rLv}
+                        {rLv > rPrevLv && (
+                          <span className="ml-1 rounded bg-emerald-500/25 px-1 py-0.5 text-[8px] text-emerald-200">
+                            LV UP!
+                          </span>
+                        )}
+                      </span>
+                      {typeof caughtFishSummary.rodXpGained === 'number' &&
+                        caughtFishSummary.rodXpGained > 0 && (
+                          <span className="font-mono-num tabular-nums text-amber-300">
+                            +{caughtFishSummary.rodXpGained} XP
+                          </span>
+                        )}
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-black/50 border border-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-[width] duration-300"
+                        style={{ width: `${rPct}%` }}
+                      />
+                    </div>
+                    {caughtFishSummary.rodUpgradeReady && (
+                      <div className="text-center text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
+                        Upgrade Ready at Fishing Station!
+                      </div>
+                    )}
                   </div>
                 );
               })()}

@@ -5,7 +5,9 @@ import { getItemDef } from '../../game/catalog.ts';
 import type { InventorySlot } from '../../game/network.ts';
 import { getItemIconUrl } from '../../game/pixelArt.ts';
 import {
+  FISHING_STATION_BIO_CRYSTAL_COST,
   POND_CRAFTABLE_DECOR_IDS,
+  POND_ITEM_IDS,
   getPondFishSpec,
   getUnlockedPondDecorIds,
   isPondFishItemId,
@@ -37,6 +39,8 @@ export const BioInfuserModal: React.FC<BioInfuserModalProps> = ({
     [inventory]
   );
 
+  const bioCrystalQty = inventory.find((s) => s.itemId === POND_ITEM_IDS.BIO_CRYSTAL)?.qty ?? 0;
+
   const activeFishId =
     selectedFishId && ownedFish.some((f) => f.itemId === selectedFishId)
       ? selectedFishId
@@ -60,7 +64,7 @@ export const BioInfuserModal: React.FC<BioInfuserModalProps> = ({
             <FlaskConical className="h-5 w-5 text-teal-300" />
             <div>
               <h2 className="text-sm font-bold text-white">Bio-Infuser</h2>
-              <p className="text-[11px] text-sky-200/70">Refine pond fish into Bio-Catalyst or Pond Decor</p>
+              <p className="text-[11px] text-sky-200/70">Refine pond fish into Bio-Crystals or craft Stations &amp; Decor</p>
             </div>
           </div>
           <WindowCloseButton onClick={onClose} />
@@ -74,7 +78,7 @@ export const BioInfuserModal: React.FC<BioInfuserModalProps> = ({
               tab === 'catalyst' ? 'bg-teal-500/25 text-teal-200 border border-teal-400/40' : 'text-sky-200/70 hover:text-white'
             }`}
           >
-            Bio-Catalyst
+            Bio-Crystals
           </button>
           <button
             type="button"
@@ -83,9 +87,39 @@ export const BioInfuserModal: React.FC<BioInfuserModalProps> = ({
               tab === 'decor' ? 'bg-teal-500/25 text-teal-200 border border-teal-400/40' : 'text-sky-200/70 hover:text-white'
             }`}
           >
-            Pond Decor
+            Craft &amp; Decor
           </button>
         </div>
+
+        {/* Always-unlocked Fishing Station crafting card in Craft & Decor tab */}
+        {tab === 'decor' && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 p-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={getItemIconUrl(POND_ITEM_IDS.FISHING_STATION)}
+                alt="Fishing Station"
+                className="h-9 w-9 shrink-0 [image-rendering:pixelated]"
+              />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-bold text-white">Fishing Station</div>
+                <div className="text-[10px] text-amber-200/85">
+                  Cost: {FISHING_STATION_BIO_CRYSTAL_COST}× Bio-Crystal ({bioCrystalQty} owned)
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="craft-fishing-station-btn"
+              disabled={bioCrystalQty < FISHING_STATION_BIO_CRYSTAL_COST}
+              onClick={() =>
+                dispatchTileAction('bio_infuser_refine', tx, ty, { mode: 'fishing_station' })
+              }
+              className="rounded-lg border border-amber-300/50 bg-amber-500/25 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-500/40 disabled:opacity-40 cursor-pointer shrink-0"
+            >
+              Craft
+            </button>
+          </div>
+        )}
 
         {ownedFish.length === 0 ? (
           <div className="rounded-xl border border-white/10 bg-slate-900/60 p-5 text-center text-xs text-sky-200/75">
@@ -112,7 +146,7 @@ export const BioInfuserModal: React.FC<BioInfuserModalProps> = ({
                         {spec.name} <span className="text-sky-300/70">×{slot.qty}</span>
                       </div>
                       <div className="text-[10px] text-teal-300">
-                        Yields +{spec.catalystYield} Bio-Catalyst
+                        Yields +{spec.catalystYield} Bio-Crystal
                       </div>
                     </div>
                   </div>

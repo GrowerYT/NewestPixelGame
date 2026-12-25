@@ -21,30 +21,40 @@ import {
   isCropSeed,
   isFertilizerItem,
   isShifterOrbItem,
+  FISHING_STATION_BIO_CRYSTAL_COST,
+  FISHING_STATION_DIGIBITS_PRICE,
   HYDRATED_GROWTH_SPEED_MULT,
   HYDRATED_HARVEST_BAIT_DROP_CHANCE,
   MAX_ANGLER_MASTERY_LEVEL,
+  MAX_ROD_MK_RANK,
+  MAX_ROD_PERSONAL_LEVEL,
   OVERCLOCK_REMAINING_REDUCTION,
   POND_CODEX_MILESTONES,
   POND_CRAFTABLE_DECOR_IDS,
   POND_STARTER_KIT_GRANTS,
   POND_WATER_DIGIBITS_PRICE,
+  ROD_MK_LABELS,
   TACKLE_BOX_POWER_MILLI_UNITS,
   WATERING_CAN_MAX_CHARGES,
   anglerXpForNextLevel,
+  computeRodXpGain,
   getPondBaitSpec,
   getPondFishSpec,
   getPondRodSpec,
+  getRodMkUpgradeRecipe,
   getUnlockedPondDecorIds,
   isPondFishItemId,
   isPondRodItemId,
   isPondWaterItemId,
+  isRodUpgradeReady,
+  rodXpForNextLevel,
   rollAtmGems,
   rollAtmIntervalMs,
   rollPondFishCatch,
   rollStoreRandomPool,
   rollTackleBoxBaits,
   rollTackleBoxIntervalMs,
+  type RodMkRank,
 } from '../catalog.ts';
 import { measurePondInfo, stepFluidFrontier } from '../fluids.ts';
 import { ACHIEVEMENTS, getSceneryThemeForOrb, type PlayerStatKey } from '../catalogStore.ts';
@@ -172,6 +182,7 @@ export interface SoloProfileRecord {
   wateringCanCharges?: number;
   anglerMasteryLevel?: number;
   anglerMasteryXp?: number;
+  rodProgress?: Record<number, { level: number; xp: number; mkRank: RodMkRank }>;
   maxInventorySlots: number;
   ownedWorldName: string;
   createdAt: number;
@@ -1707,6 +1718,36 @@ export class LocalVirtualServer {
         return;
       }
 
+      if ((msg.action as string) === 'buy_fishing_station') {
+        const qty = parseValidatedQty(20);
+        if (qty === null) {
+          this.emit({ type: 'world_error', message: 'Quantity must be a whole number from 1 to 20.' });
+          this.sendAck(msg, false, 'Invalid purchase quantity.');
+          return;
+        }
+        const cost = FISHING_STATION_DIGIBITS_PRICE * qty;
+        if (profile.alterbits < cost) {
+          this.emit({ type: 'world_error', message: `Need ${cost.toLocaleString()} Digibits for Fishing Station.` });
+          this.sendAck(msg, false, 'Insufficient Digibits.');
+          return;
+        }
+        const fit = this.canFitInventoryGrants(profile, [{ itemId: ITEM_IDS.FISHING_STATION, qty }]);
+        if (!fit.ok) {
+          const reason = fit.reason ?? 'Backpack is full.';
+          this.emit({ type: 'world_error', message: reason });
+          this.sendAck(msg, false, reason);
+          return;
+        }
+        this.recordTxId(msg.txId);
+        profile.alterbits -= cost;
+        this.addInventory(profile, ITEM_IDS.FISHING_STATION, qty);
+        profile.stats.storePurchases += qty;
+        await this.persistProfile();
+        this.emitProfile(`Purchased ${qty}× Fishing Station for ${cost.toLocaleString()} Digibits!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
       if (msg.action === 'buy_seed') {
         const seedId = msg.itemId ?? 0;
         const spec = getCropSpec(seedId);
@@ -2828,6 +2869,8 @@ export class LocalVirtualServer {
           inHotspot?: boolean;
           qualityScore?: number;
           isPerfect?: boolean;
+          hookedFishItemId?: number;
+          hookedWeightGrams?: number;
         };
         const pondInfo = measurePondInfo(world, tx, ty);
         if (!pondInfo.isPond) {
@@ -2837,8 +2880,8 @@ export class LocalVirtualServer {
         const rodItemId = typeof p.rodItemId === 'number' && isPondRodItemId(p.rodItemId)
           ? p.rodItemId
           : ITEM_IDS.POND_ROD_BAMBOO;
-        const ownsRod = profile.inventory.some((s) => s.itemId === rodItemId && s.qty > 0);
-        if (!ownsRod) {
+        const rodSlot = profile.inventory.find((s) => s.itemId === rodItemId && s.qty > 0);
+        if (!rodSlot) {
           this.sendAck(msg, false, 'You do not own that fishing rod.');
           return;
         }
@@ -2857,15 +2900,25 @@ export class LocalVirtualServer {
             }
           }
         }
+        profile.rodProgress = profile.rodProgress ?? {};
+        const prevRodProg = profile.rodProgress[rodItemId] ?? {
+          level: Math.max(1, Math.min(MAX_ROD_PERSONAL_LEVEL, rodSlot.rodLevel ?? 1)),
+          xp: Math.max(0, rodSlot.rodXp ?? 0),
+          mkRank: Math.max(1, Math.min(MAX_ROD_MK_RANK, rodSlot.rodUpgradeRank ?? 1)) as RodMkRank,
+        };
         const qualityScore = Math.max(0, Math.min(1, Number(p.qualityScore ?? 0.5)));
         const isPerfect = Boolean(p.isPerfect);
         const result = rollPondFishCatch({
           pondTier: pondInfo.tier,
           rodItemId,
+          rodLevel: prevRodProg.level,
+          mkRank: prevRodProg.mkRank,
           baitItemId: usedBaitId,
           inHotspot: Boolean(p.inHotspot),
           qualityScore,
           isPerfect,
+          hookedFishItemId: p.hookedFishItemId,
+          hookedWeightGrams: p.hookedWeightGrams,
         });
         this.addInventory(profile, result.fish.itemId, 1);
         let bonusCatalystGranted = false;
@@ -2882,6 +2935,27 @@ export class LocalVirtualServer {
         }
         profile.anglerMasteryLevel = curLv;
         profile.anglerMasteryXp = curXp;
+
+        // Update Personal Rod XP (Lv. 1 -> 10)
+        const rodXpGained = computeRodXpGain({
+          fish: result.fish,
+          sizeTier: result.sizeTier,
+          isPerfect,
+        });
+        const rodPrevLevel = prevRodProg.level;
+        let nextRodLv = prevRodProg.level;
+        let nextRodXp = prevRodProg.xp + rodXpGained;
+        while (nextRodLv < MAX_ROD_PERSONAL_LEVEL && nextRodXp >= rodXpForNextLevel(nextRodLv)) {
+          nextRodXp -= rodXpForNextLevel(nextRodLv);
+          nextRodLv += 1;
+        }
+        if (nextRodLv >= MAX_ROD_PERSONAL_LEVEL) nextRodXp = 0;
+        const nextProg = { level: nextRodLv, xp: nextRodXp, mkRank: prevRodProg.mkRank };
+        profile.rodProgress[rodItemId] = nextProg;
+        rodSlot.rodLevel = nextRodLv;
+        rodSlot.rodXp = nextRodXp;
+        rodSlot.rodUpgradeRank = nextProg.mkRank;
+        const rodUpgradeReady = isRodUpgradeReady(nextRodLv, nextProg.mkRank);
 
         // Update World Pond Codex
         world.pondCodex = world.pondCodex ?? {};
@@ -2915,18 +2989,42 @@ export class LocalVirtualServer {
           isPerfect,
           bonusCatalyst: result.bonusCatalyst,
           bonusCatalystGranted,
+          archetype: result.fish.archetype,
+          rodItemId,
+          rodXpGained,
+          rodLevel: nextRodLv,
+          rodPrevLevel,
+          rodXp: nextRodXp,
+          rodNextLevelXp: rodXpForNextLevel(nextRodLv),
+          rodMkRank: nextProg.mkRank,
+          rodUpgradeReady,
         });
         this.emitProfile(
-          `Caught ${result.fish.name} (${result.weightGrams}g${isPerfect ? ', PERFECT!' : ''})${bonusCatalystGranted ? ' +1 Bio-Catalyst!' : ''}`
+          `Caught ${result.fish.name} (${result.weightGrams}g${isPerfect ? ', PERFECT!' : ''})${bonusCatalystGranted ? ' +1 Bio-Crystal!' : ''}`
         );
         this.sendAck(msg, true);
         return;
       }
 
       if (kind === 'bio_infuser_refine') {
-        const p = payload as { mode?: 'catalyst' | 'decor'; fishItemId?: number; decorItemId?: number };
+        const p = payload as {
+          mode?: 'catalyst' | 'decor' | 'fishing_station';
+          fishItemId?: number;
+          decorItemId?: number;
+        };
         if (world.fg[tileIndexIn(world, tx, ty)] !== ITEM_IDS.BIO_INFUSER) {
           this.sendAck(msg, false, 'Target is not a Bio-Infuser.');
+          return;
+        }
+        if (p.mode === 'fishing_station') {
+          if (!this.consumeInventory(profile, ITEM_IDS.BIO_CATALYST, FISHING_STATION_BIO_CRYSTAL_COST)) {
+            this.sendAck(msg, false, `Need ${FISHING_STATION_BIO_CRYSTAL_COST}× Bio-Crystals.`);
+            return;
+          }
+          this.addInventory(profile, ITEM_IDS.FISHING_STATION, 1);
+          await this.persistProfile();
+          this.emitProfile('Crafted 1× Fishing Station!');
+          this.sendAck(msg, true);
           return;
         }
         const fishId = Number(p.fishItemId);
@@ -2962,7 +3060,71 @@ export class LocalVirtualServer {
         }
         this.addInventory(profile, ITEM_IDS.BIO_CATALYST, fishSpec.catalystYield);
         await this.persistProfile();
-        this.emitProfile(`Refined ${fishSpec.name} into ${fishSpec.catalystYield}× Bio-Catalyst!`);
+        this.emitProfile(`Refined ${fishSpec.name} into ${fishSpec.catalystYield}× Bio-Crystal!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'fishing_station_upgrade') {
+        const p = payload as { rodItemId?: number };
+        if (world.fg[tileIndexIn(world, tx, ty)] !== ITEM_IDS.FISHING_STATION) {
+          this.sendAck(msg, false, 'Target is not a Fishing Station.');
+          return;
+        }
+        const rodItemId = Number(p.rodItemId);
+        if (!isPondRodItemId(rodItemId)) {
+          this.sendAck(msg, false, 'Select a valid Pond Rod.');
+          return;
+        }
+        const rodSlot = profile.inventory.find((s) => s.itemId === rodItemId && s.qty > 0);
+        if (!rodSlot) {
+          this.sendAck(msg, false, 'You do not own that fishing rod.');
+          return;
+        }
+        profile.rodProgress = profile.rodProgress ?? {};
+        const prog = profile.rodProgress[rodItemId] ?? {
+          level: Math.max(1, Math.min(MAX_ROD_PERSONAL_LEVEL, rodSlot.rodLevel ?? 1)),
+          xp: Math.max(0, rodSlot.rodXp ?? 0),
+          mkRank: Math.max(1, Math.min(MAX_ROD_MK_RANK, rodSlot.rodUpgradeRank ?? 1)) as RodMkRank,
+        };
+        if (prog.mkRank >= MAX_ROD_MK_RANK) {
+          this.sendAck(msg, false, 'Rod is already Mk V Masterwork.');
+          return;
+        }
+        const nextMk = (prog.mkRank + 1) as 2 | 3 | 4 | 5;
+        const recipe = getRodMkUpgradeRecipe(rodItemId, nextMk);
+        if (prog.level < recipe.requiredRodLevel) {
+          this.sendAck(msg, false, `Requires Rod Lv.${recipe.requiredRodLevel}.`);
+          return;
+        }
+        const crystalQty = profile.inventory.find((s) => s.itemId === ITEM_IDS.BIO_CATALYST)?.qty ?? 0;
+        if (crystalQty < recipe.bioCrystals) {
+          this.sendAck(msg, false, `Need ${recipe.bioCrystals}× Bio-Crystals.`);
+          return;
+        }
+        if (profile.alterbits < recipe.digibits) {
+          this.sendAck(msg, false, `Need ${recipe.digibits.toLocaleString()} Digibits.`);
+          return;
+        }
+        if (recipe.signatureFishItemId) {
+          const fishQty = profile.inventory.find((s) => s.itemId === recipe.signatureFishItemId)?.qty ?? 0;
+          if (fishQty < 1) {
+            const fishName = getPondFishSpec(recipe.signatureFishItemId)?.name ?? 'signature fish';
+            this.sendAck(msg, false, `Need 1× ${fishName} for Masterwork!`);
+            return;
+          }
+          this.consumeInventory(profile, recipe.signatureFishItemId, 1);
+        }
+        this.consumeInventory(profile, ITEM_IDS.BIO_CATALYST, recipe.bioCrystals);
+        profile.alterbits -= recipe.digibits;
+        prog.mkRank = nextMk;
+        profile.rodProgress[rodItemId] = prog;
+        rodSlot.rodLevel = prog.level;
+        rodSlot.rodXp = prog.xp;
+        rodSlot.rodUpgradeRank = nextMk;
+        await this.persistProfile();
+        const rodName = getPondRodSpec(rodItemId)?.name ?? 'Pond Rod';
+        this.emitProfile(`Upgraded ${rodName} to ${ROD_MK_LABELS[nextMk]}!`);
         this.sendAck(msg, true);
         return;
       }

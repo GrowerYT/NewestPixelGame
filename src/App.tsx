@@ -50,14 +50,16 @@ import {
 import type { EquippedWearables } from './game/pixelArt.ts';
 import { measurePondInfo } from './game/fluids.ts';
 import {
+  FISH_ARCHETYPE_SPECS,
   HOTSPOT_BITE_WAIT_MULT,
   PERFECT_CATCH_THRESHOLD,
-  getPondBaitSpec,
-  getPondFishByTier,
-  getPondRodSpec,
+  computePondCombatStats,
+  getPondFishSpec,
   isPondBaitItemId,
   isPondRodItemId,
+  rollPondHookedFish,
   type PondTier,
+  type RodMkRank,
 } from './game/pondCatalog.ts';
 import {
   FishingMinigameController,
@@ -88,31 +90,42 @@ function buildPondCastConfig(
   tx: number,
   ty: number,
   rodItemId: number,
+  rodLevel: number,
+  mkRank: RodMkRank,
   baitItemId: number | null,
   inHotspot: boolean
 ): {
   pondTier: PondTier;
   effectiveDepth: number;
   waitDurationSec: number;
+  hookedFishItemId: number;
+  hookedWeightGrams: number;
   bitePayload: FishingBitePayload;
   modifiers: FishingModifiers;
 } {
   const pondInfo = world ? measurePondInfo(world, tx, ty) : { tier: 'shallow' as PondTier };
   const pondTier: PondTier = pondInfo.tier ?? 'shallow';
   const effectiveDepth = pondTier === 'grotto' ? 3 : pondTier === 'deep' ? 2 : 1;
-  const pool = getPondFishByTier(pondTier);
-  const fish = pool[Math.floor(Math.random() * pool.length)] ?? pool[0];
-  const rod = getPondRodSpec(rodItemId);
-  const bait = baitItemId ? getPondBaitSpec(baitItemId) : null;
-  const rodTier = rod?.tier ?? 1;
+  const hooked = rollPondHookedFish({
+    pondTier,
+    rodItemId,
+    rodLevel,
+    mkRank,
+    baitItemId,
+    inHotspot,
+  });
+  const { fish, weightGrams, sizeTier } = hooked;
   const fishRarity = pondDifficultyToRarity(fish.difficulty);
-  const baitSpeedMult = bait?.fishSpeedMult ?? 1.0;
-  const barMult = (rod?.catchBarWidthMult ?? 1.0) + (bait?.catchBarWidthBonus ?? 0);
-  const weightGrams = Math.round(
-    fish.minWeightGrams + Math.random() * Math.max(10, fish.maxWeightGrams - fish.minWeightGrams)
-  );
-  const baseWait = 1.6 + Math.random() * 1.4;
-  const waitDurationSec = inHotspot ? baseWait * HOTSPOT_BITE_WAIT_MULT : baseWait;
+  const arch = FISH_ARCHETYPE_SPECS[fish.archetype];
+  const combat = computePondCombatStats({
+    fish,
+    weightGrams,
+    rodItemId,
+    rodLevel,
+    mkRank,
+    baitItemId,
+    inHotspot,
+  });
 
   const bitePayload: FishingBitePayload = {
     kind: 'fish',
@@ -120,43 +133,44 @@ function buildPondCastConfig(
     name: fish.name,
     depth: effectiveDepth,
     weightGrams,
-    sizeTier: fish.difficulty >= 0.7 ? 'large' : fish.difficulty >= 0.45 ? 'medium' : 'small',
+    sizeTier,
     rarity: fishRarity,
     difficulty: fish.difficulty,
-    fishRunBias:
-      fish.aiPattern === 'erratic' ? 1.25 : fish.aiPattern === 'darting' ? 1.15 : fish.aiPattern === 'sinker' ? 0.95 : 0.8,
+    fishRunBias: arch.runProbMult,
   };
-
-  // Scale HP & rod power so Shallow ≈ 1 daze cycle, Deep ≈ 1–2 cycles, Grotto ≈ 2–3 cycles
-  const tierHealthBase = pondTier === 'grotto' ? 185 : pondTier === 'deep' ? 130 : 85;
-  const fishMaxHealth = Math.round(tierHealthBase + fish.difficulty * 65);
-  const rodDamagePower = rodTier === 3 ? 62 : rodTier === 2 ? 46 : 34;
 
   const modifiers: FishingModifiers = {
-    target_zone_width: Math.max(0.16, Math.min(0.42, 0.22 * barMult)),
-    reticle_speed_multiplier: 0.9 + rodTier * 0.2,
-    fish_resistance_damping: 0.85 + rodTier * 0.18,
-    progress_fill_rate: 0.9 + rodTier * 0.15,
-    fish_move_speed: (0.72 + fish.difficulty * 0.75) * baitSpeedMult,
-    fish_run_probability: Math.max(0.35, 0.65 + fish.difficulty * 0.8),
-    fish_movement_unpredictability:
-      fish.aiPattern === 'erratic' ? 1.35 : fish.aiPattern === 'darting' ? 1.2 : 0.85,
+    target_zone_width: combat.targetZoneWidth,
+    reticle_speed_multiplier: 0.92 + mkRank * 0.08 + (rodItemId === 1303 ? 0.35 : rodItemId === 1302 ? 0.18 : 0),
+    fish_resistance_damping: 0.9 + mkRank * 0.08,
+    progress_fill_rate: 0.95 + mkRank * 0.06,
+    fish_move_speed: combat.fishMoveSpeed,
+    fish_run_probability: combat.fishRunProbability,
+    fish_movement_unpredictability: combat.fishMovementUnpredictability,
     strike_window_duration: 2.6,
-    bite_wait_rate: inHotspot ? 1.5 : 1.0,
+    bite_wait_rate: inHotspot ? 1 / HOTSPOT_BITE_WAIT_MULT : 1.0,
     small_bite_sensitivity: 0.8,
     prevent_lure_stolen: true,
-    rod_reel_strength: rodTier === 3 ? 40 : rodTier === 2 ? 28 : 18,
-    rod_damage_power: rodDamagePower,
-    rod_line_tension_capacity: rodTier === 3 ? 175 : rodTier === 2 ? 135 : 100,
-    fish_max_stamina: 55 + fish.difficulty * 95 + (effectiveDepth - 1) * 20,
-    fish_max_health: fishMaxHealth,
-    fish_line_tension_depletion_rate: 7.5 + fish.difficulty * 9,
+    rod_reel_strength: combat.rodReelStrength,
+    rod_damage_power: combat.rodDamagePower,
+    rod_line_tension_capacity: combat.rodLineTensionCapacity,
+    fish_max_stamina: combat.fishMaxStamina,
+    fish_max_health: combat.fishMaxHealth,
+    fish_line_tension_depletion_rate: combat.fishLineTensionDepletionRate,
     fish_rarity: fishRarity,
-    fish_daze_min_sec: 4.5,
-    fish_daze_max_sec: 7.5,
+    fish_daze_min_sec: combat.dazeMinSec,
+    fish_daze_max_sec: combat.dazeMaxSec,
   };
 
-  return { pondTier, effectiveDepth, waitDurationSec, bitePayload, modifiers };
+  return {
+    pondTier,
+    effectiveDepth,
+    waitDurationSec: combat.waitDurationSec,
+    hookedFishItemId: fish.itemId,
+    hookedWeightGrams: weightGrams,
+    bitePayload,
+    modifiers,
+  };
 }
 
 export interface SystemLogEntry {
@@ -353,6 +367,8 @@ export function App() {
     rodItemId: number;
     baitItemId: number | null;
     baitAlreadyConsumed?: boolean;
+    hookedFishItemId?: number;
+    hookedWeightGrams?: number;
     inHotspot: boolean;
   } | null>(null);
   const reelerKeyHeldRef = useRef<boolean>(false);
@@ -629,11 +645,17 @@ export function App() {
           });
         }
         const inHotspot = Math.random() < 0.25;
+        const rodSlot = curProfile?.inventory.find((s) => s.itemId === rodItemId && s.qty > 0);
+        const rodLevel = Math.max(1, Math.min(10, rodSlot?.rodLevel ?? 1));
+        const rodMkRank = Math.max(1, Math.min(5, rodSlot?.rodUpgradeRank ?? 1)) as RodMkRank;
+        engine.setLocalRodMkRank(rodMkRank);
         const cfg = buildPondCastConfig(
           worldRef.current,
           tx,
           ty,
           rodItemId,
+          rodLevel,
+          rodMkRank,
           effectiveBaitId,
           inHotspot
         );
@@ -643,6 +665,8 @@ export function App() {
           rodItemId,
           baitItemId: effectiveBaitId,
           baitAlreadyConsumed: Boolean(effectiveBaitId),
+          hookedFishItemId: cfg.hookedFishItemId,
+          hookedWeightGrams: cfg.hookedWeightGrams,
           inHotspot,
         };
         fishingAccuracyRef.current = { totalSec: 0, overlapSec: 0 };
@@ -830,9 +854,12 @@ export function App() {
           const curProfile = profileRef.current;
           const pondFishTierDepth =
             msg.sizeTier === 'huge' || msg.sizeTier === 'large' ? 2 : 1;
+          const pondSpec = getPondFishSpec(msg.fishItemId);
           const summaryBase: CaughtFishSummary = {
             itemId: msg.fishItemId,
             name: msg.fishName,
+            rarity: pondSpec ? pondDifficultyToRarity(pondSpec.difficulty) : undefined,
+            archetype: msg.archetype ?? pondSpec?.archetype,
             weightGrams: msg.weightGrams,
             sizeTier:
               msg.sizeTier === 'tiny' ||
@@ -850,6 +877,14 @@ export function App() {
             isNewRecord: msg.isNewRecord,
             isPerfect: msg.isPerfect,
             bonusCatalystGranted: msg.bonusCatalystGranted,
+            rodItemId: msg.rodItemId,
+            rodXpGained: msg.rodXpGained,
+            rodLevel: msg.rodLevel,
+            rodPrevLevel: msg.rodPrevLevel,
+            rodXp: msg.rodXp,
+            rodNextLevelXp: msg.rodNextLevelXp,
+            rodMkRank: msg.rodMkRank,
+            rodUpgradeReady: msg.rodUpgradeReady,
             morphOrigin: null,
           };
           if (catchHandoffTimerRef.current !== null) {
@@ -1259,6 +1294,7 @@ export function App() {
         | 'buy_seed'
         | 'buy_fertilizer'
         | 'buy_pond_water'
+        | 'buy_fishing_station'
         | 'sell_crop'
         | 'sell_all_crops';
       itemId?: number;
@@ -1403,6 +1439,8 @@ export function App() {
         rodItemId: cast.rodItemId,
         baitItemId: cast.baitItemId,
         baitAlreadyConsumed: cast.baitAlreadyConsumed ?? false,
+        hookedFishItemId: cast.hookedFishItemId,
+        hookedWeightGrams: cast.hookedWeightGrams,
         inHotspot: cast.inHotspot,
         qualityScore,
         isPerfect,

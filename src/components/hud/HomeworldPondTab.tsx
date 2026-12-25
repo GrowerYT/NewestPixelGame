@@ -5,6 +5,7 @@ import { findLargestWorldPond } from '../../game/fluids.ts';
 import { formatPowerUnits, getProviderStatus } from '../../game/homeworld.ts';
 import { getItemIconUrl } from '../../game/pixelArt.ts';
 import {
+  FISH_ARCHETYPE_SPECS,
   POND_CODEX_MILESTONES,
   POND_FISH_SPECS,
   POND_TIER_SPECS,
@@ -178,6 +179,11 @@ export const HomeworldPondTab: React.FC<HomeworldPondTabProps> = ({
                 <div className="text-[9px] capitalize text-sky-200/70">
                   {entry ? `${entry.bestWeightGrams}g · ${entry.bestSizeTier}` : fish.tier}
                 </div>
+                {entry && (
+                  <div className="mt-0.5 text-[8px] font-bold text-amber-200/85 truncate w-full">
+                    {FISH_ARCHETYPE_SPECS[fish.archetype].label} · {fish.baseHealth} HP
+                  </div>
+                )}
               </div>
             );
           })}

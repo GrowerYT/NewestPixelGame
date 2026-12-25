@@ -737,7 +737,7 @@ export function drawCatalogItemRaw30(
   if (itemId >= 1140 && itemId <= 1169 && drawModernStructuralTile30(ctx, itemId, out)) {
     return true;
   }
-  if (itemId >= 1300 && itemId <= 1327 && drawPondItem30(ctx, itemId)) {
+  if (itemId >= 1300 && itemId <= 1328 && drawPondItem30(ctx, itemId)) {
     return true;
   }
   const p = def?.colorPrimary ?? '#64748b';
