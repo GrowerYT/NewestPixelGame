@@ -12,7 +12,7 @@ import {
   DEFAULT_HOTBAR_LENGTH,
 } from './components/hud/hotbarAssign.ts';
 import { createTransactionId, GameActionsProvider } from './contexts/GameActionsContext.tsx';
-import { soundEngine } from './game/audio.ts';
+import { createFishingAudioHooks, soundEngine } from './game/audio.ts';
 import { ITEM_IDS, type PlayerStatKey } from './game/catalog.ts';
 import { TILE_SIZE } from './game/constants.ts';
 import {
@@ -50,16 +50,104 @@ import {
 import type { EquippedWearables } from './game/pixelArt.ts';
 import { measurePondInfo } from './game/fluids.ts';
 import {
+  HOTSPOT_BITE_WAIT_MULT,
+  PERFECT_CATCH_THRESHOLD,
   getPondBaitSpec,
   getPondFishByTier,
   getPondRodSpec,
   isPondRodItemId,
-  type FishAiPattern,
   type PondTier,
 } from './game/pondCatalog.ts';
+import {
+  FishingMinigameController,
+  type FishingBitePayload,
+  type FishingFishRarity,
+  type FishingMinigameSnapshot,
+  type FishingModifiers,
+} from './game/fishing.ts';
+import type { ReelerPointerSample } from './game/fishingReelerMath.ts';
 import type { PondCatchCardData } from './components/hud/FishingCatchCard.tsx';
 import { isWearableHandTool } from './game/rules.ts';
 import type { WorldState } from './game/worldGen.ts';
+
+function pondDifficultyToRarity(difficulty: number): FishingFishRarity {
+  if (difficulty >= 0.78) return 'legendary';
+  if (difficulty >= 0.64) return 'epic';
+  if (difficulty >= 0.48) return 'rare';
+  if (difficulty >= 0.34) return 'uncommon';
+  return 'common';
+}
+
+function buildPondCastConfig(
+  world: WorldState | null,
+  tx: number,
+  ty: number,
+  rodItemId: number,
+  baitItemId: number,
+  inHotspot: boolean
+): {
+  pondTier: PondTier;
+  effectiveDepth: number;
+  waitDurationSec: number;
+  bitePayload: FishingBitePayload;
+  modifiers: FishingModifiers;
+} {
+  const pondInfo = world ? measurePondInfo(world, tx, ty) : { tier: 'shallow' as PondTier };
+  const pondTier: PondTier = pondInfo.tier ?? 'shallow';
+  const effectiveDepth = pondTier === 'grotto' ? 3 : pondTier === 'deep' ? 2 : 1;
+  const pool = getPondFishByTier(pondTier);
+  const fish = pool[Math.floor(Math.random() * pool.length)] ?? pool[0];
+  const rod = getPondRodSpec(rodItemId);
+  const bait = getPondBaitSpec(baitItemId);
+  const rodTier = rod?.tier ?? 1;
+  const fishRarity = pondDifficultyToRarity(fish.difficulty);
+  const baitSpeedMult = bait?.fishSpeedMult ?? 1.0;
+  const barMult = (rod?.catchBarWidthMult ?? 1.0) + (bait?.catchBarWidthBonus ?? 0);
+  const weightGrams = Math.round(
+    fish.minWeightGrams + Math.random() * Math.max(10, fish.maxWeightGrams - fish.minWeightGrams)
+  );
+  const baseWait = 1.6 + Math.random() * 1.4;
+  const waitDurationSec = inHotspot ? baseWait * HOTSPOT_BITE_WAIT_MULT : baseWait;
+
+  const bitePayload: FishingBitePayload = {
+    kind: 'fish',
+    itemId: fish.itemId,
+    name: fish.name,
+    depth: effectiveDepth,
+    weightGrams,
+    sizeTier: fish.difficulty >= 0.7 ? 'large' : fish.difficulty >= 0.45 ? 'medium' : 'small',
+    rarity: fishRarity,
+    difficulty: fish.difficulty,
+    fishRunBias:
+      fish.aiPattern === 'erratic' ? 1.25 : fish.aiPattern === 'darting' ? 1.15 : fish.aiPattern === 'sinker' ? 0.95 : 0.8,
+  };
+
+  const modifiers: FishingModifiers = {
+    target_zone_width: Math.max(0.16, Math.min(0.42, 0.22 * barMult)),
+    reticle_speed_multiplier: 0.9 + rodTier * 0.2,
+    fish_resistance_damping: 0.85 + rodTier * 0.18,
+    progress_fill_rate: 0.9 + rodTier * 0.15,
+    fish_move_speed: (0.72 + fish.difficulty * 0.75) * baitSpeedMult,
+    fish_run_probability: Math.max(0.35, 0.65 + fish.difficulty * 0.8),
+    fish_movement_unpredictability:
+      fish.aiPattern === 'erratic' ? 1.35 : fish.aiPattern === 'darting' ? 1.2 : 0.85,
+    strike_window_duration: 2.6,
+    bite_wait_rate: inHotspot ? 1.5 : 1.0,
+    small_bite_sensitivity: 0.8,
+    prevent_lure_stolen: true,
+    rod_reel_strength: rodTier === 3 ? 40 : rodTier === 2 ? 28 : 18,
+    rod_damage_power: rodTier === 3 ? 54 : rodTier === 2 ? 40 : 28,
+    rod_line_tension_capacity: rodTier === 3 ? 175 : rodTier === 2 ? 135 : 100,
+    fish_max_stamina: 55 + fish.difficulty * 95 + (effectiveDepth - 1) * 20,
+    fish_max_health: 100,
+    fish_line_tension_depletion_rate: 7.5 + fish.difficulty * 9,
+    fish_rarity: fishRarity,
+    fish_daze_min_sec: 4.5,
+    fish_daze_max_sec: 7.5,
+  };
+
+  return { pondTier, effectiveDepth, waitDurationSec, bitePayload, modifiers };
+}
 
 export interface SystemLogEntry {
   id: string;
@@ -253,8 +341,25 @@ export function App() {
     rodItemId: number;
     baitItemId: number;
     inHotspot: boolean;
-    biteTimerId: number | null;
   } | null>(null);
+  const fishingAccuracyRef = useRef<{ totalSec: number; overlapSec: number }>({
+    totalSec: 0,
+    overlapSec: 0,
+  });
+  const fishingControllerRef = useRef<FishingMinigameController | null>(null);
+  if (!fishingControllerRef.current) {
+    fishingControllerRef.current = new FishingMinigameController({
+      hooks: createFishingAudioHooks({
+        haptics: hapticsRef.current ?? undefined,
+      }),
+    });
+  }
+  const fishingInputRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const [fishingSnapshot, setFishingSnapshot] = useState<FishingMinigameSnapshot>(() =>
+    fishingControllerRef.current!.getSnapshot()
+  );
+  const handleFishingActionPressRef = useRef<() => void>(() => {});
+  const handleFishingCancelWaitingRef = useRef<() => void>(() => {});
 
   const showToast = useCallback((text: string, durationMs = 2800) => {
     setToastMessage(text);
@@ -489,76 +594,62 @@ export function App() {
         }
       },
       onCastFishing: (tx, ty, rodItemId, baitItemId) => {
+        const ctrl = fishingControllerRef.current;
+        if (!ctrl) return;
         const curProfile = profileRef.current;
         const pid = curProfile?.id ?? 'player';
-        if (activeFishingCastRef.current?.biteTimerId != null) {
-          window.clearTimeout(activeFishingCastRef.current.biteTimerId);
-        }
         const inHotspot = Math.random() < 0.25;
-        engine.setLocalFishingPhase('WAITING');
-        engine.setFishingCast({
-          playerId: pid,
-          playerName: curProfile?.username ?? 'Player',
-          bobberTx: tx,
-          bobberTy: ty,
-          fluidType: 1,
-          depthTier: 'shallow',
-          depthLevel: 1,
-          waterColumnDepth: 2,
-          rodItemId,
-          baitItemId,
-          biting: false,
-          startedAt: Date.now(),
-          pullProgress: 0,
-          lineTension: 0.5,
-          bobberOffset: 0,
-          fightPattern: 'smooth' as any,
-        });
-        const biteTimerId = window.setTimeout(() => {
-          if (!activeFishingCastRef.current) return;
-          activeFishingCastRef.current.biteTimerId = null;
-          engine.setLocalFishingPhase('STRIKE_WINDOW');
-          engine.markFishingBite(pid);
-        }, 1500 + Math.random() * 800);
+        const cfg = buildPondCastConfig(worldRef.current, tx, ty, rodItemId, baitItemId, inHotspot);
         activeFishingCastRef.current = {
           tx,
           ty,
           rodItemId,
           baitItemId,
           inHotspot,
-          biteTimerId,
         };
-      },
-      onFishingActionPress: () => {
-        const cast = activeFishingCastRef.current;
-        if (!cast) return;
-        if (cast.biteTimerId != null) {
-          window.clearTimeout(cast.biteTimerId);
-        }
-        activeFishingCastRef.current = null;
-        engine.setLocalFishingPhase('REELING');
-        socketRef.current?.send({
-          type: 'tile_action',
-          kind: 'pond_fish_catch',
-          tx: cast.tx,
-          ty: cast.ty,
-          payload: {
-            rodItemId: cast.rodItemId,
-            baitItemId: cast.baitItemId,
-            inHotspot: cast.inHotspot,
-            qualityScore: 0.9,
-            isPerfect: true,
-          },
+        fishingAccuracyRef.current = { totalSec: 0, overlapSec: 0 };
+        fishingInputRef.current = { left: false, right: false };
+        setPondCatchCard(null);
+        const res = ctrl.startCast({
+          bobberTx: tx,
+          bobberTy: ty,
+          effectiveDepth: cfg.effectiveDepth,
+          facing: 1,
+          modifiers: cfg.modifiers,
+          waitDurationSec: cfg.waitDurationSec,
+          bitePayload: cfg.bitePayload,
+        });
+        setFishingSnapshot(res.snapshot);
+        engine.setLocalFishingPhase(res.snapshot.phase, res.snapshot.fishRunActive);
+        engine.setFishingCast({
+          playerId: pid,
+          playerName: curProfile?.username ?? 'Player',
+          bobberTx: tx,
+          bobberTy: ty,
+          fluidType: 1,
+          depthTier:
+            cfg.pondTier === 'grotto'
+              ? 'abyssal'
+              : cfg.pondTier === 'deep'
+                ? 'deep'
+                : 'shallow',
+          depthLevel: cfg.effectiveDepth,
+          waterColumnDepth: cfg.effectiveDepth + 1,
+          rodItemId,
+          baitItemId,
+          biting: false,
+          startedAt: Date.now(),
+          pullProgress: 0,
+          lineTension: 1,
+          bobberOffset: 0,
+          fightPattern: 'smooth' as any,
         });
       },
+      onFishingActionPress: () => {
+        handleFishingActionPressRef.current();
+      },
       onFishingEarlyCancel: () => {
-        if (activeFishingCastRef.current?.biteTimerId != null) {
-          window.clearTimeout(activeFishingCastRef.current.biteTimerId);
-        }
-        activeFishingCastRef.current = null;
-        const pid = profileRef.current?.id ?? 'player';
-        engine.removeFishingCast(pid);
-        showToast('Fishing cancelled.');
+        handleFishingCancelWaitingRef.current();
       },
     });
     engine.setCanvasHelpers({ showGhostPreview, showReachRing });
@@ -1187,6 +1278,258 @@ export function App() {
 
 
 
+  const completePondFishCatch = useCallback(() => {
+    const cast = activeFishingCastRef.current;
+    activeFishingCastRef.current = null;
+    const acc = fishingAccuracyRef.current;
+    const qualityScore =
+      acc.totalSec > 0 ? Math.max(0.25, Math.min(1, acc.overlapSec / acc.totalSec)) : 0.75;
+    const isPerfect = qualityScore >= PERFECT_CATCH_THRESHOLD;
+    fishingAccuracyRef.current = { totalSec: 0, overlapSec: 0 };
+    if (!cast) return;
+    socketRef.current?.send({
+      type: 'tile_action',
+      kind: 'pond_fish_catch',
+      tx: cast.tx,
+      ty: cast.ty,
+      payload: {
+        rodItemId: cast.rodItemId,
+        baitItemId: cast.baitItemId,
+        inHotspot: cast.inHotspot,
+        qualityScore,
+        isPerfect,
+      },
+    });
+  }, []);
+
+  const handleFishingInputLeft = useCallback((pressed: boolean) => {
+    fishingInputRef.current.left = pressed;
+    fishingControllerRef.current?.setTrackInput(
+      fishingInputRef.current.left,
+      fishingInputRef.current.right
+    );
+  }, []);
+
+  const handleFishingInputRight = useCallback((pressed: boolean) => {
+    fishingInputRef.current.right = pressed;
+    fishingControllerRef.current?.setTrackInput(
+      fishingInputRef.current.left,
+      fishingInputRef.current.right
+    );
+  }, []);
+
+  const handleFishingSteerAxis = useCallback((axis: number | null) => {
+    fishingControllerRef.current?.setAnalogInput(axis);
+  }, []);
+
+  const handleFishingPullTarget = useCallback((normX: number | null) => {
+    fishingControllerRef.current?.setReticlePullTarget(normX);
+  }, []);
+
+  const handleFishingReelerDragBegin = useCallback(
+    (sample: { dx: number; dy: number; radius: number }) => {
+      fishingControllerRef.current?.beginReelerDrag(sample);
+    },
+    []
+  );
+
+  const handleFishingReelerDragEnd = useCallback(() => {
+    fishingControllerRef.current?.endReelerDrag();
+  }, []);
+
+  const handleFishingReelerPointer = useCallback((sample: ReelerPointerSample) => {
+    const ctrl = fishingControllerRef.current;
+    if (!ctrl || ctrl.getPhase() !== 'DAZE_REELER') return;
+    const res = ctrl.applyReelerPointerSample(sample);
+    const snap = res.snapshot;
+    setFishingSnapshot((prev) => {
+      if (
+        prev.phase !== snap.phase ||
+        prev.reelerDamagePulseSeq !== snap.reelerDamagePulseSeq ||
+        prev.reelerSpeedLimitPulseSeq !== snap.reelerSpeedLimitPulseSeq ||
+        Math.round(prev.fishHealthRatio * 100) !== Math.round(snap.fishHealthRatio * 100)
+      ) {
+        return snap;
+      }
+      return prev;
+    });
+    engineRef.current?.setLocalFishingPhase(snap.phase, snap.fishRunActive);
+    if (snap.lastEvent === 'catch_landed') {
+      fishingInputRef.current = { left: false, right: false };
+      ctrl.setAnalogInput(null);
+      ctrl.setReticlePullTarget(null);
+      hapticsRef.current?.cancelAll();
+      setFishingSnapshot(snap);
+      completePondFishCatch();
+    }
+  }, [completePondFishCatch]);
+
+  const handleFishingCancelWaiting = useCallback(() => {
+    const ctrl = fishingControllerRef.current;
+    if (!ctrl) return;
+    const res = ctrl.cancelEarly();
+    activeFishingCastRef.current = null;
+    fishingInputRef.current = { left: false, right: false };
+    ctrl.setAnalogInput(null);
+    ctrl.setReticlePullTarget(null);
+    hapticsRef.current?.cancelAll();
+    setFishingSnapshot(res.snapshot);
+    const pid = profileRef.current?.id ?? 'player';
+    engineRef.current?.setLocalFishingPhase('IDLE_READY', false);
+    engineRef.current?.removeFishingCast(pid);
+    showToast('Fishing cancelled.');
+  }, [showToast]);
+
+  const handleFishingActionPress = useCallback(() => {
+    const ctrl = fishingControllerRef.current;
+    if (!ctrl) return;
+    const prevPhase = ctrl.getPhase();
+    const res = ctrl.pressActionButton();
+    setFishingSnapshot(res.snapshot);
+    engineRef.current?.setLocalFishingPhase(res.snapshot.phase, res.snapshot.fishRunActive);
+
+    if (prevPhase === 'STRIKE_WINDOW') {
+      if (res.snapshot.lastEvent === 'lure_stolen') {
+        activeFishingCastRef.current = null;
+        hapticsRef.current?.cancelAll();
+        const pid = profileRef.current?.id ?? 'player';
+        engineRef.current?.removeFishingCast(pid);
+        showToast('Lure stolen!');
+      }
+      return;
+    }
+
+    if (prevPhase === 'LAND_READY' && res.snapshot.lastEvent === 'catch_landed') {
+      fishingInputRef.current = { left: false, right: false };
+      ctrl.setReticlePullTarget(null);
+      hapticsRef.current?.cancelAll();
+      completePondFishCatch();
+    }
+  }, [completePondFishCatch, showToast]);
+
+  handleFishingActionPressRef.current = handleFishingActionPress;
+  handleFishingCancelWaitingRef.current = handleFishingCancelWaiting;
+
+  const handleSubscribeFishingFrame = useCallback(
+    (listener: (snap: FishingMinigameSnapshot) => void) => {
+      const ctrl = fishingControllerRef.current;
+      if (!ctrl) return () => {};
+      return ctrl.subscribeFrame(listener);
+    },
+    []
+  );
+
+  // Cancel held fishing drags & haptics on blur / tab switch
+  useEffect(() => {
+    const clearActiveInteraction = () => {
+      fishingControllerRef.current?.setReticlePullTarget(null);
+      fishingControllerRef.current?.endReelerDrag();
+      hapticsRef.current?.cancelAll();
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) clearActiveInteraction();
+    };
+    window.addEventListener('blur', clearActiveInteraction);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', clearActiveInteraction);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      hapticsRef.current?.cancelAll();
+    };
+  }, []);
+
+  // Step FishingMinigameController smoothly while active (WAITING -> STRIKE_WINDOW -> REELING -> DAZE_REELER -> LAND_READY)
+  useEffect(() => {
+    if (fishingSnapshot.phase === 'IDLE_READY') return;
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const tick = (nowTs: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (nowTs - lastTs) / 1000));
+      lastTs = nowTs;
+      const ctrl = fishingControllerRef.current;
+      if (!ctrl || ctrl.getPhase() === 'IDLE_READY') return;
+
+      const prevPhase = ctrl.getPhase();
+      const res = ctrl.step(dt);
+      const snap = res.snapshot;
+      if (snap.phase === 'REELING') {
+        fishingAccuracyRef.current.totalSec += dt;
+        if (snap.overlapping) {
+          fishingAccuracyRef.current.overlapSec += dt;
+        }
+      }
+
+      if (prevPhase === 'WAITING' && snap.phase === 'STRIKE_WINDOW') {
+        const pid = profileRef.current?.id ?? 'player';
+        engineRef.current?.markFishingBite(pid);
+      }
+
+      setFishingSnapshot((prev) => {
+        if (
+          prev.phase !== snap.phase ||
+          prev.overlapping !== snap.overlapping ||
+          prev.fishRunActive !== snap.fishRunActive ||
+          prev.staminaRecovering !== snap.staminaRecovering ||
+          prev.lineTensionDepleting !== snap.lineTensionDepleting ||
+          prev.dazeCycleCount !== snap.dazeCycleCount ||
+          prev.reelerDamagePulseSeq !== snap.reelerDamagePulseSeq ||
+          prev.effectiveDepth !== snap.effectiveDepth ||
+          prev.bitePayload?.itemId !== snap.bitePayload?.itemId ||
+          Math.round(prev.fishStaminaRatio * 100) !== Math.round(snap.fishStaminaRatio * 100) ||
+          Math.round(prev.fishHealthRatio * 100) !== Math.round(snap.fishHealthRatio * 100) ||
+          Math.round(prev.lineTensionRatio * 20) !== Math.round(snap.lineTensionRatio * 20) ||
+          Math.ceil(prev.strikeRemainingSec * 10) !== Math.ceil(snap.strikeRemainingSec * 10)
+        ) {
+          return snap;
+        }
+        return prev;
+      });
+      engineRef.current?.setLocalFishingPhase(snap.phase, snap.fishRunActive);
+
+      if (prevPhase !== 'IDLE_READY' && snap.phase === 'IDLE_READY') {
+        fishingInputRef.current = { left: false, right: false };
+        ctrl.setAnalogInput(null);
+        ctrl.setReticlePullTarget(null);
+        hapticsRef.current?.cancelAll();
+        activeFishingCastRef.current = null;
+        setFishingSnapshot(snap);
+        const pid = profileRef.current?.id ?? 'player';
+        if (snap.lastEvent === 'missed_strike') {
+          engineRef.current?.removeFishingCast(pid);
+          showToast('Missed the strike!');
+        } else if (snap.lastEvent === 'line_snap' || snap.lastEvent === 'fish_lost') {
+          const failMsg =
+            snap.lastEvent === 'line_snap'
+              ? 'Line snapped! The fish escaped!'
+              : 'The fish broke free and escaped!';
+          const prefersReducedMotion =
+            typeof window !== 'undefined' &&
+            Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+          if (prefersReducedMotion || !engineRef.current) {
+            engineRef.current?.removeFishingCast(pid);
+            showToast(failMsg);
+          } else {
+            engineRef.current.triggerFishingEscapeReveal({
+              playerId: pid,
+              onComplete: () => {
+                showToast(failMsg);
+              },
+            });
+          }
+        }
+        return;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [fishingSnapshot.phase, showToast]);
+
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#040814] text-[#ecf6ff] select-none">
       {/* Persistent full-bleed Canvas2D world viewport */}
@@ -1288,6 +1631,21 @@ export function App() {
             vaultboxPlacementActive={vaultboxPlacementActive}
             matteragenRelocateActive={matteragenRelocateActive}
             wateringCanCharges={profile.wateringCanCharges ?? 0}
+            fishingSnapshot={fishingSnapshot}
+            selectedBaitItemId={equipped.bait ?? null}
+            selectedBaitId={equipped.bait ?? null}
+            onFishingInputLeft={handleFishingInputLeft}
+            onFishingInputRight={handleFishingInputRight}
+            onFishingSteerAxis={handleFishingSteerAxis}
+            onFishingPullTarget={handleFishingPullTarget}
+            onFishingReelerDragBegin={handleFishingReelerDragBegin}
+            onFishingReelerPointer={handleFishingReelerPointer}
+            onFishingReelerDragEnd={handleFishingReelerDragEnd}
+            onFishingActionPress={handleFishingActionPress}
+            onFishingCancelWaiting={handleFishingCancelWaiting}
+            onSubscribeFishingFrame={handleSubscribeFishingFrame}
+            pondCatchCard={pondCatchCard}
+            onDismissPondCatchCard={() => setPondCatchCard(null)}
 
             currentWorld={currentWorld}
             playerCount={1}

@@ -75,6 +75,12 @@ import { RoleBadgeIcon } from './hud/RoleBadgeIcon.tsx';
 import { TileInspectModal } from './hud/TileInspectModal.tsx';
 import { FishingCatchCard } from './hud/FishingCatchCard.tsx';
 import {
+  FishingMinigameHud,
+  type CaughtFishSummary,
+} from './hud/FishingMinigameHud.tsx';
+import type { FishingMinigameSnapshot } from '../game/fishing.ts';
+import type { ReelerPointerSample } from '../game/fishingReelerMath.ts';
+import {
   POND_BAIT_SPECS,
   WATERING_CAN_MAX_CHARGES,
   isPondRodItemId,
@@ -197,20 +203,20 @@ interface GameHudProps {
   activeBuffs: ActiveBuff[];
   unclaimedWl: number;
   exchange: ExchangeSnapshot;
-  fishingSnapshot?: unknown;
+  fishingSnapshot?: FishingMinigameSnapshot | null;
   selectedBaitId?: number | null;
   onSelectBait?: (baitItemId: number) => void;
   onFishingInputLeft?: (pressed: boolean) => void;
   onFishingInputRight?: (pressed: boolean) => void;
   onFishingSteerAxis?: (axis: number | null) => void;
   onFishingPullTarget?: (normX: number | null) => void;
-  onFishingReelerDragBegin?: (sample: unknown) => void;
-  onFishingReelerPointer?: (sample: unknown) => void;
+  onFishingReelerDragBegin?: (sample: { dx: number; dy: number; radius: number }) => void;
+  onFishingReelerPointer?: (sample: ReelerPointerSample) => void;
   onFishingReelerDragEnd?: () => void;
   onFishingActionPress?: () => void;
   onFishingCancelWaiting?: () => void;
-  onSubscribeFishingFrame?: (listener: (snap: unknown) => void) => () => void;
-  caughtFishSummary?: unknown;
+  onSubscribeFishingFrame?: (listener: (snap: FishingMinigameSnapshot) => void) => () => void;
+  caughtFishSummary?: CaughtFishSummary | null;
   onDismissCaughtFish?: () => void;
   onExitMineShaft: () => void;
   onUseConsumable: (itemId: number) => void;
@@ -652,8 +658,13 @@ export const GameHud: React.FC<GameHudProps> = ({
   const trackedOrientation = useViewportOrientation();
   const activeOrientation: DeviceOrientation = orientation ?? trackedOrientation;
   const isPortrait = activeOrientation === 'portrait';
-  const isFishingActive = false;
-  const isMacroFishing = false;
+  const isFishingActive = Boolean(fishingSnapshot && fishingSnapshot.phase !== 'IDLE_READY');
+  const isMacroFishing = Boolean(
+    fishingSnapshot &&
+      (fishingSnapshot.phase === 'REELING' ||
+        fishingSnapshot.phase === 'DAZE_REELER' ||
+        fishingSnapshot.phase === 'LAND_READY')
+  );
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
   const [profileDrawerExpanded, setProfileDrawerExpanded] = useState(false);
   const [pressedMove, setPressedMove] = useState<{ left: boolean; right: boolean; jump: boolean }>({
@@ -2018,6 +2029,37 @@ export const GameHud: React.FC<GameHudProps> = ({
             {wateringCanCharges > 0 ? 'Tap soil to water' : 'Tap Pond Water to fill'}
           </span>
         </div>
+      )}
+
+      {/* Full Fishing Minigame HUD (Stamina Drain Slide Lever + Daze Rotary Reeler + Strike/Land) */}
+      {fishingSnapshot && (
+        <FishingMinigameHud
+          snapshot={fishingSnapshot}
+          rodEquipped={Boolean(
+            isPondRodItemId(selectedItemId) ||
+              selectedDef?.toolKind === 'rod' ||
+              (equipped.hand &&
+                (isPondRodItemId(equipped.hand) || getItemDef(equipped.hand)?.toolKind === 'rod'))
+          )}
+          inventory={inventory}
+          selectedBaitId={selectedBaitId ?? selectedBaitItemId}
+          fishingSystem={undefined}
+          isPortrait={isPortrait}
+          touchEnabled={touchEnabled}
+          onSelectBait={onSelectBait ?? (() => {})}
+          onInputLeftChange={onFishingInputLeft ?? (() => {})}
+          onInputRightChange={onFishingInputRight ?? (() => {})}
+          onSteerAxisChange={onFishingSteerAxis}
+          onReticlePullTarget={onFishingPullTarget}
+          onReelerDragBegin={onFishingReelerDragBegin}
+          onReelerPointerSample={onFishingReelerPointer}
+          onReelerDragEnd={onFishingReelerDragEnd}
+          onActionPress={onFishingActionPress ?? (() => {})}
+          onCancelWaiting={onFishingCancelWaiting ?? (() => {})}
+          onSubscribeFrame={onSubscribeFishingFrame}
+          caughtFishSummary={caughtFishSummary}
+          onDismissCaughtFish={onDismissCaughtFish}
+        />
       )}
 
       {/* Compact Leap-Apex Catch Card */}
