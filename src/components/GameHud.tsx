@@ -69,6 +69,7 @@ import {
 } from './hud/topHudReactiveValues.ts';
 import { RoleBadgeIcon } from './hud/RoleBadgeIcon.tsx';
 import { TileInspectModal } from './hud/TileInspectModal.tsx';
+import { CraftingStationModal } from './hud/CraftingStationModal.tsx';
 import { isHomeworldV2 } from '../game/homeworld.ts';
 import type { WorldState } from '../game/worldGen.ts';
 import type { SystemLogEntry } from '../App.tsx';
@@ -228,6 +229,12 @@ interface GameHudProps {
   }) => void;
   maxInventorySlots?: number;
   onUpgradeInventorySlots?: () => void;
+  craftingStationOpen?: boolean;
+  onCloseCraftingStation?: () => void;
+  onCraftRecipe?: (recipeId: string) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string } | void;
+  scavengerSessionExpiresAt?: number | null;
+  scavengerToast?: string | null;
+  onExitScavengerWorld?: () => void;
   hasClaimedStarterLootbox?: boolean;
   onVendorAction?: (opts: {
     action:
@@ -396,9 +403,11 @@ const PunchJoystick: React.FC<PunchJoystickProps> = ({ selectedItemId, isPortrai
                   ? 'Fish'
                   : getItemDef(selectedItemId)?.toolKind === 'pickaxe'
                     ? 'Mine'
-                    : getItemDef(selectedItemId)?.category === 'consumable'
-                      ? 'Use'
-                      : 'Place'}
+                    : getItemDef(selectedItemId)?.toolKind === 'axe'
+                      ? 'Chop'
+                      : getItemDef(selectedItemId)?.category === 'consumable'
+                        ? 'Use'
+                        : 'Place'}
         </span>
       </div>
     </div>
@@ -607,6 +616,12 @@ export const GameHud: React.FC<GameHudProps> = ({
   onDropInventoryItem,
   maxInventorySlots = MAX_INVENTORY_SLOTS,
   onUpgradeInventorySlots,
+  craftingStationOpen = false,
+  onCloseCraftingStation,
+  onCraftRecipe,
+  scavengerSessionExpiresAt = null,
+  scavengerToast = null,
+  onExitScavengerWorld,
   hasClaimedStarterLootbox: _hasClaimedStarterLootbox = false,
   onVendorAction,
   onNexusTeleport,
@@ -1197,11 +1212,52 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
 
-        {toastMessage && (
-          <div className="pixel-wood-box text-[#fde68a] text-xs font-bold px-3.5 py-1.5 border-[#f5b942]/70">
-            {toastMessage}
+        {scavengerSessionExpiresAt !== null && (() => {
+          const remSec = Math.max(0, Math.ceil((scavengerSessionExpiresAt - nowMs) / 1000));
+          const mins = Math.floor(remSec / 60);
+          const secs = remSec % 60;
+          const isWarning = remSec < 15;
+          return (
+            <div
+              data-testid="scavenger-countdown-pill"
+              className={`pointer-events-auto flex items-center gap-2 rounded-[8px] border px-3 py-1 text-xs font-bold shadow-lg ${
+                isWarning
+                  ? 'border-[#fbbf24]/80 bg-[#451a03]/92 text-[#fde68a]'
+                  : 'border-[#2dd4bf]/75 bg-[#042f2e]/92 text-[#99f6e4]'
+              }`}
+            >
+              <span className="uppercase tracking-wider text-[10px] opacity-90">Scavenger</span>
+              <span className="font-mono-num text-[13px] font-extrabold">
+                {mins}:{String(secs).padStart(2, '0')}
+              </span>
+              {onExitScavengerWorld && (
+                <button
+                  type="button"
+                  data-testid="scavenger-exit-btn"
+                  onClick={onExitScavengerWorld}
+                  className="ml-1 rounded-[5px] border border-current/40 bg-black/25 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide hover:bg-black/45 cursor-pointer"
+                >
+                  Exit
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
+        {(scavengerToast || toastMessage) && (
+          <div
+            data-testid={scavengerToast ? 'scavenger-toast' : undefined}
+            className="pixel-wood-box text-[#fde68a] text-xs font-bold px-3.5 py-1.5 border-[#f5b942]/70"
+          >
+            {scavengerToast || toastMessage}
           </div>
         )}
+        <CraftingStationModal
+          open={craftingStationOpen}
+          inventory={inventory}
+          onClose={() => onCloseCraftingStation?.()}
+          onCraft={(recipeId) => onCraftRecipe?.(recipeId)}
+        />
         <TileInspectModal
           inspectInfo={inspectInfo}
           playerId={playerId}

@@ -152,6 +152,16 @@ import {
   type WorldLockRecord,
   type WorldState,
 } from './worldGen.ts';
+import {
+  ensureColumns,
+  getScavengerTile,
+  isGatewayActive,
+  isSessionActive,
+  SCAVENGER_BUFFER_MARGIN,
+  SCAVENGER_WORLD_HEIGHT,
+  type ScavengerGateway,
+  type ScavengerWorld,
+} from './scavengerWorld.ts';
 import { soundEngine } from './audio.ts';
 import { BLOCKGROVE_ART_THEME } from './artTheme.ts';
 import { COSMIC_AETHER_CANVAS } from './uiTheme.ts';
@@ -322,6 +332,10 @@ export interface EngineCallbacks {
   onSystemNotice?: (text: string, tone: 'info' | 'gold' | 'emerald' | 'ruby') => void;
   onContextActionChange?: (action: SmartContextAction | null) => void;
   onFrameMetrics?: (metrics: FrameMetrics) => void;
+  onOpenCraftingStation?: (tx: number, ty: number) => void;
+  onEnterScavengerGateway?: (sessionId: string) => void;
+  onScavengerTimeout?: () => void;
+  onScavengerPunchTile?: (tx: number, ty: number, toolItemId: number) => void;
 }
 
 const MAX_PARTICLES = 280;
@@ -349,6 +363,9 @@ export class BlockgroveEngine {
   private remotePlayers = new Map<string, RemotePlayerState & { renderX: number; renderY: number }>();
   private drops = new Map<string, WorldDrop>();
   private cracks = new Map<string, TileCrackVisual>();
+  private scavengerGateway: ScavengerGateway | null = null;
+  private scavengerWorld: ScavengerWorld | null = null;
+  private scavengerExitedForSessionId: string | null = null;
   private pickupAttempted = new Set<string>();
   private pickupRetryAt = new Map<string, number>();
   private activeBuffs: ActiveBuff[] = [];
@@ -786,7 +803,10 @@ export class BlockgroveEngine {
       return 'interact';
     }
     if (inBoundsWorld(this.world, tx, ty)) {
-      const isBreakTool = activeItemId === ITEM_IDS.FIST || def?.toolKind === 'pickaxe';
+      const isBreakTool =
+        activeItemId === ITEM_IDS.FIST ||
+        def?.toolKind === 'pickaxe' ||
+        def?.toolKind === 'axe';
       if (!(this.adminWorldEdit && isBreakTool)) {
         const regCtx = buildTileRegistryContext(this.world, tx, ty, activeItemId);
         if (shouldSmartInteractOnTap(regCtx)) {
@@ -795,7 +815,13 @@ export class BlockgroveEngine {
       }
     }
     if (def?.toolKind === 'hoe') return 'plow';
-    if (activeItemId === ITEM_IDS.FIST || def?.toolKind === 'pickaxe') return 'break';
+    if (
+      activeItemId === ITEM_IDS.FIST ||
+      def?.toolKind === 'pickaxe' ||
+      def?.toolKind === 'axe'
+    ) {
+      return 'break';
+    }
     return 'place';
   }
 
@@ -2534,7 +2560,10 @@ export class BlockgroveEngine {
     const h = worldHeight(this.world);
     const activeItemId = this.getEffectiveInteractItemId();
     const selectedDef = getItemDef(activeItemId);
-    const isBreakTool = activeItemId === ITEM_IDS.FIST || selectedDef?.toolKind === 'pickaxe';
+    const isBreakTool =
+      activeItemId === ITEM_IDS.FIST ||
+      selectedDef?.toolKind === 'pickaxe' ||
+      selectedDef?.toolKind === 'axe';
     const strongVertical = Math.abs(dirY) > 0.78;
 
     const rayTiles: Array<{ tx: number; ty: number }> = [];
@@ -2917,7 +2946,52 @@ export class BlockgroveEngine {
   ) {
     if (this.portalTransition?.kind === 'leave') return;
     if (this.punchTimer > 0) return;
+
+    if (this.scavengerWorld) {
+      if (ty < 0 || ty >= SCAVENGER_WORLD_HEIGHT) return;
+      const activeItemId = this.getEffectiveInteractItemId();
+      const selectedDef = getItemDef(activeItemId);
+      const isBreakTool =
+        activeItemId === ITEM_IDS.FIST ||
+        selectedDef?.toolKind === 'pickaxe' ||
+        selectedDef?.toolKind === 'axe';
+      if (!isBreakTool) return;
+      const reach = this.adminWorldEdit
+        ? Math.max(12, this.gameConfig.mechanics.reachTiles)
+        : this.gameConfig.mechanics.reachTiles;
+      const playerCenterX = (this.body.x + PLAYER_WIDTH * 0.5) / TILE_SIZE;
+      const playerCenterY = (this.body.y + PLAYER_HEIGHT * 0.5) / TILE_SIZE;
+      if (!this.adminWorldEdit && Math.hypot(tx + 0.5 - playerCenterX, ty + 0.5 - playerCenterY) > reach + 0.5) {
+        return;
+      }
+      this.updateActionDirectionToTile(tx, ty);
+      const baseCd = this.gameConfig.mechanics.punchCooldownMs / 1000;
+      this.punchTimer = Math.max(0.08, baseCd);
+      this.punchAnimTimer = PUNCH_ANIM_DURATION;
+      soundEngine.swingTool(activeItemId);
+      this.pushBrushTrail(tx, ty, 'break');
+      this.callbacks.onScavengerPunchTile?.(tx, ty, activeItemId);
+      return;
+    }
+
     if (!inBoundsWorld(this.world, tx, ty)) return;
+
+    if (
+      this.scavengerGateway &&
+      isGatewayActive(this.scavengerGateway, Date.now()) &&
+      tx === this.scavengerGateway.tileX &&
+      (ty === this.scavengerGateway.tileY || ty === this.scavengerGateway.tileY - 1)
+    ) {
+      const gwActiveItemId = this.getEffectiveInteractItemId();
+      if (gwActiveItemId === ITEM_IDS.FIST || gwActiveItemId === ITEM_IDS.WRENCH) {
+        this.punchTimer = 0.25;
+        this.punchAnimTimer = PUNCH_ANIM_DURATION;
+        this.mouseDown = false;
+        soundEngine.uiClick();
+        this.callbacks.onEnterScavengerGateway?.(this.scavengerGateway.sessionId);
+        return;
+      }
+    }
 
     if (this.vaultboxPlacementMode) {
       this.punchTimer = 0.22;
@@ -3010,6 +3084,11 @@ export class BlockgroveEngine {
           this.queuePlayerAnnouncement('Out of reach', 'ruby');
           return;
         }
+        if (this.world.fg[tileIndexIn(this.world, tx, ty)] === ITEM_IDS.CRAFTING_STATION) {
+          soundEngine.uiClick();
+          this.callbacks.onOpenCraftingStation?.(tx, ty);
+          return;
+        }
         this.emitInspectAt(tx, ty, false, 'edit');
       } else if (access.restricted) {
         soundEngine.uiClick();
@@ -3022,10 +3101,20 @@ export class BlockgroveEngine {
     const targetFgId = this.world.fg[tileIdx];
     const targetBgId = this.world.bg[tileIdx];
     const targetHasDoor = isDoorBlock(targetBgId) || isDoorBlock(targetFgId);
-    const isBreakTool = activeItemId === ITEM_IDS.FIST || selectedDef?.toolKind === 'pickaxe';
+    const isBreakTool =
+      activeItemId === ITEM_IDS.FIST ||
+      selectedDef?.toolKind === 'pickaxe' ||
+      selectedDef?.toolKind === 'axe';
     const allowSmartInteract = !lockedStrokeMode || lockedStrokeMode === 'interact';
     const regCtx = buildTileRegistryContext(this.world, tx, ty, activeItemId);
     if (allowSmartInteract && !(this.adminWorldEdit && isBreakTool)) {
+      if (targetFgId === ITEM_IDS.CRAFTING_STATION && activeItemId === ITEM_IDS.FIST) {
+        this.punchTimer = 0.25;
+        this.mouseDown = false;
+        soundEngine.uiClick();
+        this.callbacks.onOpenCraftingStation?.(tx, ty);
+        return;
+      }
       if (
         Boolean(getEntrancePortalAt(this.world, tx, ty)) &&
         this.world.name !== 'NEXUS' &&
@@ -3163,10 +3252,14 @@ export class BlockgroveEngine {
       return;
     }
 
-    if (activeItemId === ITEM_IDS.FIST || selectedDef?.toolKind === 'pickaxe') {
+    if (
+      activeItemId === ITEM_IDS.FIST ||
+      selectedDef?.toolKind === 'pickaxe' ||
+      selectedDef?.toolKind === 'axe'
+    ) {
       const baseCd = this.gameConfig.mechanics.punchCooldownMs / 1000;
       const toolFactor =
-        selectedDef?.toolKind === 'pickaxe'
+        selectedDef?.toolKind === 'pickaxe' || selectedDef?.toolKind === 'axe'
           ? (selectedDef.toolPower ?? 2) >= 4
             ? 0.72
             : (selectedDef.toolPower ?? 2) >= 3
@@ -3537,6 +3630,359 @@ export class BlockgroveEngine {
     this.rafId = requestAnimationFrame(this.loop);
   };
 
+  setScavengerGateway(gateway: ScavengerGateway | null): void {
+    this.scavengerGateway = gateway ? { ...gateway } : null;
+    if (!gateway) {
+      this.scavengerExitedForSessionId = null;
+    }
+  }
+
+  setScavengerWorld(
+    world: ScavengerWorld | null,
+    spawnX?: number,
+    spawnY?: number,
+    returnOriginX?: number,
+    returnOriginY?: number
+  ): void {
+    this.scavengerWorld = world;
+    this.cracks.clear();
+    if (world) {
+      this.scavengerExitedForSessionId = null;
+      const sx = (spawnX ?? 0) * TILE_SIZE;
+      const sy = (spawnY ?? 8) * TILE_SIZE - PLAYER_HEIGHT;
+      this.body.x = sx;
+      this.body.y = sy;
+      this.body.vx = 0;
+      this.body.vy = 0;
+      this.body.grounded = false;
+      this.smoothPlayer.prevX = sx;
+      this.smoothPlayer.prevY = sy;
+      this.camX = sx - this.cssWidth / (2 * this.getEffectiveViewScale());
+      this.camY = Math.max(0, sy - this.cssHeight / (2 * this.getEffectiveViewScale()));
+      ensureColumns(world, -SCAVENGER_BUFFER_MARGIN, SCAVENGER_BUFFER_MARGIN);
+    } else if (returnOriginX !== undefined && returnOriginY !== undefined) {
+      const rx = returnOriginX * TILE_SIZE;
+      const ry = returnOriginY * TILE_SIZE - PLAYER_HEIGHT;
+      this.body.x = rx;
+      this.body.y = ry;
+      this.body.vx = 0;
+      this.body.vy = 0;
+      this.body.grounded = false;
+      this.smoothPlayer.prevX = rx;
+      this.smoothPlayer.prevY = ry;
+    }
+  }
+
+  setScavengerTileDamage(
+    tx: number,
+    ty: number,
+    hits: number,
+    maxHits: number,
+    broken: boolean,
+    tileId: number
+  ): void {
+    const key = `${tx},${ty}`;
+    const px = tx * TILE_SIZE + TILE_SIZE * 0.5;
+    const py = ty * TILE_SIZE + TILE_SIZE * 0.5;
+    const color =
+      tileId === ITEM_IDS.RAW_TREE
+        ? '#9a6b3d'
+        : tileId === ITEM_IDS.FOLIAGE || tileId === ITEM_IDS.GP_GRASS
+          ? '#4ade80'
+          : tileId === ITEM_IDS.COAL_ORE
+            ? '#334155'
+            : tileId === ITEM_IDS.GP_DIRT
+              ? '#b45309'
+              : '#a8a29e';
+    if (broken) {
+      this.cracks.delete(key);
+      this.spawnSparks(px, py, 8, color);
+      soundEngine.breakBlock(tileId);
+      this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.14);
+    } else {
+      const ratio = maxHits > 0 ? Math.min(1, hits / maxHits) : 0;
+      this.cracks.set(key, {
+        hits,
+        maxHits: Math.max(1, maxHits),
+        expiresAt: Date.now() + 4500,
+      });
+      this.spawnSparks(px, py, 4, color);
+      soundEngine.hitBlock(tileId, this.selectedItemId, ratio);
+    }
+  }
+
+  private isScavengerSolid(tx: number, ty: number): boolean {
+    if (!this.scavengerWorld) return false;
+    if (ty < 0) return false;
+    if (ty >= SCAVENGER_WORLD_HEIGHT) return true;
+    const { fg } = getScavengerTile(this.scavengerWorld, tx, ty);
+    if (fg === ITEM_IDS.AIR) return false;
+    return CATALOG[fg]?.collision === 'solid';
+  }
+
+  private stepScavengerPhysics(
+    left: boolean,
+    right: boolean,
+    jumpHeld: boolean,
+    jumpJustPressed: boolean,
+    dt: number
+  ): { jumped: boolean; landed: boolean; impactVy: number } {
+    const accel = 2200;
+    const decel = 2600;
+    const maxSpeed = 290;
+    const gravity = 1520;
+    const maxFall = 760;
+    const jumpVel = -575;
+
+    if (left && !right) {
+      this.body.vx = Math.max(-maxSpeed, this.body.vx - accel * dt);
+      this.body.facing = -1;
+    } else if (right && !left) {
+      this.body.vx = Math.min(maxSpeed, this.body.vx + accel * dt);
+      this.body.facing = 1;
+    } else if (this.body.vx > 0) {
+      this.body.vx = Math.max(0, this.body.vx - decel * dt);
+    } else if (this.body.vx < 0) {
+      this.body.vx = Math.min(0, this.body.vx + decel * dt);
+    }
+
+    if (jumpJustPressed) {
+      this.body.jumpBufferTimer = 0.11;
+    } else {
+      this.body.jumpBufferTimer = Math.max(0, this.body.jumpBufferTimer - dt);
+    }
+
+    if (this.body.grounded) {
+      this.body.coyoteTimer = 0.1;
+    } else {
+      this.body.coyoteTimer = Math.max(0, this.body.coyoteTimer - dt);
+    }
+
+    let jumped = false;
+    if (this.body.jumpBufferTimer > 0 && this.body.coyoteTimer > 0) {
+      this.body.vy = jumpVel;
+      this.body.grounded = false;
+      this.body.coyoteTimer = 0;
+      this.body.jumpBufferTimer = 0;
+      jumped = true;
+    } else if (!jumpHeld && this.body.vy < -220) {
+      this.body.vy *= 0.85;
+    }
+
+    this.body.vy = Math.min(maxFall, this.body.vy + gravity * dt);
+
+    // Horizontal move & collide (unbounded X)
+    const prevX = this.body.x;
+    this.body.x += this.body.vx * dt;
+    const headY = this.body.y + 4;
+    const footY = this.body.y + PLAYER_HEIGHT - 2;
+    const tyTop = Math.floor(headY / TILE_SIZE);
+    const tyBot = Math.floor(footY / TILE_SIZE);
+    if (this.body.vx > 0) {
+      const txRight = Math.floor((this.body.x + PLAYER_WIDTH) / TILE_SIZE);
+      for (let ty = tyTop; ty <= tyBot; ty++) {
+        if (this.isScavengerSolid(txRight, ty)) {
+          this.body.x = txRight * TILE_SIZE - PLAYER_WIDTH;
+          this.body.vx = 0;
+          break;
+        }
+      }
+    } else if (this.body.vx < 0) {
+      const txLeft = Math.floor(this.body.x / TILE_SIZE);
+      for (let ty = tyTop; ty <= tyBot; ty++) {
+        if (this.isScavengerSolid(txLeft, ty)) {
+          this.body.x = (txLeft + 1) * TILE_SIZE;
+          this.body.vx = 0;
+          break;
+        }
+      }
+    }
+
+    // Vertical move & collide (bounded Y in [0, SCAVENGER_WORLD_HEIGHT - 1])
+    const wasGrounded = this.body.grounded;
+    const preVy = this.body.vy;
+    this.body.y += this.body.vy * dt;
+    this.body.grounded = false;
+    const txLeft = Math.floor((this.body.x + 4) / TILE_SIZE);
+    const txRight = Math.floor((this.body.x + PLAYER_WIDTH - 4) / TILE_SIZE);
+
+    if (this.body.vy >= 0) {
+      const tyBottom = Math.floor((this.body.y + PLAYER_HEIGHT) / TILE_SIZE);
+      for (let tx = txLeft; tx <= txRight; tx++) {
+        if (this.isScavengerSolid(tx, tyBottom)) {
+          this.body.y = tyBottom * TILE_SIZE - PLAYER_HEIGHT;
+          this.body.vy = 0;
+          this.body.grounded = true;
+          break;
+        }
+      }
+    } else {
+      const tyHead = Math.floor(this.body.y / TILE_SIZE);
+      if (this.body.y < 0) {
+        this.body.y = 0;
+        this.body.vy = 0;
+      } else {
+        for (let tx = txLeft; tx <= txRight; tx++) {
+          if (this.isScavengerSolid(tx, tyHead)) {
+            this.body.y = (tyHead + 1) * TILE_SIZE;
+            this.body.vy = 0;
+            break;
+          }
+        }
+      }
+    }
+
+    this.body.walkDistance += Math.abs(this.body.x - prevX);
+    const landed = !wasGrounded && this.body.grounded;
+    return { jumped, landed, impactVy: landed ? preVy : 0 };
+  }
+
+  private renderScavengerTerrain(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    viewW: number,
+    viewH: number,
+    nowMs: number
+  ): void {
+    const sw = this.scavengerWorld;
+    if (!sw) return;
+
+    const minTx = Math.floor(cx / TILE_SIZE) - 1;
+    const maxTx = Math.ceil((cx + viewW) / TILE_SIZE) + 1;
+    const minTy = Math.max(0, Math.floor(cy / TILE_SIZE));
+    const maxTy = Math.min(SCAVENGER_WORLD_HEIGHT - 1, Math.ceil((cy + viewH) / TILE_SIZE));
+
+    ensureColumns(sw, minTx - SCAVENGER_BUFFER_MARGIN, maxTx + SCAVENGER_BUFFER_MARGIN);
+
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      const px = Math.round(tx * TILE_SIZE - cx);
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        const py = Math.round(ty * TILE_SIZE - cy);
+        const { fg, bg } = getScavengerTile(sw, tx, ty);
+        if (bg !== ITEM_IDS.AIR) {
+          sharedTileAtlas.drawTile(ctx, bg, px, py, TILE_SIZE, getTileSprite);
+        }
+        if (fg !== ITEM_IDS.AIR) {
+          sharedTileAtlas.drawTile(ctx, fg, px, py, TILE_SIZE, getTileSprite);
+        }
+        const crack = this.cracks.get(`${tx},${ty}`);
+        if (crack && Date.now() < crack.expiresAt) {
+          const ratio = crack.hits / Math.max(1, crack.maxHits);
+          const stage = Math.min(
+            CRACK_STAGE_COUNT - 1,
+            Math.max(0, Math.floor(ratio * CRACK_STAGE_COUNT))
+          );
+          const crackSprite = getCrackOverlay(stage);
+          if (crackSprite) {
+            ctx.drawImage(crackSprite, px, py, TILE_SIZE, TILE_SIZE);
+          }
+        }
+      }
+    }
+  }
+
+  private drawScavengerGateway(
+    ctx: CanvasRenderingContext2D,
+    gateway: ScavengerGateway,
+    cx: number,
+    cy: number,
+    nowMs: number,
+    wallNowMs: number
+  ): void {
+    const remMs = Math.max(0, gateway.gatewayExpiresAt - wallNowMs);
+    if (remMs <= 0) return;
+
+    const remSec = Math.ceil(remMs / 1000);
+    const isWarning = remSec < 15;
+    const t = nowMs * 0.004;
+
+    const centerX = Math.round(gateway.tileX * TILE_SIZE + TILE_SIZE * 0.5 - cx);
+    const baseY = Math.round((gateway.tileY + 1) * TILE_SIZE - cy);
+    const archW = Math.round(TILE_SIZE * 1.15);
+    const archH = Math.round(TILE_SIZE * 1.85);
+    const archTopY = baseY - archH;
+
+    ctx.save();
+
+    // Soft emerald/teal ground glow
+    const glowGrad = ctx.createRadialGradient(
+      centerX,
+      baseY - archH * 0.45,
+      4,
+      centerX,
+      baseY - archH * 0.45,
+      archH * 0.9
+    );
+    glowGrad.addColorStop(0, isWarning ? 'rgba(251, 191, 36, 0.34)' : 'rgba(45, 212, 191, 0.36)');
+    glowGrad.addColorStop(0.55, isWarning ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.18)');
+    glowGrad.addColorStop(1, 'rgba(6, 78, 59, 0)');
+    ctx.fillStyle = glowGrad;
+    ctx.beginPath();
+    ctx.ellipse(centerX, baseY - archH * 0.45, archW * 1.15, archH * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer pixel stone/teal archway frame
+    ctx.fillStyle = '#064e3b';
+    ctx.fillRect(centerX - archW * 0.5 - 3, archTopY - 3, archW + 6, archH + 3);
+    ctx.fillStyle = isWarning ? '#d97706' : '#0f766e';
+    ctx.fillRect(centerX - archW * 0.5 - 1, archTopY - 1, archW + 2, archH + 1);
+
+    // Inner swirling vortex bands
+    const innerX = centerX - archW * 0.5 + 3;
+    const innerW = archW - 6;
+    const innerY = archTopY + 4;
+    const innerH = archH - 4;
+    ctx.fillStyle = '#022c22';
+    ctx.fillRect(innerX, innerY, innerW, innerH);
+
+    for (let i = 0; i < 6; i++) {
+      const wave = Math.sin(t * 1.8 + i * 0.95);
+      const yPos = innerY + ((i / 6 + (t * 0.12) % 1) % 1) * (innerH - 4);
+      const bandW = Math.max(8, innerW * (0.45 + 0.38 * Math.abs(wave)));
+      const bandX = innerX + (innerW - bandW) * 0.5 + wave * 2.5;
+      ctx.fillStyle =
+        i % 2 === 0
+          ? isWarning
+            ? '#fbbf24'
+            : '#2dd4bf'
+          : '#34d399';
+      ctx.globalAlpha = 0.55 + 0.35 * Math.abs(wave);
+      ctx.fillRect(Math.round(bandX), Math.round(yPos), Math.round(bandW), 3);
+    }
+    ctx.globalAlpha = 1;
+
+    // Bright center rift pulse
+    const pulseR = 5 + Math.sin(t * 2.8) * 1.5;
+    ctx.fillStyle = isWarning ? '#fef3c7' : '#ccfbf1';
+    ctx.beginPath();
+    ctx.ellipse(centerX, innerY + innerH * 0.48, pulseR * 0.8, pulseR * 1.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Floating pixel countdown pill above gateway
+    const label = `${remSec}s`;
+    ctx.font = 'bold 10px monospace';
+    const textW = Math.ceil(ctx.measureText(label).width);
+    const pillW = Math.max(30, textW + 12);
+    const pillH = 16;
+    const bob = Math.round(Math.sin(t * 1.2) * 2);
+    const pillX = Math.round(centerX - pillW * 0.5);
+    const pillY = Math.round(archTopY - 22 + bob);
+
+    ctx.fillStyle = isWarning ? 'rgba(69, 26, 3, 0.92)' : 'rgba(2, 44, 34, 0.9)';
+    ctx.fillRect(pillX, pillY, pillW, pillH);
+    ctx.strokeStyle = isWarning ? '#fbbf24' : '#2dd4bf';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, pillH - 1);
+
+    ctx.fillStyle = isWarning ? '#fde68a' : '#99f6e4';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, centerX, pillY + pillH * 0.5 + 0.5);
+
+    ctx.restore();
+  }
+
   private update(dt: number, nowMs: number) {
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.particles[i];
@@ -3763,23 +4209,42 @@ export class BlockgroveEngine {
     } else {
       this.physicsAccum = Math.min(this.physicsAccum + dt, FIXED_PHYSICS_DT * MAX_PHYSICS_SUBSTEPS);
       let stepsRun = 0;
+      if (
+        this.scavengerWorld &&
+        this.scavengerGateway &&
+        !isSessionActive(this.scavengerGateway, Date.now()) &&
+        this.scavengerExitedForSessionId !== this.scavengerGateway.sessionId
+      ) {
+        this.scavengerExitedForSessionId = this.scavengerGateway.sessionId;
+        this.callbacks.onScavengerTimeout?.();
+      }
       while (this.physicsAccum >= FIXED_PHYSICS_DT && stepsRun < MAX_PHYSICS_SUBSTEPS) {
         this.smoothPlayer.prevX = this.body.x;
         this.smoothPlayer.prevY = this.body.y;
-        const stepRes = stepPlayerPhysics(
-          this.body,
-          this.world,
-          {
-            left,
-            right,
-            down,
-            jumpHeld,
-            jumpJustPressed: pendingJumpPress,
-            equippedBackItemId: this.localEquipped?.back,
-          },
-          FIXED_PHYSICS_DT,
-          effMechanics
-        );
+        const stepRes = this.scavengerWorld
+          ? {
+              ...this.stepScavengerPhysics(left, right, jumpHeld, pendingJumpPress, FIXED_PHYSICS_DT),
+              doubleJumped: false,
+              propulsionBoosted: false,
+              bounced: false,
+              onIce: false,
+              inFluid: 0 as const,
+              hazardHit: null,
+            }
+          : stepPlayerPhysics(
+              this.body,
+              this.world,
+              {
+                left,
+                right,
+                down,
+                jumpHeld,
+                jumpJustPressed: pendingJumpPress,
+                equippedBackItemId: this.localEquipped?.back,
+              },
+              FIXED_PHYSICS_DT,
+              effMechanics
+            );
         pendingJumpPress = false;
         if (stepRes.jumped) aggResult.jumped = true;
         if (stepRes.doubleJumped) aggResult.doubleJumped = true;
@@ -3967,22 +4432,38 @@ export class BlockgroveEngine {
         ? playerFocusY + (this.macroAnchorWorldY - playerFocusY) * macroBlend
         : playerFocusY;
 
-    const nextCam = stepSmoothCamera(this.smoothCamera, {
-      camX: this.camX,
-      camY: this.camY,
-      focusX,
-      focusY,
-      vx: this.smoothPlayer.smoothVx,
-      vy: this.smoothPlayer.smoothVy,
-      viewW,
-      viewH,
-      maxCamX,
-      maxCamY,
-      macroBlend,
-      dt,
-    });
-    this.camX = nextCam.camX;
-    this.camY = nextCam.camY;
+    if (this.scavengerWorld) {
+      const targetCamX = focusX - viewW * 0.5;
+      const maxScavCamY = Math.max(0, SCAVENGER_WORLD_HEIGHT * TILE_SIZE - viewH);
+      const targetCamY = Math.max(0, Math.min(maxScavCamY, focusY - viewH * 0.52));
+      const camBlend = 1 - Math.exp(-10 * dt);
+      this.camX += (targetCamX - this.camX) * camBlend;
+      this.camY += (targetCamY - this.camY) * camBlend;
+      const camMinX = Math.floor(this.camX / TILE_SIZE);
+      const camMaxX = Math.ceil((this.camX + viewW) / TILE_SIZE);
+      ensureColumns(
+        this.scavengerWorld,
+        camMinX - SCAVENGER_BUFFER_MARGIN,
+        camMaxX + SCAVENGER_BUFFER_MARGIN
+      );
+    } else {
+      const nextCam = stepSmoothCamera(this.smoothCamera, {
+        camX: this.camX,
+        camY: this.camY,
+        focusX,
+        focusY,
+        vx: this.smoothPlayer.smoothVx,
+        vy: this.smoothPlayer.smoothVy,
+        viewW,
+        viewH,
+        maxCamX,
+        maxCamY,
+        macroBlend,
+        dt,
+      });
+      this.camX = nextCam.camX;
+      this.camY = nextCam.camY;
+    }
 
     const ptx = Math.floor((this.body.x + PLAYER_WIDTH * 0.5) / TILE_SIZE);
     const pty = Math.floor((this.body.y + PLAYER_HEIGHT * 0.5) / TILE_SIZE);
@@ -4165,25 +4646,29 @@ export class BlockgroveEngine {
     ctx.scale(viewScale, viewScale);
     ctx.imageSmoothingEnabled = false;
 
-    // 3. Dirty-chunk terrain cache (16×16 tiles per offscreen canvas, atlas-backed)
-    const minVisibleTx = Math.max(0, Math.floor(cx / TILE_SIZE));
-    const maxVisibleTx = Math.min(worldWidth(this.world) - 1, Math.ceil((cx + viewW) / TILE_SIZE));
-    const minVisibleTy = Math.max(0, Math.floor(cy / TILE_SIZE));
-    const maxVisibleTy = Math.min(worldHeight(this.world) - 1, Math.ceil((cy + viewH) / TILE_SIZE));
-    this.terrainChunks.renderVisibleChunks(
-      ctx,
-      worldWidth(this.world),
-      worldHeight(this.world),
-      minVisibleTx,
-      maxVisibleTx,
-      minVisibleTy,
-      maxVisibleTy,
-      cx,
-      cy,
-      (chunkCtx, tx, ty, localX, localY) => {
-        this.paintTileToContext(chunkCtx, tx, ty, localX, localY);
-      }
-    );
+    // 3. Dirty-chunk terrain cache (16×16 tiles per offscreen canvas, atlas-backed) or streaming Scavenger columns
+    if (this.scavengerWorld) {
+      this.renderScavengerTerrain(ctx, cx, cy, viewW, viewH, nowMs);
+    } else {
+      const minVisibleTx = Math.max(0, Math.floor(cx / TILE_SIZE));
+      const maxVisibleTx = Math.min(worldWidth(this.world) - 1, Math.ceil((cx + viewW) / TILE_SIZE));
+      const minVisibleTy = Math.max(0, Math.floor(cy / TILE_SIZE));
+      const maxVisibleTy = Math.min(worldHeight(this.world) - 1, Math.ceil((cy + viewH) / TILE_SIZE));
+      this.terrainChunks.renderVisibleChunks(
+        ctx,
+        worldWidth(this.world),
+        worldHeight(this.world),
+        minVisibleTx,
+        maxVisibleTx,
+        minVisibleTy,
+        maxVisibleTy,
+        cx,
+        cy,
+        (chunkCtx, tx, ty, localX, localY) => {
+          this.paintTileToContext(chunkCtx, tx, ty, localX, localY);
+        }
+      );
+    }
 
     // 3a. Share Locks retired
 
@@ -5016,7 +5501,9 @@ export class BlockgroveEngine {
     }
 
     // 5e. 1x2 Entrance Portal back vortex (behind players)
-    const activePortal = getEntrancePortalAt(this.world, this.world.spawnX, this.world.spawnY);
+    const activePortal = this.scavengerWorld
+      ? null
+      : getEntrancePortalAt(this.world, this.world.spawnX, this.world.spawnY);
     if (activePortal) {
       drawEntrancePortalEntity(
         ctx,
@@ -5028,6 +5515,15 @@ export class BlockgroveEngine {
         'back',
         this.portalTransition
       );
+    }
+
+    // 5f. Temporary Scavenger Gateway portal (animated emerald/teal archway + countdown pill)
+    if (
+      !this.scavengerWorld &&
+      this.scavengerGateway &&
+      isGatewayActive(this.scavengerGateway, wallNowMs)
+    ) {
+      this.drawScavengerGateway(ctx, this.scavengerGateway, cx, cy, nowMs, wallNowMs);
     }
 
     // 6. Remote players
@@ -5107,6 +5603,7 @@ export class BlockgroveEngine {
       const selDef = getItemDef(this.selectedItemId);
       const actionKind: 'punch' | 'mine' =
         selDef?.toolKind === 'pickaxe' ||
+        selDef?.toolKind === 'axe' ||
         selDef?.toolKind === 'hoe' ||
         this.selectedItemId === ITEM_IDS.WRENCH
           ? 'mine'
@@ -5870,7 +6367,9 @@ export class BlockgroveEngine {
         : this.gameConfig.mechanics.reachTiles;
 
       const isBreakPunchTool =
-        activeItemId === ITEM_IDS.FIST || activeItemDef?.toolKind === 'pickaxe';
+        activeItemId === ITEM_IDS.FIST ||
+        activeItemDef?.toolKind === 'pickaxe' ||
+        activeItemDef?.toolKind === 'axe';
       const isActivelyTargetingPunch =
         this.mouseDown || this.punchStick.active || this.punchAnimTimer > 0;
       const hasAimTarget =

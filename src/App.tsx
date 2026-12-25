@@ -201,6 +201,9 @@ export function App() {
   const [matteragenRelocateActive, setMatteragenRelocateActive] = useState(false);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [craftingStationOpen, setCraftingStationOpen] = useState<boolean>(false);
+  const [scavengerSessionExpiresAt, setScavengerSessionExpiresAt] = useState<number | null>(null);
+  const [scavengerToast, setScavengerToast] = useState<string | null>(null);
   const [systemLogs, setSystemLogs] = useState<SystemLogEntry[]>([]);
 
   const [muted, setMuted] = useState<boolean>(() => readBoolPref(STORAGE_KEYS.muted, false));
@@ -419,7 +422,76 @@ export function App() {
         setCoords({ tx, ty });
       },
       onUseConsumable: (itemId, tx, ty) => {
+        if (itemId === ITEM_IDS.BASIC_SCAVENGER_SCROLL) {
+          const targetX = tx ?? 0;
+          const targetY = ty ?? 0;
+          void localVirtualServer.useScavengerScroll(targetX, targetY).then((res) => {
+            if (res.ok) {
+              engine.setScavengerGateway(res.gateway);
+              showToast('Opened a Scavenger Gateway! Click it within 60s to enter.', 3600);
+              void hydrateFromSnapshot();
+            } else {
+              showToast(res.error);
+            }
+          });
+          return;
+        }
         socketRef.current?.send({ type: 'use_consumable', itemId, tx, ty });
+      },
+      onOpenCraftingStation: () => {
+        setCraftingStationOpen(true);
+      },
+      onEnterScavengerGateway: (sessionId) => {
+        const res = localVirtualServer.enterScavengerGateway(sessionId);
+        if (res.ok) {
+          engine.setScavengerGateway(res.gateway);
+          engine.setScavengerWorld(res.world, res.spawnX, res.spawnY);
+          setScavengerSessionExpiresAt(res.sessionExpiresAt);
+          setScavengerToast(null);
+          showToast('Entered Basic Scavenger World! (2:00 limit)', 3000);
+        } else {
+          showToast(res.error);
+          if (res.error.includes('expired')) {
+            engine.setScavengerGateway(null);
+          }
+        }
+      },
+      onScavengerTimeout: () => {
+        const res = localVirtualServer.exitScavengerWorld('timeout');
+        if (res.ok) {
+          engine.setScavengerWorld(null, undefined, undefined, res.originX, res.originY);
+        } else {
+          engine.setScavengerWorld(null);
+        }
+        engine.setScavengerGateway(null);
+        setScavengerSessionExpiresAt(null);
+        setScavengerToast('Scavenger World expired — returned home.');
+        window.setTimeout(() => setScavengerToast(null), 3800);
+      },
+      onScavengerPunchTile: (tx, ty, toolItemId) => {
+        void localVirtualServer.scavengerPunchTile(tx, ty, toolItemId).then((res) => {
+          if (!res.ok) {
+            if (res.timedOut) {
+              const exitRes = localVirtualServer.exitScavengerWorld('timeout');
+              engine.setScavengerWorld(
+                null,
+                undefined,
+                undefined,
+                exitRes.ok ? exitRes.originX : undefined,
+                exitRes.ok ? exitRes.originY : undefined
+              );
+              engine.setScavengerGateway(null);
+              setScavengerSessionExpiresAt(null);
+              setScavengerToast('Scavenger World expired — returned home.');
+              window.setTimeout(() => setScavengerToast(null), 3800);
+            }
+            return;
+          }
+          engine.setScavengerTileDamage(tx, ty, res.hits, res.maxHits, res.broken, res.tileId);
+          if (res.drop) {
+            void hydrateFromSnapshot();
+          }
+        });
       },
       onApplyShifterOrb: (tx, ty, orbItemId) => {
         socketRef.current?.send({
@@ -943,10 +1015,48 @@ export function App() {
   );
 
   const handleUseConsumable = useCallback(
-    (itemId: number, tx?: number, ty?: number) =>
-      sendMessage({ type: 'use_consumable', itemId, tx, ty }),
-    [sendMessage]
+    (itemId: number, tx?: number, ty?: number) => {
+      if (itemId === ITEM_IDS.BASIC_SCAVENGER_SCROLL) {
+        const targetX = tx ?? coords.tx;
+        const targetY = ty ?? coords.ty;
+        void localVirtualServer.useScavengerScroll(targetX, targetY).then((res) => {
+          if (res.ok) {
+            engineRef.current?.setScavengerGateway(res.gateway);
+            showToast('Opened a Scavenger Gateway! Click it within 60s to enter.', 3600);
+            void hydrateFromSnapshot();
+          } else {
+            showToast(res.error);
+          }
+        });
+        return;
+      }
+      sendMessage({ type: 'use_consumable', itemId, tx, ty });
+    },
+    [sendMessage, coords.tx, coords.ty, showToast, hydrateFromSnapshot]
   );
+
+  const handleCraftRecipe = useCallback(
+    async (recipeId: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await localVirtualServer.craftRecipe(recipeId);
+      if (res.ok) {
+        await hydrateFromSnapshot();
+        return { ok: true };
+      }
+      return { ok: false, error: res.error };
+    },
+    [hydrateFromSnapshot]
+  );
+
+  const handleExitScavengerWorld = useCallback(() => {
+    const res = localVirtualServer.exitScavengerWorld('manual');
+    if (res.ok) {
+      engineRef.current?.setScavengerWorld(null, undefined, undefined, res.originX, res.originY);
+    } else {
+      engineRef.current?.setScavengerWorld(null);
+    }
+    setScavengerSessionExpiresAt(null);
+    showToast('Returned home from Scavenger World.');
+  }, [showToast]);
 
   const handleUpgradeInventorySlots = useCallback(
     () => sendMessage({ type: 'upgrade_inventory_slots', txId: createTransactionId() }),
@@ -1231,6 +1341,12 @@ export function App() {
             onEnterMyWorld={() => handleEnterWorld(profile.ownedWorldName)}
             maxInventorySlots={profile.maxInventorySlots}
             onUpgradeInventorySlots={handleUpgradeInventorySlots}
+            craftingStationOpen={craftingStationOpen}
+            onCloseCraftingStation={() => setCraftingStationOpen(false)}
+            onCraftRecipe={handleCraftRecipe}
+            scavengerSessionExpiresAt={scavengerSessionExpiresAt}
+            scavengerToast={scavengerToast}
+            onExitScavengerWorld={handleExitScavengerWorld}
             hasClaimedStarterLootbox={profile.hasClaimedStarterLootbox}
             orientation={orientation}
             zoomMultiplier={zoomMultiplier}
