@@ -218,6 +218,13 @@ import {
 } from './postfx/qualityConfig.ts';
 import { WebGLPostFxPipeline } from './postfx/webglPostFx.ts';
 import {
+  computeBackgroundDepthShadowRects,
+  computeForegroundDepthPolishRects,
+  drawDepthShadowRects,
+  getBiomeVeilRgb,
+  getDepthVeilAlpha,
+} from './depthShadowPolish.ts';
+import {
   drawBaselineBiomeBackdrop,
   drawNexusHyperspaceBackdrop,
   drawSceneryThemeBackdrop,
@@ -773,12 +780,17 @@ export class BlockgroveEngine {
   }
 
   public setVisualSettings(partial: Partial<VisualSettings>): void {
+    const prevLightingActive = this.visualSettings.quality !== 'off';
     this.visualSettings = {
       ...this.visualSettings,
       ...partial,
     };
+    const nextLightingActive = this.visualSettings.quality !== 'off';
     saveVisualSettings(this.visualSettings);
     this.syncPostFxVisibility();
+    if (prevLightingActive !== nextLightingActive) {
+      this.terrainChunks.invalidateAll();
+    }
   }
 
   private ensurePostFxOverlay(): void {
@@ -1861,6 +1873,28 @@ export class BlockgroveEngine {
     const belowSolid = belowFg !== ITEM_IDS.AIR && CATALOG[belowFg]?.collision === 'solid';
     const leftSolid = leftFg !== ITEM_IDS.AIR && CATALOG[leftFg]?.collision === 'solid';
     const rightSolid = rightFg !== ITEM_IDS.AIR && CATALOG[rightFg]?.collision === 'solid';
+    const nwFg = ty > 0 && tx > 0 ? this.world.fg[(ty - 1) * w + (tx - 1)] : ITEM_IDS.AIR;
+    const neFg = ty > 0 && tx + 1 < w ? this.world.fg[(ty - 1) * w + (tx + 1)] : ITEM_IDS.AIR;
+    const swFg = ty + 1 < h && tx > 0 ? this.world.fg[(ty + 1) * w + (tx - 1)] : ITEM_IDS.BEDROCK;
+    const seFg = ty + 1 < h && tx + 1 < w ? this.world.fg[(ty + 1) * w + (tx + 1)] : ITEM_IDS.BEDROCK;
+    const solidMask8 = {
+      n: aboveSolid,
+      s: belowSolid,
+      w: leftSolid,
+      e: rightSolid,
+      nw: nwFg !== ITEM_IDS.AIR && CATALOG[nwFg]?.collision === 'solid',
+      ne: neFg !== ITEM_IDS.AIR && CATALOG[neFg]?.collision === 'solid',
+      sw: swFg !== ITEM_IDS.AIR && CATALOG[swFg]?.collision === 'solid',
+      se: seFg !== ITEM_IDS.AIR && CATALOG[seFg]?.collision === 'solid',
+    };
+    const biomeTint = getBiomeLightingTint(
+      this.world.name,
+      this.world.sceneryTheme ?? 'baseline',
+      this.world.worldFamily ?? 'temperate'
+    );
+    const dynamicLightingActive = this.visualSettings.quality !== 'off';
+    const veilRgb = getBiomeVeilRgb(biomeTint);
+    const veilAlpha = getDepthVeilAlpha(dynamicLightingActive);
 
     // Always paint the full 60x60 background wall tile whenever bgId !== BG_SKY so
     // non-fully-covering decorative, interactive, or rounded foreground blocks never expose sky gaps or shrink the wall.
@@ -1870,20 +1904,20 @@ export class BlockgroveEngine {
         targetCtx.globalAlpha = 0.74;
         sharedTileAtlas.drawTile(targetCtx, ITEM_IDS.SCIFI_BULKHEAD_BG, px, py, TILE_SIZE, getTileSprite);
         targetCtx.restore();
-        targetCtx.fillStyle = 'rgba(5, 10, 22, 0.42)';
+        targetCtx.fillStyle = `rgba(${veilRgb[0]},${veilRgb[1]},${veilRgb[2]},${veilAlpha.toFixed(3)})`;
         targetCtx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
       } else if (isDoorBlock(bgId) || bgId === ITEM_IDS.STONE_FURNACE) {
         targetCtx.save();
         targetCtx.globalAlpha = 0.74;
         sharedTileAtlas.drawTile(targetCtx, ITEM_IDS.GP_ROCK_BACKGROUND, px, py, TILE_SIZE, getTileSprite);
         targetCtx.restore();
-        targetCtx.fillStyle = 'rgba(5, 10, 22, 0.42)';
+        targetCtx.fillStyle = `rgba(${veilRgb[0]},${veilRgb[1]},${veilRgb[2]},${veilAlpha.toFixed(3)})`;
         targetCtx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
         // Interactive door / furnace renders crisp & full opacity in front of recessed backing
         sharedTileAtlas.drawTile(targetCtx, bgId, px, py, TILE_SIZE, getTileSprite);
       } else if (bgId === ITEM_IDS.VAULTBOX || bgId === ITEM_IDS.FISH_ARCHIVE) {
         sharedTileAtlas.drawTile(targetCtx, bgId, px, py, TILE_SIZE, getTileSprite);
-        targetCtx.fillStyle = 'rgba(7, 13, 22, 0.12)';
+        targetCtx.fillStyle = `rgba(${veilRgb[0]},${veilRgb[1]},${veilRgb[2]},0.12)`;
         targetCtx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
       } else if (bgId === ITEM_IDS.GUESTBOOK) {
         sharedTileAtlas.drawTile(targetCtx, ITEM_IDS.GUESTBOOK, px, py, TILE_SIZE, getTileSprite);
@@ -1915,24 +1949,21 @@ export class BlockgroveEngine {
         }
         targetCtx.restore();
 
-        // Consistent cool atmospheric depth veil + directional cast shadows from solid foreground blocks
-        targetCtx.fillStyle = 'rgba(5, 10, 22, 0.42)';
-        targetCtx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-        if (aboveSolid) {
-          targetCtx.fillStyle = 'rgba(4, 8, 18, 0.44)';
-          targetCtx.fillRect(px, py, TILE_SIZE, 8);
-        }
-        if (leftSolid) {
-          targetCtx.fillStyle = 'rgba(4, 8, 18, 0.28)';
-          targetCtx.fillRect(px, py, 5, TILE_SIZE);
-        }
-        if (rightSolid) {
-          targetCtx.fillStyle = 'rgba(4, 8, 18, 0.22)';
-          targetCtx.fillRect(px + TILE_SIZE - 4, py, 4, TILE_SIZE);
-        }
+        // Biome-tinted atmospheric depth veil + stepped angled drop shadows + 8-neighbor corner AO
+        drawDepthShadowRects(
+          targetCtx,
+          computeBackgroundDepthShadowRects(
+            px,
+            py,
+            TILE_SIZE,
+            solidMask8,
+            biomeTint,
+            dynamicLightingActive
+          )
+        );
       } else {
         sharedTileAtlas.drawTile(targetCtx, bgId, px, py, TILE_SIZE, getTileSprite);
-        targetCtx.fillStyle = 'rgba(5, 10, 22, 0.34)';
+        targetCtx.fillStyle = `rgba(${veilRgb[0]},${veilRgb[1]},${veilRgb[2]},${(veilAlpha * 0.82).toFixed(3)})`;
         targetCtx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
       }
     }
@@ -1973,15 +2004,12 @@ export class BlockgroveEngine {
         sharedTileAtlas.drawTile(targetCtx, fgId, px, py, TILE_SIZE, getTileSprite);
       }
 
-      if (fgDef?.collision === 'solid' && !fgDef.transparent) {
-        if (!aboveSolid) {
-          targetCtx.fillStyle = 'rgba(255, 250, 224, 0.16)';
-          targetCtx.fillRect(px, py, TILE_SIZE, 3);
-        }
-        if (!belowSolid) {
-          targetCtx.fillStyle = 'rgba(6, 11, 18, 0.28)';
-          targetCtx.fillRect(px, py + TILE_SIZE - 4, TILE_SIZE, 4);
-        }
+      // Skip foreground darkening/AO for transparent or emissive tiles so lights stay crisp & bright
+      if (fgDef?.collision === 'solid' && !fgDef.transparent && !isEmissiveTile(fgId)) {
+        drawDepthShadowRects(
+          targetCtx,
+          computeForegroundDepthPolishRects(px, py, TILE_SIZE, solidMask8, biomeTint)
+        );
       }
     }
   }
