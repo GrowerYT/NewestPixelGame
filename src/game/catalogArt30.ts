@@ -13,7 +13,10 @@ import { drawCrop30Sprite } from './cropArt.ts';
 import { drawKnightAuraCatalogIcon30 } from './wearableKnightAuraArt.ts';
 import { drawSciFiArmorCatalogIcon30 } from './wearableSciFiArmorArt.ts';
 import { drawModernStructuralTile30 } from './modernStructuralArt30.ts';
+import { drawRedesignedBlock30 } from './blockTextures30.ts';
 import { drawPondItem30 } from './pondArt.ts';
+import { applyItem25DPolishToCanvas } from './itemTexture25D.ts';
+import { hueShiftHex, selectOutlineColor } from './characterArtStyle.ts';
 
 /**
  * 30-Bit Resolution (30x30 Native Pixel Grid) Artwork Engine for Non-Farmable Catalogue Items.
@@ -80,18 +83,36 @@ function bevel30(
   sh: string,
   out: string = THEME.ink.outline
 ) {
-  rect(ctx, x, y, w, h, out);
+  const isDefaultInk = out.toLowerCase() === THEME.ink.outline;
+  const outLit = isDefaultInk ? selectOutlineColor(base, true, out) : out;
+  const outDark = isDefaultInk ? selectOutlineColor(base, false, out) : out;
+  rect(ctx, x, y, w, h, outDark);
+  if (w > 2 && h > 2) {
+    // Hue-shifted selective lit top-left outer contour
+    rect(ctx, x, y, w - 1, 1, outLit);
+    rect(ctx, x, y, 1, h - 1, outLit);
+  }
   if (w <= 2 || h <= 2) {
     rect(ctx, x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2), base);
     return;
   }
+  const deepSh = hueShiftHex(sh, -12, 0.06, -0.09);
   rect(ctx, x + 1, y + 1, w - 2, h - 2, base);
+  // Crisp sunlit top-left chamfer
   rect(ctx, x + 1, y + 1, w - 2, 1, hi);
   rect(ctx, x + 1, y + 1, 1, h - 2, hi);
+  // Sculpted 2.5D lower-right lip + corner anchor
   rect(ctx, x + 1, y + h - 2, w - 2, 1, sh);
   rect(ctx, x + w - 2, y + 1, 1, h - 2, sh);
+  px(ctx, x + w - 2, y + h - 2, deepSh);
+  if (w >= 8 && h >= 8) {
+    // Secondary subtle inner depth shelf along bottom lip
+    rect(ctx, x + 2, y + h - 3, w - 4, 1, mixHex(base, sh, 0.35));
+    // Soft upper shoulder highlight
+    rect(ctx, x + 2, y + 2, w - 4, 1, mixHex(base, hi, 0.25));
+  }
   // Specular glint on top-left inner rim
-  const rim = shadeHex(hi, 0.2);
+  const rim = hueShiftHex(hi, 6, -0.06, 0.14);
   rect(ctx, x + 2, y + 1, Math.max(2, Math.floor((w - 4) * 0.45)), 1, rim);
   px(ctx, x + 1, y + 2, rim);
 }
@@ -197,12 +218,19 @@ function drawBricks30(
   opts?: { recessed?: boolean; rows?: number; cracked?: boolean }
 ) {
   const ramp = deriveColorRamp(baseHex);
-  const out = opts?.recessed ? shadeHex(ramp.outline, -0.15) : ramp.outline;
+  const effectiveBase = opts?.recessed ? shadeHex(ramp.base, -0.18) : ramp.base;
+  const outDark = selectOutlineColor(effectiveBase, false, ramp.outline);
+  const outLit = selectOutlineColor(effectiveBase, true, ramp.outline);
+  const mortarDeep = hueShiftHex(mortarHex, -10, 0.05, -0.08);
   const rows = opts?.rows ?? 5;
   const rowH = Math.floor(28 / rows);
   const rand = prng(seed);
 
-  rect(ctx, 0, 0, 30, 30, out);
+  rect(ctx, 0, 0, 30, 30, outDark);
+  if (!opts?.recessed) {
+    rect(ctx, 0, 0, 29, 1, outLit);
+    rect(ctx, 0, 0, 1, 29, outLit);
+  }
   rect(ctx, 1, 1, 28, 28, mortarHex);
 
   for (let r = 0; r < rows; r++) {
@@ -215,18 +243,29 @@ function drawBricks30(
       const bw = x1 - x0;
       if (bw <= 1) continue;
       const v = (rand() - 0.5) * 0.14;
-      const bFill = shadeHex(opts?.recessed ? shadeHex(ramp.base, -0.18) : ramp.base, v);
-      const bHi = shadeHex(bFill, 0.2);
-      const bSh = shadeHex(bFill, -0.22);
+      const hueJitter = (rand() - 0.5) * 8;
+      const bFill = hueShiftHex(shadeHex(effectiveBase, v), hueJitter, 0.02, 0);
+      const bHi = hueShiftHex(bFill, 8, -0.04, 0.14);
+      const bRim = hueShiftHex(bFill, 10, -0.06, 0.22);
+      const bSh = hueShiftHex(bFill, -14, 0.08, -0.14);
+      const bDeep = hueShiftHex(bFill, -18, 0.1, -0.22);
       rect(ctx, x0, by, bw, bh, bFill);
+      // 2.5D brick top-left lit face
       rect(ctx, x0, by, bw, 1, bHi);
       rect(ctx, x0, by, 1, bh, bHi);
+      // 2.5D brick underside lip & right bevel
       rect(ctx, x0, by + bh - 1, bw, 1, bSh);
       rect(ctx, x0 + bw - 1, by, 1, bh, bSh);
+      px(ctx, x0 + bw - 1, by + bh - 1, bDeep);
+      // Deep mortar recess shadow immediately below each brick course
+      if (by + bh < 29) {
+        rect(ctx, x0, by + bh, bw, 1, mortarDeep);
+      }
       if (bw >= 4 && bh >= 3) {
-        px(ctx, x0 + 1, by + 1, shadeHex(bHi, 0.12));
-        if (opts?.cracked && rand() > 0.65) {
-          px(ctx, x0 + Math.floor(bw / 2), by + 1, bSh);
+        px(ctx, x0 + 1, by, bRim);
+        px(ctx, x0 + 1, by + 1, bHi);
+        if (opts?.cracked && rand() > 0.62) {
+          px(ctx, x0 + Math.floor(bw / 2), by + 1, bDeep);
           px(ctx, x0 + Math.floor(bw / 2) + 1, by + 2, bSh);
         }
       }
@@ -242,15 +281,17 @@ function drawWoodPlanks30(
 ) {
   const ramp = deriveColorRamp(baseHex);
   const base = opts?.recessed ? shadeHex(ramp.base, -0.2) : ramp.base;
-  const hi = shadeHex(base, 0.18);
-  const sh = shadeHex(base, -0.22);
-  const seam = shadeHex(base, -0.38);
+  const hi = hueShiftHex(base, 10, -0.04, 0.13);
+  const rim = hueShiftHex(base, 12, -0.06, 0.21);
+  const sh = hueShiftHex(base, -14, 0.08, -0.13);
+  const seam = hueShiftHex(base, -20, 0.1, -0.28);
   const rand = prng(seed);
 
   bevel30(ctx, 0, 0, 30, 30, base, hi, sh, ramp.outline);
 
   if (opts?.vertical) {
     for (const pxCol of [7, 15, 22]) {
+      rect(ctx, pxCol - 1, 1, 1, 28, sh);
       rect(ctx, pxCol, 1, 1, 28, seam);
       rect(ctx, pxCol + 1, 1, 1, 28, hi);
     }
@@ -264,18 +305,21 @@ function drawWoodPlanks30(
     }
   } else {
     for (const pyRow of [7, 15, 22]) {
+      // Sculpted lower bevel on plank above + recessed groove + sunlit upper edge on plank below
+      rect(ctx, 1, pyRow - 1, 28, 1, sh);
       rect(ctx, 1, pyRow, 28, 1, seam);
       rect(ctx, 1, pyRow + 1, 28, 1, hi);
+      rect(ctx, 2, pyRow + 1, 10, 1, rim);
     }
     for (let y = 2; y < 28; y++) {
-      if (y === 7 || y === 15 || y === 22) continue;
+      if (y === 7 || y === 15 || y === 22 || y === 6 || y === 14 || y === 21) continue;
       for (let x = 2; x < 28; x++) {
-        const wave = Math.sin(x * 0.4 + y * 1.1);
-        if (wave > 0.74) px(ctx, x, y, hi);
+        const wave = Math.sin(x * 0.38 + y * 1.15);
+        if (wave > 0.72) px(ctx, x, y, hi);
         else if (wave < -0.72) px(ctx, x, y, sh);
       }
     }
-    // Wood knots & nails
+    // Wood knots with top-left lip & recessed dimple
     for (const [kx, ky] of [
       [8, 4],
       [21, 11],
@@ -284,8 +328,9 @@ function drawWoodPlanks30(
     ]) {
       px(ctx, kx, ky, seam);
       px(ctx, kx + 1, ky, sh);
-      if (rand() > 0.3) px(ctx, kx - 1, ky, hi);
+      if (rand() > 0.25) px(ctx, kx - 1, ky, rim);
     }
+    // Forged iron nail heads with subtle catchlights
     for (const [nx, ny] of [
       [3, 3],
       [26, 3],
@@ -297,6 +342,7 @@ function drawWoodPlanks30(
       [26, 25],
     ]) {
       px(ctx, nx, ny, seam);
+      if (nx > 2 && ny > 2) px(ctx, nx - 1, ny, hi);
     }
   }
 }
@@ -311,38 +357,56 @@ function drawStoneMatrix30(
 ) {
   const ramp = deriveColorRamp(baseHex);
   const secRamp = deriveColorRamp(secondaryHex);
+  const hi = hueShiftHex(baseHex, 8, -0.04, 0.14);
+  const sh = hueShiftHex(baseHex, -14, 0.08, -0.14);
+  const deep = hueShiftHex(baseHex, -20, 0.1, -0.24);
   const rand = prng(seed);
 
-  bevel30(ctx, 0, 0, 30, 30, ramp.base, ramp.highlight, ramp.shadow, ramp.outline);
+  bevel30(ctx, 0, 0, 30, 30, ramp.base, hi, sh, ramp.outline);
 
   for (let y = 2; y < 28; y++) {
     for (let x = 2; x < 28; x++) {
       const r = rand();
       if (style === 'strata') {
-        const band = Math.floor((y + Math.sin(x * 0.35) * 1.8) / 3) % 3;
-        if (band === 0) px(ctx, x, y, r > 0.3 ? ramp.highlight : accentHex);
+        const bandVal = (y + Math.sin(x * 0.35) * 1.8);
+        const band = Math.floor(bandVal / 3) % 3;
+        const ridge = Math.floor(bandVal) % 3 === 0;
+        if (band === 0) px(ctx, x, y, ridge ? accentHex : (r > 0.3 ? hi : accentHex));
         else if (band === 1) px(ctx, x, y, r > 0.5 ? ramp.base : secRamp.base);
-        else px(ctx, x, y, r > 0.4 ? ramp.shadow : secRamp.shadow);
+        else px(ctx, x, y, r > 0.35 ? sh : deep);
       } else if (style === 'granular') {
-        if (r < 0.22) px(ctx, x, y, ramp.highlight);
-        else if (r < 0.44) px(ctx, x, y, ramp.shadow);
-        else if (r < 0.56) px(ctx, x, y, secRamp.base);
-        else if (r < 0.62) px(ctx, x, y, accentHex);
+        if (r < 0.2) px(ctx, x, y, hi);
+        else if (r < 0.42) px(ctx, x, y, sh);
+        else if (r < 0.54) px(ctx, x, y, secRamp.base);
+        else if (r < 0.6) px(ctx, x, y, accentHex);
       } else if (style === 'crystalline') {
         const diag = (x + y * 2) % 9;
         if (diag === 0) px(ctx, x, y, accentHex);
-        else if (diag === 1) px(ctx, x, y, ramp.highlight);
-        else if (diag === 5) px(ctx, x, y, ramp.shadow);
+        else if (diag === 1) px(ctx, x, y, hi);
+        else if (diag === 5) px(ctx, x, y, sh);
+        else if (diag === 6) px(ctx, x, y, deep);
         else if (r < 0.15) px(ctx, x, y, secRamp.highlight);
       } else {
-        // Cobble fractures
+        // Cobble fractures with lit upper faces & carved shadow crevices
         const cell = ((x * 5 + y * 7) ^ Math.floor(r * 13)) % 11;
-        if (cell === 0) px(ctx, x, y, ramp.shadow);
-        else if (cell === 1) px(ctx, x, y, ramp.highlight);
+        if (cell === 0) px(ctx, x, y, deep);
+        else if (cell === 1) px(ctx, x, y, hi);
         else if (cell === 2) px(ctx, x, y, secRamp.base);
+        else if (cell === 3) px(ctx, x, y, sh);
         else if (r < 0.08) px(ctx, x, y, accentHex);
       }
     }
+  }
+
+  // Sculpted 2.5D pebble/nodule clusters (paired lit top + shaded underside = tactile relief)
+  const noduleCount = style === 'granular' ? 6 : style === 'cobble' ? 5 : 3;
+  for (let i = 0; i < noduleCount; i++) {
+    const nx = 4 + Math.floor(rand() * 20);
+    const ny = 4 + Math.floor(rand() * 19);
+    const nw = 2 + Math.floor(rand() * 2);
+    rect(ctx, nx, ny, nw, 1, style === 'crystalline' ? accentHex : hi);
+    rect(ctx, nx, ny + 1, nw, 1, style === 'granular' ? secRamp.base : ramp.base);
+    rect(ctx, nx, ny + 2, nw, 1, deep);
   }
 }
 
@@ -722,7 +786,9 @@ function drawFish30(
 export function drawCatalogItemRaw30(
   ctx: CanvasRenderingContext2D,
   itemId: number,
-  def: ItemDef | undefined = CATALOG[itemId]
+  def: ItemDef | undefined = CATALOG[itemId],
+  variant = 0,
+  seamless = false
 ): boolean {
   if (itemId === 0 || isFarmableExcluded(itemId)) return false;
 
@@ -734,10 +800,13 @@ export function drawCatalogItemRaw30(
   if (itemId >= 454 && itemId <= 473 && drawSciFiArmorCatalogIcon30(ctx, itemId, out)) {
     return true;
   }
-  if (itemId >= 1140 && itemId <= 1169 && drawModernStructuralTile30(ctx, itemId, out)) {
+  if (itemId >= 1140 && itemId <= 1169 && drawModernStructuralTile30(ctx, itemId, out, variant, seamless)) {
     return true;
   }
   if (itemId >= 1300 && itemId <= 1328 && drawPondItem30(ctx, itemId)) {
+    return true;
+  }
+  if (drawRedesignedBlock30(ctx, itemId, def, out, variant, seamless)) {
     return true;
   }
   const p = def?.colorPrimary ?? '#64748b';
@@ -813,30 +882,82 @@ export function drawCatalogItemRaw30(
     }
 
     case 100: {
-      // World Gate (Entrance Portal) — Ornate stone archway with swirling dimensional vortex
-      rect(ctx, 0, 0, 30, 30, '#0f172a');
-      // Left & right carved pillars
-      bevel30(ctx, 1, 4, 6, 25, '#64748b', '#cbd5e1', '#334155', out);
-      bevel30(ctx, 23, 4, 6, 25, '#64748b', '#cbd5e1', '#334155', out);
-      // Arch lintel & golden keystone
-      bevel30(ctx, 0, 1, 30, 6, '#475569', '#94a3b8', '#1e293b', out);
-      bevel30(ctx, 11, 0, 8, 7, '#f59e0b', '#fef08a', '#b45309', out);
-      // Threshold steps
-      bevel30(ctx, 0, 26, 30, 4, '#475569', '#94a3b8', '#1e293b', out);
-      // Swirling cyan-violet portal vortex inside (7..22, 7..25)
-      for (let y = 7; y < 26; y++) {
+      // World Gate (Entrance Portal) — Tapered 2.5D astral-basalt & brass archway matching 1×2 world sprite
+      // Stepped crown apex & arch crest
+      rect(ctx, 12, 0, 6, 2, out);
+      rect(ctx, 13, 1, 4, 1, '#fef08a');
+      rect(ctx, 7, 2, 16, 3, out);
+      rect(ctx, 8, 3, 14, 2, '#64748b');
+      rect(ctx, 8, 3, 8, 1, '#94a3b8');
+      rect(ctx, 3, 4, 24, 4, out);
+      rect(ctx, 4, 5, 22, 3, '#3b4760');
+      rect(ctx, 4, 5, 11, 1, '#64748b');
+      rect(ctx, 22, 5, 4, 3, '#1e293b');
+
+      // Twin fluted basalt pillars with sunlit left bevel, brass trim rails, and cyan conduit runes
+      rect(ctx, 2, 8, 6, 18, out);
+      rect(ctx, 3, 8, 4, 18, '#3b4760');
+      rect(ctx, 3, 8, 1, 18, '#94a3b8');
+      rect(ctx, 6, 8, 1, 18, '#f59e0b');
+      rect(ctx, 6, 10, 1, 4, '#fef08a');
+
+      rect(ctx, 22, 8, 6, 18, out);
+      rect(ctx, 23, 8, 4, 18, '#3b4760');
+      rect(ctx, 26, 8, 1, 18, '#1e293b');
+      rect(ctx, 23, 8, 1, 18, '#eab308');
+
+      // Waist bracket flanges + pillar rune gems
+      rect(ctx, 1, 15, 2, 4, out);
+      rect(ctx, 2, 16, 1, 2, '#94a3b8');
+      rect(ctx, 27, 15, 2, 4, out);
+      rect(ctx, 27, 16, 1, 2, '#64748b');
+      for (const ry of [11, 16, 21]) {
+        rect(ctx, 4, ry, 1, 2, '#38bdf8');
+        px(ctx, 4, ry, '#e0f2fe');
+        rect(ctx, 25, ry, 1, 2, '#38bdf8');
+        px(ctx, 25, ry, '#e0f2fe');
+      }
+
+      // Inner gilded brass vault arch rim
+      rect(ctx, 8, 6, 14, 1, '#fef08a');
+      rect(ctx, 7, 7, 2, 2, '#f59e0b');
+      rect(ctx, 21, 7, 2, 2, '#eab308');
+
+      // Crown diamond keystone gem
+      rect(ctx, 12, 1, 6, 6, out);
+      rect(ctx, 13, 2, 4, 4, '#eab308');
+      px(ctx, 13, 2, '#fef08a');
+      rect(ctx, 14, 3, 2, 2, '#38bdf8');
+      px(ctx, 14, 3, '#ffffff');
+
+      // Swirling cyan-indigo dimensional membrane inside aperture (x = 7..22, y = 8..25)
+      for (let y = 8; y < 26; y++) {
         for (let x = 7; x < 23; x++) {
+          if (y === 8 && (x < 9 || x > 20)) continue;
           const dx = x - 14.5;
-          const dy = (y - 16.5) * 0.8;
+          const dy = (y - 16.5) * 0.72;
           const r = Math.hypot(dx, dy);
-          const angle = Math.atan2(dy, dx) + r * 0.55;
+          const angle = Math.atan2(dy, dx) + r * 0.52;
           const swirl = Math.sin(angle * 2);
-          if (r < 2.2) px(ctx, x, y, '#ffffff');
-          else if (swirl > 0.35) px(ctx, x, y, '#67e8f9');
+          if (r < 2.0) px(ctx, x, y, '#ffffff');
+          else if (swirl > 0.35) px(ctx, x, y, '#7dd3fc');
           else if (swirl > -0.25) px(ctx, x, y, '#0284c7');
-          else px(ctx, x, y, '#4f46e5');
+          else px(ctx, x, y, '#312e81');
         }
       }
+
+      // Grounded threshold plinth with brass corner brackets & glowing cyan rail
+      rect(ctx, 0, 25, 30, 5, out);
+      rect(ctx, 1, 26, 28, 3, '#3b4760');
+      rect(ctx, 1, 26, 28, 1, '#cbd5e1');
+      rect(ctx, 1, 25, 5, 4, out);
+      rect(ctx, 2, 26, 3, 2, '#eab308');
+      px(ctx, 2, 26, '#fef08a');
+      rect(ctx, 24, 25, 5, 4, out);
+      rect(ctx, 25, 26, 3, 2, '#eab308');
+      rect(ctx, 7, 27, 16, 2, out);
+      rect(ctx, 9, 27, 12, 1, '#38bdf8');
+      rect(ctx, 13, 27, 4, 1, '#ffffff');
       return true;
     }
 
@@ -1533,31 +1654,69 @@ export function drawCatalogItemRaw30(
     }
 
     case 404: {
-      // Aether Feather Wings — Luminous pair of feathered sky wings with gold shoulder mounts
-      // Left wing (2..13, 4..25) & Right wing (17..28, 4..25)
-      for (const side of [-1, 1] as const) {
-        const cx = side === -1 ? 12 : 17;
-        for (let row = 0; row < 4; row++) {
-          const wy = 5 + row * 5;
-          const ww = 10 - row * 1;
-          const wx = side === -1 ? cx - ww : cx + 1;
-          bevel30(
-            ctx,
-            wx,
-            wy,
-            ww,
-            6,
-            row % 2 === 0 ? '#e0f2fe' : '#bae6fd',
-            '#ffffff',
-            '#38bdf8',
-            out
-          );
+      // Aether Feather Wings (30-bit sculpted pixel art matching 410..413) — Layered sky-cyan & alabaster pinions with golden winged harness
+      const palette: Record<string, string> = {
+        K: '#151b26', // Selective crisp dark outline
+        W: '#ffffff', // Pure sunlit feather specular
+        A: '#e0f2fe', // Alabaster-sky upper feather
+        B: '#bae6fd', // Mid sky-cyan covert
+        C: '#38bdf8', // Crisp cyan shadow vane
+        D: '#0284c7', // Deep recess quill shadow
+        G: '#fef08a', // Harness gold highlight
+        M: '#eab308', // Harness gold mid
+        S: '#a16207', // Harness gold shade
+        J: '#67e8f9', // Central sky gem
+      };
+      const leftWingRows = [
+        '.......KKKK...', // y=2:  golden harness wing-mount top
+        '......KGGMMK..', // y=3:  sculpted crest arch
+        '.....KKGMJMK..', // y=4:  sky gem socket
+        '....KWWAAWWSK.', // y=5:  upper alabaster crest
+        '...KWWAABBGMK.', // y=6:  gilded hinge & primary ridge
+        '..KWWAC1KWAAK.', // y=7:  outer pinion & layered coverts
+        '.KWWAC1KWABKWK', // y=8:  sweeping wing shoulder
+        '.KWAB22KWBCKWK', // y=9:  curved covert arch
+        '.KWAB2KWBC22KK', // y=10: primary vane span
+        'KKAB3KABC2KWAC', // y=11: broad alabaster mid-tier
+        'KWAB4KABC3KWAB', // y=12: glowing cyan trailing vanes
+        'KWACKKABC3KWBC', // y=13: stepped feather tips
+        'KABK.KABC4KAKK', // y=14: outer pinion notch
+        'KABK.KWAC4KWK.', // y=15: scalloped secondary fringe
+        'KCK..KWACKWAK.', // y=16: luminous sky outer feather
+        'KWK.KWWKKWWK..', // y=17: three cascading flight plumes
+        'KAK.KWAKKWAK..', // y=18: crisp sunlit shafts
+        'KBK.KABKKABK..', // y=19: cyan-shaded inner vanes
+        '.KK.KWBKKWBK..', // y=20: outer tip finished
+        '.K..KABKKABK..', // y=21: tapering lower feathers
+        '....KBCKKBCK..', // y=22: sky-cyan plume tips
+        '....KBCK.KK...', // y=23: inner plume tip closed
+        '....KCCK......', // y=24: trailing longest pinion
+        '.....KK.......', // y=25: apex tip
+      ].map((r) =>
+        r
+          .replace(/1/g, 'D')
+          .replace(/2/g, 'C')
+          .replace(/3/g, 'B')
+          .replace(/4/g, 'A')
+      );
+      for (let ry = 0; ry < leftWingRows.length; ry++) {
+        const row = leftWingRows[ry];
+        const y = 2 + ry;
+        for (let lx = 0; lx < row.length; lx++) {
+          const ch = row[lx];
+          if (ch === '.') continue;
+          const color = palette[ch];
+          if (!color) continue;
+          px(ctx, lx, y, color);
+          const mirrorColor =
+            ch === 'W' && lx >= 8 ? '#e0f2fe' : ch === 'C' && lx <= 4 ? '#bae6fd' : color;
+          px(ctx, 29 - lx, y, mirrorColor);
         }
       }
-      // Central golden harness crest
-      bevel30(ctx, 12, 10, 6, 10, '#eab308', '#fef08a', '#a16207', out);
-      px(ctx, 14, 13, '#38bdf8');
-      px(ctx, 15, 13, '#38bdf8');
+      // Crisp central gold harness bridge linking both wings
+      bevel30(ctx, 13, 6, 4, 8, '#eab308', '#fef08a', '#a16207', out);
+      rect(ctx, 14, 8, 2, 3, '#38bdf8');
+      px(ctx, 14, 8, '#ffffff');
       return true;
     }
 
@@ -2021,16 +2180,31 @@ export function drawCatalogItemRaw30(
       return true;
     }
     case 507: {
-      // Grass — Lush emerald turf canopy overhanging rich loamy soil
+      // Grass — Sculpted 2.5D emerald turf canopy overhanging rich loamy soil
       drawStoneMatrix30(ctx, '#8b5a2b', '#5c3a21', '#c68b59', 507, 'granular');
-      rect(ctx, 1, 1, 28, 8, '#16a34a');
+      // Hue-shifted selective forest outline along sunlit top edge
+      rect(ctx, 0, 0, 29, 1, selectOutlineColor('#22c55e', true, out));
+      rect(ctx, 0, 0, 1, 9, selectOutlineColor('#22c55e', true, out));
+      // Layered sunlit 2.5D turf cap
+      rect(ctx, 1, 1, 28, 7, '#16a34a');
       rect(ctx, 1, 1, 28, 3, '#4ade80');
-      rect(ctx, 2, 1, 12, 1, '#86efac');
-      // Overhanging grass blades along y=8..12
+      rect(ctx, 1, 1, 28, 1, '#86efac');
+      rect(ctx, 2, 1, 13, 1, '#bbf7d0');
+      // Subtle blade texture variation across top turf cap
+      for (let x = 2; x < 28; x += 3) {
+        px(ctx, x, 3, '#22c55e');
+        px(ctx, x + 1, 2, '#86efac');
+      }
+      // Sculpted overhanging grass blades with cast shadow tucked onto soil
       for (let x = 1; x < 29; x += 2) {
         const drop = 2 + ((x * 7) % 4);
-        rect(ctx, x, 8, 2, drop, x % 4 === 1 ? '#22c55e' : '#15803d');
-        rect(ctx, x, 8 + drop, 2, 1, '#14532d');
+        rect(ctx, x, 7, 2, drop, x % 4 === 1 ? '#22c55e' : '#15803d');
+        px(ctx, x, 7, '#4ade80');
+        rect(ctx, x, 7 + drop, 2, 1, '#14532d');
+        // Cast soil shadow directly beneath overhanging grass lobe
+        if (8 + drop < 28) {
+          rect(ctx, x, 8 + drop, 2, 1, '#3d2213');
+        }
       }
       return true;
     }
@@ -2128,15 +2302,22 @@ export function drawCatalogItemRaw30(
       return true;
     }
     case 517: {
-      // Wooden Platform — Timber scaffold deck with knee braces
-      bevel30(ctx, 0, 0, 30, 8, '#b45309', '#fbbf24', '#78350f', out);
+      // Wooden Platform — Sculpted 2.5D timber scaffold deck with beveled knee braces
+      bevel30(ctx, 0, 0, 30, 8, '#b45309', '#fcd34d', '#78350f', out);
+      // Warm top walkable deck highlight + underside lip
+      rect(ctx, 1, 1, 28, 1, '#fde68a');
+      rect(ctx, 1, 6, 28, 1, '#5c280b');
       for (const pxCol of [6, 12, 18, 24]) {
         rect(ctx, pxCol, 1, 1, 6, '#451a03');
+        px(ctx, pxCol + 1, 2, '#fbbf24');
       }
-      drawLine30(ctx, 3, 8, 9, 17, out, 4);
+      const braceOut = selectOutlineColor('#92400e', false, out);
+      drawLine30(ctx, 3, 8, 9, 17, braceOut, 4);
       drawLine30(ctx, 3, 8, 9, 17, '#92400e', 2);
-      drawLine30(ctx, 26, 8, 20, 17, out, 4);
-      drawLine30(ctx, 26, 8, 20, 17, '#92400e', 2);
+      drawLine30(ctx, 3, 8, 8, 15, '#d97706', 1);
+      drawLine30(ctx, 26, 8, 20, 17, braceOut, 4);
+      drawLine30(ctx, 26, 8, 20, 17, '#78350f', 2);
+      drawLine30(ctx, 25, 8, 20, 15, '#b45309', 1);
       return true;
     }
     case 518:
@@ -2508,303 +2689,629 @@ export function drawCatalogItemRaw30(
     }
 
     case 560: {
-      // Scenic Modulator — Sleek Astral-Slate Projector Pedestal with Suspended Prism Chamber
-      // Weighted base & metallic side stabilizer fins
-      bevel30(ctx, 4, 22, 22, 7, '#1e293b', '#64748b', '#090d16', out);
-      bevel30(ctx, 7, 17, 16, 6, '#334155', '#94a3b8', '#0f172a', out);
-      rect(ctx, 9, 24, 12, 2, '#0ea5e9');
-      rect(ctx, 11, 24, 8, 1, '#bae6fd');
-      // Twin focusing projector prongs
-      bevel30(ctx, 4, 8, 4, 11, '#334155', '#94a3b8', '#0f172a', out);
-      bevel30(ctx, 22, 8, 4, 11, '#334155', '#94a3b8', '#0f172a', out);
-      rect(ctx, 8, 11, 2, 2, '#38bdf8');
-      rect(ctx, 20, 11, 2, 2, '#a855f7');
-      // Levitating Scenic Core Orb inside brass/titanium containment ring
-      drawDisc30(ctx, 15, 10, 6.2, '#4f46e5', '#67e8f9', '#1e1b4b', out);
-      drawDisc30(ctx, 15, 10, 3.3, '#c084fc', '#f5d0fe', '#6b21a8', '#312e81');
+      // Scenic Modulator — 2.5D Astral-Titanium Reality Projector with Levitating Prism Sphere
+      // Weighted tiered pedestal with hue-shifted selective outlines & bevels
+      bevel30(ctx, 3, 22, 24, 7, '#1e293b', '#64748b', '#090d16', out);
+      bevel30(ctx, 6, 17, 18, 6, '#334155', '#94a3b8', '#0f172a', out);
+      // Recessed glowing astral telemetry console strip
+      rect(ctx, 8, 24, 14, 3, '#0b1324');
+      rect(ctx, 9, 25, 12, 1, '#38bdf8');
+      rect(ctx, 11, 25, 4, 1, '#e0f2fe');
+      px(ctx, 18, 25, '#c084fc');
+      px(ctx, 20, 25, '#34d399');
+      // Sculpted brass-rimmed containment collar & twin focusing emitter arms
+      bevel30(ctx, 3, 8, 4, 11, '#334155', '#94a3b8', '#0f172a', out);
+      bevel30(ctx, 23, 8, 4, 11, '#334155', '#94a3b8', '#0f172a', out);
+      rect(ctx, 4, 7, 2, 1, '#f59e0b');
+      rect(ctx, 24, 7, 2, 1, '#d97706');
+      // Emitter energy arcs converging on the floating prism orb
+      rect(ctx, 7, 10, 2, 2, '#38bdf8');
+      px(ctx, 8, 10, '#e0f2fe');
+      rect(ctx, 21, 10, 2, 2, '#c084fc');
+      px(ctx, 21, 10, '#f5d0fe');
+      // Levitating multi-tone Scenic Prism Core Orb with glass glare
+      const orbOutLit = selectOutlineColor('#4f46e5', true, out);
+      const orbOutDark = selectOutlineColor('#1e1b4b', false, out);
+      drawDisc30(ctx, 15, 10, 5.8, '#3730a3', '#67e8f9', '#1e1b4b', orbOutDark);
+      for (let ox = 11; ox <= 19; ox++) {
+        for (let oy = 4; oy <= 16; oy++) {
+          const d = Math.hypot(ox - 15, oy - 10);
+          if (d > 5.4 && d <= 6.5 && ox + oy < 25) {
+            px(ctx, ox, oy, orbOutLit);
+          }
+        }
+      }
+      drawDisc30(ctx, 15, 10, 3.1, '#a855f7', '#f5d0fe', '#581c87', '#312e81');
+      // Curved top-left specular crescent & floating apex spark
+      px(ctx, 12, 7, '#ffffff');
+      px(ctx, 13, 6, '#e0f2fe');
+      px(ctx, 11, 8, '#bae6fd');
       rect(ctx, 14, 1, 2, 2, '#fde047');
-      px(ctx, 13, 8, '#ffffff');
-      px(ctx, 14, 8, '#e0f2fe');
+      px(ctx, 14, 1, '#ffffff');
       return true;
     }
 
-    case 561: {
-      // Shifter Orb: Baseline — Crystal Sky & Verdant Horizon Containment Sphere
-      drawDisc30(ctx, 15, 15, 10.5, '#0284c7', '#bae6fd', '#0c4a6e', out);
-      // Equatorial sky-meadow horizon inside the orb
-      rect(ctx, 7, 14, 16, 4, '#22c55e');
-      rect(ctx, 9, 13, 12, 2, '#4ade80');
-      rect(ctx, 8, 18, 14, 4, '#15803d');
-      // Radiant sun & cloud wisp above
-      rect(ctx, 17, 9, 3, 3, '#fef08a');
-      rect(ctx, 10, 10, 4, 2, '#f8fafc');
-      // Brass astral bezel ring arcs
-      rect(ctx, 11, 4, 8, 2, '#f59e0b');
-      rect(ctx, 11, 24, 8, 2, '#b45309');
-      px(ctx, 10, 9, '#ffffff');
-      return true;
-    }
-
-    case 562: {
-      // Shifter Orb: Deep Space Observational Station — Nebula & Geodesic Glass Dome Sphere
-      drawDisc30(ctx, 15, 15, 10.5, '#1e1b4b', '#67e8f9', '#09071a', out);
-      // Swirling galactic core & diagonal nebula ribbon
-      drawLine30(ctx, 8, 18, 21, 10, '#818cf8', 3);
-      drawLine30(ctx, 10, 17, 19, 11, '#c084fc', 2);
-      rect(ctx, 14, 13, 3, 3, '#fef9c3');
-      // Crisp dome rib frame across glass orb
-      drawLine30(ctx, 6, 15, 23, 15, '#475569', 1);
-      drawLine30(ctx, 15, 6, 15, 23, '#64748b', 1);
-      // Twinkling stars
-      px(ctx, 10, 9, '#ffffff');
-      px(ctx, 20, 18, '#67e8f9');
-      px(ctx, 11, 20, '#f0abfc');
-      px(ctx, 19, 8, '#ffffff');
-      return true;
-    }
-
-    case 563: {
-      // Shifter Orb: Apocalyptic Asteroid Rain — Smoldering Ember & Falling Meteor Sphere
-      drawDisc30(ctx, 15, 15, 10.5, '#991b1b', '#fb923c', '#2b0505', out);
-      // Blazing magma horizon
-      rect(ctx, 7, 18, 16, 4, '#ea580c');
-      rect(ctx, 9, 19, 12, 3, '#fbbf24');
-      // 3 diagonal fiery asteroid streaks with golden cores
-      drawLine30(ctx, 8, 8, 14, 14, '#fb923c', 2);
-      rect(ctx, 13, 13, 3, 3, '#fef08a');
-      drawLine30(ctx, 15, 7, 21, 13, '#f97316', 2);
-      rect(ctx, 20, 12, 2, 2, '#ffffff');
-      drawLine30(ctx, 9, 13, 13, 17, '#ef4444', 1);
-      px(ctx, 10, 8, '#ffffff');
-      return true;
-    }
-
-    case 564: {
-      // Shifter Orb: Event Horizon — Relativistic Black Hole Singularity & Lensed Accretion Sphere
-      drawDisc30(ctx, 15, 15, 10.5, '#3b0764', '#a855f7', '#05010a', out);
-      // Tilted glowing orange/gold/violet accretion disk wrapping around singularity
-      drawLine30(ctx, 6, 17, 23, 13, '#c084fc', 3);
-      drawLine30(ctx, 6, 16, 23, 14, '#fb923c', 2);
-      // Upper/lower gravitational lensing photon halo
-      rect(ctx, 11, 8, 8, 2, '#f59e0b');
-      rect(ctx, 11, 20, 8, 2, '#d97706');
-      // Pitch-black singularity event horizon core
-      drawDisc30(ctx, 15, 15, 4.2, '#000000', '#030306', '#000000', '#fde68a');
-      // Front bright accretion band crossing over core
-      drawLine30(ctx, 8, 16, 22, 14, '#fef08a', 1);
-      return true;
-    }
-
-    case 568: {
-      // Shifter Orb: Amethyst Crystal Geode Cavern — Glowing Amethyst & Cyan Crystal Spires Sphere
-      drawDisc30(ctx, 15, 15, 10.5, '#1e1038', '#d946ef', '#0c051a', out);
-      // Faceted amethyst & cyan crystal cluster spires inside sphere
-      rect(ctx, 13, 8, 4, 13, '#c026d3');
-      rect(ctx, 14, 7, 2, 13, '#f0abfc');
-      rect(ctx, 9, 12, 3, 9, '#9333ea');
-      rect(ctx, 10, 11, 1, 9, '#e879f9');
-      rect(ctx, 18, 11, 3, 10, '#0891b2');
-      rect(ctx, 19, 10, 1, 10, '#67e8f9');
-      // Mirror cavern base & floating crystal wisps
-      rect(ctx, 8, 21, 14, 2, '#3b0764');
-      px(ctx, 10, 8, '#ffffff');
-      px(ctx, 20, 8, '#a5f3fc');
-      px(ctx, 15, 6, '#ffffff');
-      return true;
-    }
-
-    case 569: {
-      // Shifter Orb: Crimson Blood-Moon Eclipse — Total Blood-Moon Corona & Runic Obelisks Sphere
-      drawDisc30(ctx, 15, 15, 10.5, '#2a050d', '#e11d48', '#0f0206', out);
-      // Crimson eclipse corona ring & dark lunar shadow disc
-      drawDisc30(ctx, 15, 13, 5.5, '#e11d48', '#fda4af', '#9f1239');
-      drawDisc30(ctx, 15, 13, 4.0, '#090205', '#1f040a', '#000000');
-      // Obsidian monolith spires on lower horizon
-      rect(ctx, 9, 17, 2, 6, '#18181b');
-      rect(ctx, 19, 16, 2, 7, '#18181b');
-      rect(ctx, 14, 19, 2, 5, '#18181b');
-      px(ctx, 10, 18, '#f43f5e');
-      px(ctx, 19, 17, '#f43f5e');
-      px(ctx, 10, 9, '#ffffff');
-      return true;
-    }
-
-    case 570: {
-      // Shifter Orb: Spirit Blossom Twilight Valley — Sakura Blossom Tree, Pagoda & Sky Lanterns Sphere
-      drawDisc30(ctx, 15, 15, 10.5, '#1e1b4b', '#f472b6', '#0f0e26', out);
-      // Glowing pink Sakura Spirit canopy & gnarled trunk
-      rect(ctx, 8, 9, 9, 5, '#ec4899');
-      rect(ctx, 9, 8, 7, 3, '#fbcfe8');
-      rect(ctx, 11, 14, 2, 7, '#451a03');
-      // Tiered silhouette pagoda on right peak
-      rect(ctx, 16, 17, 6, 4, '#0f172a');
-      rect(ctx, 15, 16, 8, 1, '#f43f5e');
-      rect(ctx, 17, 14, 4, 2, '#0f172a');
-      rect(ctx, 16, 13, 6, 1, '#f43f5e');
-      // Warm floating sky lanterns & petals
-      rect(ctx, 19, 9, 2, 2, '#fbbf24');
-      px(ctx, 15, 12, '#fbcfe8');
-      px(ctx, 10, 9, '#ffffff');
-      return true;
-    }
-
-    case 572: {
-      // Shifter Orb #1: Aurora Horizon — Arctic Midnight Sky, Flowing Aurora Curtains & Snow Peaks
-      drawDisc30(ctx, 15, 15, 10.5, '#07152e', '#34d399', '#030917', out);
-      // Waving multi-band aurora curtains across upper hemisphere
-      drawLine30(ctx, 7, 13, 13, 9, '#10b981', 3);
-      drawLine30(ctx, 13, 9, 22, 12, '#34d399', 3);
-      drawLine30(ctx, 8, 11, 15, 8, '#a855f7', 2);
-      drawLine30(ctx, 15, 8, 21, 10, '#6ee7b7', 2);
-      // Vertical aurora ray accents
-      rect(ctx, 11, 7, 1, 5, '#a7f3d0');
-      rect(ctx, 17, 8, 1, 5, '#c084fc');
-      // Distant snow-covered arctic mountain ridgeline at bottom of orb
-      rect(ctx, 7, 18, 16, 4, '#1e3a5f');
-      rect(ctx, 9, 17, 5, 2, '#bae6fd');
-      rect(ctx, 16, 16, 5, 3, '#e0f2fe');
-      px(ctx, 10, 8, '#ffffff');
-      return true;
-    }
-
-    case 573: {
-      // Shifter Orb #2: Solar Flare — Blazing Orange-Gold Star & Curling Plasma Prominence
-      drawDisc30(ctx, 15, 15, 10.5, '#7c2d12', '#fb923c', '#2a0a04', out);
-      // Prominent blazing sun body occupying the orb
-      drawDisc30(ctx, 14, 16, 6.2, '#f97316', '#fef08a', '#c2410c');
-      // Granular solar convection cells
-      rect(ctx, 11, 14, 3, 2, '#fde047');
-      rect(ctx, 15, 17, 2, 2, '#ea580c');
-      rect(ctx, 13, 12, 3, 2, '#fffbeb');
-      // Major curling plasma prominence arc erupting from upper-right limb
-      drawLine30(ctx, 17, 11, 21, 8, '#fb923c', 2);
-      drawLine30(ctx, 21, 8, 22, 13, '#fde047', 2);
-      px(ctx, 23, 10, '#fef08a');
-      px(ctx, 19, 7, '#ffffff');
-      return true;
-    }
-
-    case 574: {
-      // Shifter Orb #4: Nebula Drift — Layered Violet/Magenta/Cyan Cosmic Gas Clouds
-      drawDisc30(ctx, 15, 15, 10.5, '#09071d', '#c084fc', '#03020a', out);
-      // Multi-layered curling cosmic gas clouds
-      drawDisc30(ctx, 12, 14, 5.2, '#6b21a8', '#c084fc', '#3b0764');
-      drawDisc30(ctx, 18, 16, 4.8, '#0e7490', '#67e8f9', '#164e63');
-      drawLine30(ctx, 8, 17, 21, 11, '#e879f9', 2);
-      // Illuminated internal nebula core pocket
-      rect(ctx, 13, 13, 4, 3, '#f0abfc');
-      rect(ctx, 14, 14, 2, 2, '#ffffff');
-      // Deep-field stars in dark space pockets
-      px(ctx, 9, 9, '#ffffff');
-      px(ctx, 20, 9, '#67e8f9');
-      px(ctx, 10, 20, '#f5d0fe');
-      return true;
-    }
-
-    case 575: {
-      // Shifter Orb #7: Frozen Expanse — Glacier Cliffs, Calving Ice Fracture & Ground Snow
-      drawDisc30(ctx, 15, 15, 10.5, '#1e3a5f', '#bae6fd', '#0b192c', out);
-      // Pale polar sky & towering jagged glacier cliff
-      rect(ctx, 8, 8, 14, 7, '#38bdf8');
-      rect(ctx, 8, 11, 8, 10, '#e0f2fe');
-      rect(ctx, 9, 10, 5, 10, '#ffffff');
-      rect(ctx, 16, 13, 6, 8, '#7dd3fc');
-      // Deep blue fracture fissure line down the glacier face
-      drawLine30(ctx, 13, 11, 14, 19, '#0284c7', 1);
-      // Snow ground & drifting snow specs
-      rect(ctx, 8, 20, 14, 3, '#f8fafc');
-      px(ctx, 18, 9, '#ffffff');
-      px(ctx, 20, 11, '#e0f2fe');
-      return true;
-    }
-
-    case 576: {
-      // Shifter Orb #13: Autumn Valley — Warm Late-Afternoon Hills, Russet Trees & Wind Leaf Wave
-      drawDisc30(ctx, 15, 15, 10.5, '#7c2d12', '#fbbf24', '#2e1005', out);
-      // Warm amber late-afternoon sky & rolling valley hills
-      rect(ctx, 7, 8, 16, 7, '#f59e0b');
-      rect(ctx, 7, 16, 16, 6, '#9a3412');
-      // Autumn tree crowns (amber, orange, russet)
-      drawDisc30(ctx, 11, 14, 3.8, '#ea580c', '#fbbf24', '#9a3412');
-      drawDisc30(ctx, 19, 15, 3.4, '#dc2626', '#fb923c', '#7f1d1d');
-      rect(ctx, 10, 17, 2, 4, '#451a03');
-      rect(ctx, 18, 18, 2, 3, '#451a03');
-      // Directional wind leaf wave sweeping across valley
-      px(ctx, 14, 11, '#fde047');
-      px(ctx, 16, 10, '#fb923c');
-      px(ctx, 20, 11, '#ef4444');
-      return true;
-    }
-
-    case 577: {
-      // Shifter Orb #14: Cherry Blossom — Dark Branch Silhouettes, Pink Flowering Crown & Fluttering Petals
-      drawDisc30(ctx, 15, 15, 10.5, '#2d122b', '#f472b6', '#140613', out);
-      // Soft ornamental sky & flowering Sakura tree crown
-      rect(ctx, 7, 8, 16, 12, '#4a1d46');
-      drawDisc30(ctx, 13, 12, 5.0, '#ec4899', '#fce7f3', '#be185d');
-      drawDisc30(ctx, 17, 11, 3.6, '#f472b6', '#ffffff', '#db2777');
-      // Dark gnarly trunk & branching silhouette
-      rect(ctx, 12, 15, 2, 7, '#27120b');
-      drawLine30(ctx, 13, 15, 17, 13, '#27120b', 1);
-      // Delicate spiraling petals
-      px(ctx, 19, 15, '#fbcfe8');
-      px(ctx, 21, 17, '#fce7f3');
-      px(ctx, 16, 18, '#f472b6');
-      return true;
-    }
-
-    case 578: {
-      // Shifter Orb #15: Industrial Skyline — Factory Silhouettes, Smokestacks, Rising Plumes & Warning Lights
-      drawDisc30(ctx, 15, 15, 10.5, '#334155', '#94a3b8', '#0f172a', out);
-      // Hazy industrial sky & factory building silhouettes
-      rect(ctx, 7, 15, 16, 7, '#0f172a');
-      rect(ctx, 9, 10, 2, 6, '#1e293b');
-      rect(ctx, 15, 9, 2, 7, '#1e293b');
-      rect(ctx, 19, 13, 4, 8, '#1e293b');
-      // Bending smoke & steam plumes above smokestacks
-      drawLine30(ctx, 10, 9, 13, 7, '#94a3b8', 2);
-      drawLine30(ctx, 16, 8, 20, 6, '#cbd5e1', 2);
-      // Warm factory windows & red/amber warning beacons
-      px(ctx, 10, 10, '#ef4444');
-      px(ctx, 16, 9, '#f59e0b');
-      rect(ctx, 11, 17, 2, 2, '#fbbf24');
-      rect(ctx, 20, 16, 2, 2, '#fbbf24');
-      return true;
-    }
-
-    case 579: {
-      // Shifter Orb #17: Radiation Zone — Yellow-Green Wasteland, Hazard Barriers & Creeping Ground Vapor
-      drawDisc30(ctx, 15, 15, 10.5, '#1a2e05', '#a3e635', '#0a1402', out);
-      // Sickly yellow-green atmosphere & desolate terrain
-      rect(ctx, 7, 17, 16, 5, '#142008');
-      // Low creeping toxic ground vapor & erupting vent plume
-      rect(ctx, 8, 15, 14, 3, '#84cc16');
-      rect(ctx, 10, 16, 10, 2, '#bef264');
-      drawDisc30(ctx, 15, 13, 3.2, '#a3e635', '#ecfccb', '#4d7c0f');
-      // Hazard barrier pylon with yellow/black stripes
-      rect(ctx, 9, 13, 2, 6, '#facc15');
-      px(ctx, 9, 14, '#090d16');
-      px(ctx, 10, 16, '#090d16');
-      px(ctx, 19, 11, '#bef264');
-      return true;
-    }
-
+    case 561:
+    case 562:
+    case 563:
+    case 564:
+    case 568:
+    case 569:
+    case 570:
+    case 572:
+    case 573:
+    case 574:
+    case 575:
+    case 576:
+    case 577:
+    case 578:
+    case 579:
     case 580: {
-      // Shifter Orb #20: Red Giant — Dyson Sphere — Close Colossal Red Star & Artificial Dyson Megastructure
-      drawDisc30(ctx, 15, 15, 10.5, '#450a0a', '#ef4444', '#140303', out);
-      // Overwhelmingly close Red Giant star core
-      drawDisc30(ctx, 15, 15, 7.2, '#dc2626', '#fb923c', '#991b1b');
-      rect(ctx, 13, 13, 4, 3, '#fde047');
-      // Artificial Dyson Sphere structural rings & dark collector ribs encasing the star
-      drawLine30(ctx, 5, 15, 25, 15, '#1e293b', 3);
-      drawLine30(ctx, 15, 5, 15, 25, '#1e293b', 2);
-      drawLine30(ctx, 7, 9, 23, 21, '#334155', 2);
-      // Visible gaps & glowing orange conduit nodes along the Dyson megastructure
-      rect(ctx, 13, 14, 4, 2, '#fef08a');
-      px(ctx, 8, 15, '#fb923c');
-      px(ctx, 22, 15, '#fb923c');
-      px(ctx, 15, 8, '#f97316');
-      px(ctx, 15, 22, '#f97316');
+      // 2.5D Sculpted Crystalline Background Shifter Orbs (All 16 Scenery Themes)
+      // Unified silhouette: hue-shifted selective contour, themed metallic cradle pedestal + crown finial,
+      // circularly clipped miniature world diorama, and curved glass specular glare + caustic rim.
+      const id = itemId;
+      const cx = 15;
+      const cy = 13.5;
+      const rIn = 8.45;
+      const rRim = 9.55;
+      const rOut = 10.45;
+
+      const inAperture = (x: number, y: number) => Math.hypot(x - cx, y - cy) <= rIn;
+      const orbPx = (c: CanvasRenderingContext2D, x: number, y: number, color: string) => {
+        const ix = Math.round(x);
+        const iy = Math.round(y);
+        if (inAperture(ix, iy)) px(c, ix, iy, color);
+      };
+      const orbRect = (
+        c: CanvasRenderingContext2D,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        color: string
+      ) => {
+        const x0 = Math.round(x);
+        const y0 = Math.round(y);
+        const x1 = Math.round(x + w);
+        const y1 = Math.round(y + h);
+        for (let py = y0; py < y1; py++) {
+          for (let px0 = x0; px0 < x1; px0++) {
+            if (inAperture(px0, py)) px(c, px0, py, color);
+          }
+        }
+      };
+      const orbLine = (
+        c: CanvasRenderingContext2D,
+        x0: number,
+        y0: number,
+        x1: number,
+        y1: number,
+        color: string,
+        thickness = 1
+      ) => {
+        const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+        const rad = Math.floor(thickness / 2);
+        for (let i = 0; i <= steps; i++) {
+          const frac = i / steps;
+          const lx = Math.round(x0 + (x1 - x0) * frac);
+          const ly = Math.round(y0 + (y1 - y0) * frac);
+          orbRect(c, lx - rad, ly - rad, thickness, thickness, color);
+        }
+      };
+      const orbDisc = (
+        c: CanvasRenderingContext2D,
+        dcx: number,
+        dcy: number,
+        dr: number,
+        baseCol: string,
+        hiCol?: string,
+        shCol?: string
+      ) => {
+        for (let y = Math.floor(dcy - dr - 1); y <= Math.ceil(dcy + dr + 1); y++) {
+          for (let x = Math.floor(dcx - dr - 1); x <= Math.ceil(dcx + dr + 1); x++) {
+            const dx = x - dcx;
+            const dy = y - dcy;
+            const d = Math.hypot(dx, dy);
+            if (d <= dr && inAperture(x, y)) {
+              if (hiCol && dx + dy < -dr * 0.35) px(c, x, y, hiCol);
+              else if (shCol && dx + dy > dr * 0.4) px(c, x, y, shCol);
+              else px(c, x, y, baseCol);
+            }
+          }
+        }
+      };
+
+      interface OrbShellSpec {
+        metalBase: string;
+        metalHi: string;
+        metalSh: string;
+        gemCore: string;
+        gemHi: string;
+        rimLit: string;
+        rimDark: string;
+        caustic: string;
+        skyTop: string;
+        skyMid: string;
+        skyLow: string;
+      }
+
+      const ORB_SPECS: Record<number, OrbShellSpec> = {
+        // 561: Baseline — sunlit sky & emerald ridge in brushed astral gold
+        561: {
+          metalBase: '#d97706', metalHi: '#fde047', metalSh: '#78350f',
+          gemCore: '#38bdf8', gemHi: '#e0f2fe',
+          rimLit: '#bae6fd', rimDark: '#0c4a6e', caustic: '#7dd3fc',
+          skyTop: '#0369a1', skyMid: '#0ea5e9', skyLow: '#bae6fd',
+        },
+        // 562: Deep Space Station — brushed orbital titanium & cyan telemetry
+        562: {
+          metalBase: '#475569', metalHi: '#cbd5e1', metalSh: '#1e293b',
+          gemCore: '#22d3ee', gemHi: '#ecfeff',
+          rimLit: '#67e8f9', rimDark: '#0f172a', caustic: '#818cf8',
+          skyTop: '#06071a', skyMid: '#111538', skyLow: '#1e1b4b',
+        },
+        // 563: Apocalyptic Asteroid Rain — scorched ember-bronze housing
+        563: {
+          metalBase: '#7c2d12', metalHi: '#fb923c', metalSh: '#290d07',
+          gemCore: '#f97316', gemHi: '#fef08a',
+          rimLit: '#fdba74', rimDark: '#450a0a', caustic: '#f97316',
+          skyTop: '#1c0408', skyMid: '#6b1212', skyLow: '#c2410c',
+        },
+        // 564: Event Horizon — obsidian-gold relativistic stabilizer ring
+        564: {
+          metalBase: '#3b2654', metalHi: '#e9d5ff', metalSh: '#12081f',
+          gemCore: '#f59e0b', gemHi: '#fef9c3',
+          rimLit: '#f59e0b', rimDark: '#140521', caustic: '#c084fc',
+          skyTop: '#05010a', skyMid: '#170626', skyLow: '#2e1065',
+        },
+        // 568: Crystal Geode Cavern — faceted amethyst-silver housing
+        568: {
+          metalBase: '#6b21a8', metalHi: '#e9d5ff', metalSh: '#2e1065',
+          gemCore: '#e879f9', gemHi: '#ffffff',
+          rimLit: '#f0abfc', rimDark: '#1c0638', caustic: '#22d3ee',
+          skyTop: '#0d0420', skyMid: '#1f0b42', skyLow: '#3b0764',
+        },
+        // 569: Crimson Blood-Moon Eclipse — gothic obsidian-blood-iron housing
+        569: {
+          metalBase: '#3f1520', metalHi: '#fb7185', metalSh: '#140408',
+          gemCore: '#e11d48', gemHi: '#ffe4e6',
+          rimLit: '#fda4af', rimDark: '#1f0309', caustic: '#e11d48',
+          skyTop: '#090104', skyMid: '#2a050f', skyLow: '#6b0f26',
+        },
+        // 570: Spirit Blossom Twilight Valley — lacquered rose-gold & indigo
+        570: {
+          metalBase: '#9d174d', metalHi: '#fbcfe8', metalSh: '#3b0724',
+          gemCore: '#fbbf24', gemHi: '#fffbeb',
+          rimLit: '#fbcfe8', rimDark: '#171338', caustic: '#f472b6',
+          skyTop: '#0e0c29', skyMid: '#3d2870', skyLow: '#ad5191',
+        },
+        // 572: Aurora Horizon — frosted cryo-silver arctic frame
+        572: {
+          metalBase: '#334155', metalHi: '#a7f3d0', metalSh: '#0f172a',
+          gemCore: '#10b981', gemHi: '#d1fae5',
+          rimLit: '#6ee7b7', rimDark: '#06132b', caustic: '#34d399',
+          skyTop: '#040b1c', skyMid: '#091c3a', skyLow: '#0f2d4a',
+        },
+        // 573: Solar Flare — incandescent solar-gold bronze housing
+        573: {
+          metalBase: '#b45309', metalHi: '#fef08a', metalSh: '#451a03',
+          gemCore: '#fde047', gemHi: '#ffffff',
+          rimLit: '#fde047', rimDark: '#431407', caustic: '#fb923c',
+          skyTop: '#2b0904', skyMid: '#6b1d0b', skyLow: '#b45309',
+        },
+        // 574: Nebula Drift — astral cosmic violet-silver frame
+        574: {
+          metalBase: '#4c1d95', metalHi: '#c4b5fd', metalSh: '#1e1b4b',
+          gemCore: '#d946ef', gemHi: '#fae8ff',
+          rimLit: '#e879f9', rimDark: '#0a0721', caustic: '#38bdf8',
+          skyTop: '#060414', skyMid: '#150c33', skyLow: '#1e1042',
+        },
+        // 575: Frozen Expanse — polished glacial steel & frost rim
+        575: {
+          metalBase: '#0369a1', metalHi: '#e0f2fe', metalSh: '#082f49',
+          gemCore: '#7dd3fc', gemHi: '#ffffff',
+          rimLit: '#e0f2fe', rimDark: '#0c2340', caustic: '#38bdf8',
+          skyTop: '#0c4a6e', skyMid: '#38bdf8', skyLow: '#bae6fd',
+        },
+        // 576: Autumn Valley — burnished warm copper-bronze housing
+        576: {
+          metalBase: '#9a3412', metalHi: '#fdba74', metalSh: '#431407',
+          gemCore: '#f59e0b', gemHi: '#fef3c7',
+          rimLit: '#fde68a', rimDark: '#3b1206', caustic: '#fb923c',
+          skyTop: '#7c2d12', skyMid: '#d97706', skyLow: '#fcd34d',
+        },
+        // 577: Cherry Blossom — delicate rose-gold filigree cradle
+        577: {
+          metalBase: '#be185d', metalHi: '#fce7f3', metalSh: '#4c0519',
+          gemCore: '#f472b6', gemHi: '#ffffff',
+          rimLit: '#fbcfe8', rimDark: '#260a24', caustic: '#f9a8d4',
+          skyTop: '#220d26', skyMid: '#4a1d46', skyLow: '#83326b',
+        },
+        // 578: Industrial Skyline — riveted gunmetal-iron housing
+        578: {
+          metalBase: '#475569', metalHi: '#94a3b8', metalSh: '#0f172a',
+          gemCore: '#f59e0b', gemHi: '#fef08a',
+          rimLit: '#cbd5e1', rimDark: '#0f172a', caustic: '#f59e0b',
+          skyTop: '#1e293b', skyMid: '#334155', skyLow: '#64748b',
+        },
+        // 579: Radiation Zone — weathered hazard-steel containment ring
+        579: {
+          metalBase: '#3f4f28', metalHi: '#bef264', metalSh: '#141c09',
+          gemCore: '#a3e635', gemHi: '#ecfccb',
+          rimLit: '#bef264', rimDark: '#0d1a04', caustic: '#84cc16',
+          skyTop: '#0c1704', skyMid: '#1f3609', skyLow: '#3f6212',
+        },
+        // 580: Red Giant Dyson Sphere — dark Dyson-alloy megastructure cradle
+        580: {
+          metalBase: '#334155', metalHi: '#fca5a5', metalSh: '#0f172a',
+          gemCore: '#ef4444', gemHi: '#fef08a',
+          rimLit: '#fca5a5', rimDark: '#240505', caustic: '#f97316',
+          skyTop: '#1f0404', skyMid: '#5c0c0c', skyLow: '#991b1b',
+        },
+      };
+
+      const spec = ORB_SPECS[id] ?? ORB_SPECS[561];
+      const shellOutLit = selectOutlineColor(spec.metalBase, true, out);
+      const shellOutDark = selectOutlineColor(spec.metalSh, false, out);
+
+      // 1. Sculpted 2.5D Metallic Pedestal Cradle & Crown Clasp (drawn behind & framing the sphere)
+      // Bottom tiered pedestal base (y = 22..28)
+      rect(ctx, 8, 26, 14, 3, shellOutDark);
+      rect(ctx, 9, 25, 12, 1, shellOutLit);
+      rect(ctx, 9, 26, 12, 2, spec.metalBase);
+      rect(ctx, 9, 26, 11, 1, spec.metalHi);
+      rect(ctx, 10, 27, 11, 1, spec.metalSh);
+      // Tapered upper neck cradle hugging orb underside (y = 22..25)
+      rect(ctx, 10, 22, 10, 4, shellOutDark);
+      rect(ctx, 11, 23, 8, 2, spec.metalBase);
+      rect(ctx, 11, 23, 7, 1, spec.metalHi);
+      rect(ctx, 12, 24, 7, 1, spec.metalSh);
+      // Glowing keystone gem embedded in pedestal center
+      rect(ctx, 14, 24, 2, 3, spec.gemCore);
+      px(ctx, 14, 24, spec.gemHi);
+
+      // Side equatorial stabilizer prongs hugging the glass sphere
+      rect(ctx, 3, 12, 3, 4, shellOutDark);
+      px(ctx, 3, 12, shellOutLit);
+      rect(ctx, 4, 13, 2, 2, spec.metalBase);
+      px(ctx, 4, 13, spec.metalHi);
+      rect(ctx, 24, 12, 3, 4, shellOutDark);
+      rect(ctx, 24, 13, 2, 2, spec.metalSh);
+      px(ctx, 24, 13, spec.metalBase);
+
+      // Top astral finial crown clasp (y = 1..4)
+      rect(ctx, 12, 2, 6, 3, shellOutDark);
+      rect(ctx, 12, 2, 5, 1, shellOutLit);
+      rect(ctx, 13, 3, 4, 1, spec.metalHi);
+      rect(ctx, 14, 1, 2, 2, spec.gemCore);
+      px(ctx, 14, 1, spec.gemHi);
+
+      // 2. Spherical Glass Containment Ring & Dithered 3-Band Interior Sky Canvas
+      const rimMid = mixHex(spec.rimLit, spec.rimDark, 0.45);
+      for (let y = Math.floor(cy - rOut - 1); y <= Math.ceil(cy + rOut + 1); y++) {
+        for (let x = Math.floor(cx - rOut - 1); x <= Math.ceil(cx + rOut + 1); x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const d = Math.hypot(dx, dy);
+          if (d <= rOut && d > rRim) {
+            // Hue-shifted selective outer contour (warmer lit top-left, cool deep bottom-right)
+            px(ctx, x, y, dx + dy < -1.5 ? shellOutLit : shellOutDark);
+          } else if (d <= rRim && d > rIn) {
+            // 2.5D curved crystal-glass thickness rim
+            if (dx + dy < -3.5) px(ctx, x, y, spec.rimLit);
+            else if (dx + dy > 4.2) px(ctx, x, y, spec.rimDark);
+            else px(ctx, x, y, rimMid);
+          } else if (d <= rIn) {
+            // Smooth 3-band dithered interior sky backdrop
+            const normY = (y - (cy - rIn)) / (rIn * 2);
+            const bayer = ((x & 1) * 2 + (y & 1)) / 4;
+            let skyCol = spec.skyMid;
+            if (normY < 0.32) skyCol = spec.skyTop;
+            else if (normY < 0.44) skyCol = bayer < (normY - 0.32) / 0.12 ? spec.skyMid : spec.skyTop;
+            else if (normY < 0.64) skyCol = spec.skyMid;
+            else if (normY < 0.78) skyCol = bayer < (normY - 0.64) / 0.14 ? spec.skyLow : spec.skyMid;
+            else skyCol = spec.skyLow;
+            px(ctx, x, y, skyCol);
+          }
+        }
+      }
+
+      // 3. Bespoke Circularly-Clipped Miniature World Diorama per Shifter Orb
+      if (id === 561) {
+        // Baseline: Radiant sun, fluffy cloud, layered azure mountain peak & lush sunlit meadow
+        orbDisc(ctx, 19, 9, 2.2, '#fde047', '#ffffff', '#f59e0b');
+        orbRect(ctx, 9, 9, 5, 2, '#f8fafc');
+        orbRect(ctx, 10, 8, 3, 1, '#ffffff');
+        // Distant sunlit blue mountain ridge
+        for (let row = 0; row < 6; row++) {
+          orbRect(ctx, 12 - row, 12 + row, 1 + row * 2, 1, row < 2 ? '#e0f2fe' : '#3b82f6');
+          orbRect(ctx, 13, 12 + row, Math.max(1, row), 1, '#1d4ed8');
+        }
+        // Lush emerald terraced rolling hills
+        orbRect(ctx, 6, 16, 18, 3, '#22c55e');
+        orbRect(ctx, 8, 15, 9, 2, '#4ade80');
+        orbRect(ctx, 15, 16, 8, 2, '#16a34a');
+        orbRect(ctx, 6, 19, 18, 4, '#15803d');
+        orbPx(ctx, 10, 16, '#86efac');
+        orbPx(ctx, 17, 17, '#4ade80');
+      } else if (id === 562) {
+        // Deep Space Station: Banded cyan ringed gas giant, golden nebula spiral, stars & dome rib
+        orbLine(ctx, 7, 17, 16, 9, '#4f46e5', 3);
+        orbLine(ctx, 9, 15, 15, 10, '#c084fc', 2);
+        orbPx(ctx, 11, 13, '#fef08a');
+        // Banded ringed cyan planet on upper right
+        orbLine(ctx, 13, 15, 23, 11, '#38bdf8', 1);
+        orbDisc(ctx, 18, 13, 3.2, '#2563eb', '#7dd3fc', '#1e3a8a');
+        orbRect(ctx, 16, 12, 4, 1, '#bae6fd');
+        orbLine(ctx, 13, 15, 23, 11, '#e0f2fe', 1);
+        // Subtle station bridge deck sill & dome arch
+        orbRect(ctx, 7, 19, 16, 3, '#0f172a');
+        orbRect(ctx, 8, 19, 14, 1, '#38bdf8');
+        orbPx(ctx, 12, 20, '#22d3ee');
+        orbPx(ctx, 17, 20, '#a855f7');
+        orbPx(ctx, 9, 8, '#ffffff');
+        orbPx(ctx, 14, 7, '#fef08a');
+        orbPx(ctx, 21, 17, '#67e8f9');
+      } else if (id === 563) {
+        // Apocalyptic Asteroid Rain: Blazing magma crags & 3 incandescent diagonal flaming meteors
+        // Jagged dark volcanic horizon with glowing lava fissures
+        orbRect(ctx, 6, 18, 18, 5, '#450a0a');
+        orbRect(ctx, 8, 17, 14, 2, '#ea580c');
+        orbRect(ctx, 10, 18, 10, 2, '#facc15');
+        orbRect(ctx, 7, 16, 4, 5, '#1c0408');
+        orbRect(ctx, 19, 15, 4, 6, '#1c0408');
+        // Blazing diagonal meteors with orange tails & white-hot leading heads
+        orbLine(ctx, 8, 7, 14, 13, '#f97316', 2);
+        orbLine(ctx, 10, 9, 14, 13, '#fde047', 1);
+        orbRect(ctx, 13, 12, 2, 2, '#ffffff');
+        orbLine(ctx, 14, 6, 20, 12, '#ea580c', 2);
+        orbRect(ctx, 19, 11, 2, 2, '#fef08a');
+        orbPx(ctx, 20, 12, '#ffffff');
+        orbLine(ctx, 8, 12, 12, 16, '#fb923c', 1);
+        orbPx(ctx, 12, 16, '#fef08a');
+      } else if (id === 564) {
+        // Event Horizon: Relativistic Supermassive Black Hole with Einstein lensing halo & accretion disk
+        // Outer violet-amber relativistic distortion ring
+        orbDisc(ctx, 15, 13.5, 6.2, '#581c87', '#f59e0b', '#3b0764');
+        orbDisc(ctx, 15, 13.5, 5.1, '#f97316', '#fde047', '#b45309');
+        // Tilted blazing outer accretion disk wings
+        orbLine(ctx, 7, 16, 23, 11, '#c084fc', 3);
+        orbLine(ctx, 7, 15, 23, 12, '#fb923c', 2);
+        // Pitch-black singularity event horizon core
+        orbDisc(ctx, 15, 13.5, 3.6, '#000000', '#020105', '#000000');
+        // Razor-sharp white-gold photon ring & front accretion belt crossing over core
+        orbLine(ctx, 8, 15, 22, 12, '#fef08a', 1);
+        orbPx(ctx, 14, 14, '#ffffff');
+        orbPx(ctx, 16, 13, '#ffffff');
+        orbPx(ctx, 15, 9, '#fef08a');
+        orbPx(ctx, 15, 18, '#fb923c');
+      } else if (id === 568) {
+        // Crystal Geode Cavern: Faceted Amethyst, Rose-Quartz & Cyan-Beryl spires + mirror lake
+        // Hanging ceiling stalactite tips
+        orbRect(ctx, 11, 5, 2, 3, '#c026d3');
+        orbRect(ctx, 18, 6, 2, 2, '#22d3ee');
+        // Mirror lake base with colorful shimmering reflections
+        orbRect(ctx, 6, 18, 18, 4, '#140529');
+        orbRect(ctx, 9, 19, 4, 1, '#d946ef');
+        orbRect(ctx, 15, 19, 5, 1, '#22d3ee');
+        orbRect(ctx, 11, 21, 7, 1, '#fb7185');
+        // Colossal central Amethyst spire (faceted dark/mid/rim)
+        orbRect(ctx, 13, 9, 4, 9, '#9333ea');
+        orbRect(ctx, 14, 7, 2, 11, '#d946ef');
+        orbRect(ctx, 14, 8, 1, 9, '#fae8ff');
+        // Left Rose-Quartz crystal spire
+        orbRect(ctx, 9, 12, 3, 6, '#be123c');
+        orbRect(ctx, 10, 11, 1, 7, '#fda4af');
+        // Right Cyan-Beryl crystal spire
+        orbRect(ctx, 18, 11, 3, 7, '#0891b2');
+        orbRect(ctx, 19, 10, 1, 8, '#a5f3fc');
+        // Floating crystal firefly wisps
+        orbPx(ctx, 10, 9, '#ffffff');
+        orbPx(ctx, 20, 8, '#67e8f9');
+        orbPx(ctx, 17, 13, '#f0abfc');
+      } else if (id === 569) {
+        // Crimson Blood-Moon Eclipse: Total crimson eclipse corona, diamond-ring flare & obsidian obelisks
+        // Blazing crimson eclipse corona & occluded obsidian lunar disc
+        orbDisc(ctx, 15, 11.5, 4.9, '#be123c', '#fda4af', '#881337');
+        orbDisc(ctx, 15.5, 11, 3.6, '#090104', '#1a0308', '#000000');
+        // Diamond-ring solar prominence flare at lower-left moon limb
+        orbRect(ctx, 11, 13, 2, 2, '#fff1f2');
+        orbPx(ctx, 11, 13, '#ffffff');
+        orbPx(ctx, 10, 14, '#fda4af');
+        // Shattered gothic obsidian spires & floating runic obelisks
+        orbRect(ctx, 7, 17, 16, 5, '#0c0205');
+        orbRect(ctx, 9, 14, 2, 6, '#18181b');
+        orbPx(ctx, 9, 15, '#f43f5e');
+        orbPx(ctx, 9, 17, '#fb7185');
+        orbRect(ctx, 19, 13, 2, 7, '#18181b');
+        orbPx(ctx, 19, 14, '#f43f5e');
+        orbPx(ctx, 19, 16, '#fb7185');
+        orbRect(ctx, 14, 16, 2, 5, '#18181b');
+        orbPx(ctx, 14, 17, '#fda4af');
+        // Rising scarlet mist & ember sparks
+        orbPx(ctx, 13, 18, '#fb7185');
+        orbPx(ctx, 17, 17, '#ffe4e6');
+      } else if (id === 570) {
+        // Spirit Blossom Twilight Valley: Crescent moon, glowing Sakura Spirit tree, pagoda & sky-lantern
+        // Pearl crescent moon upper-right
+        orbDisc(ctx, 19, 8.5, 2.0, '#fef9c3', '#ffffff', '#fde68a');
+        orbPx(ctx, 18, 8, '#3d2870');
+        // Dark mountain plateau base
+        orbRect(ctx, 6, 18, 18, 4, '#181136');
+        // Giant glowing Sakura Spirit tree on left
+        orbRect(ctx, 10, 14, 2, 5, '#2e1018');
+        orbDisc(ctx, 11, 11.5, 3.4, '#ec4899', '#fce7f3', '#be185d');
+        orbRect(ctx, 9, 10, 3, 2, '#fbcfe8');
+        // Silhouette tiered twilight pagoda on right
+        orbRect(ctx, 16, 16, 5, 3, '#0f172a');
+        orbRect(ctx, 15, 15, 7, 1, '#f472b6');
+        orbRect(ctx, 17, 13, 3, 2, '#0f172a');
+        orbRect(ctx, 16, 12, 5, 1, '#f472b6');
+        orbPx(ctx, 18, 17, '#fbbf24');
+        orbPx(ctx, 18, 14, '#fef08a');
+        // Ascending glowing paper sky-lantern & fluttering sakura petals
+        orbRect(ctx, 15, 8, 2, 2, '#fb923c');
+        orbPx(ctx, 15, 8, '#fef08a');
+        orbPx(ctx, 14, 14, '#fbcfe8');
+        orbPx(ctx, 21, 11, '#f9a8d4');
+      } else if (id === 572) {
+        // Aurora Horizon: Sweeping multi-ribbon emerald/teal/violet aurora curtains & snow peaks
+        orbLine(ctx, 7, 13, 13, 8, '#10b981', 3);
+        orbLine(ctx, 13, 8, 22, 11, '#34d399', 3);
+        orbLine(ctx, 8, 10, 15, 7, '#a855f7', 2);
+        orbLine(ctx, 15, 7, 21, 9, '#6ee7b7', 2);
+        // Vertical glowing aurora ray pillars
+        orbRect(ctx, 11, 6, 1, 6, '#a7f3d0');
+        orbRect(ctx, 15, 6, 1, 5, '#e9d5ff');
+        orbRect(ctx, 18, 7, 1, 5, '#6ee7b7');
+        // Arctic snow-capped mountain ridgeline & midnight fjord
+        orbRect(ctx, 6, 18, 18, 4, '#0f2947');
+        for (let r = 0; r < 5; r++) {
+          orbRect(ctx, 11 - r, 14 + r, 1 + r * 2, 1, r < 2 ? '#e0f2fe' : '#1e3a5f');
+          orbRect(ctx, 18 - r, 13 + r, 1 + r * 2, 1, r < 2 ? '#ffffff' : '#1e40af');
+        }
+        orbPx(ctx, 8, 19, '#34d399');
+        orbPx(ctx, 16, 20, '#38bdf8');
+      } else if (id === 573) {
+        // Solar Flare: Blazing granular photosphere & arching magnetic plasma prominence
+        orbDisc(ctx, 13, 16, 5.8, '#f97316', '#fef08a', '#c2410c');
+        // Convection granulation cells & blinding solar hotspot
+        orbRect(ctx, 10, 14, 3, 2, '#fde047');
+        orbRect(ctx, 11, 12, 3, 2, '#fffbeb');
+        orbRect(ctx, 14, 16, 2, 2, '#ea580c');
+        // Curling magnetic plasma prominence loop erupting upper-right
+        orbLine(ctx, 16, 11, 20, 7, '#fb923c', 2);
+        orbLine(ctx, 20, 7, 22, 11, '#fde047', 2);
+        orbLine(ctx, 22, 11, 19, 14, '#f97316', 1);
+        orbPx(ctx, 19, 7, '#ffffff');
+        orbPx(ctx, 22, 9, '#fef08a');
+        orbPx(ctx, 15, 7, '#fb923c');
+      } else if (id === 574) {
+        // Nebula Drift: Swirling violet, magenta & cyan cosmic gas clouds + newborn star core
+        orbDisc(ctx, 12, 13, 4.8, '#7e22ce', '#d8b4fe', '#3b0764');
+        orbDisc(ctx, 18, 15, 4.4, '#0e7490', '#67e8f9', '#164e63');
+        orbLine(ctx, 8, 17, 21, 10, '#e879f9', 2);
+        orbLine(ctx, 10, 16, 19, 11, '#f0abfc', 1);
+        // Incandescent ionized nebula pocket
+        orbRect(ctx, 13, 12, 4, 3, '#f5d0fe');
+        orbRect(ctx, 14, 13, 2, 1, '#ffffff');
+        // Deep-field stars in dark cosmic dust lanes
+        orbPx(ctx, 9, 8, '#ffffff');
+        orbPx(ctx, 20, 8, '#67e8f9');
+        orbPx(ctx, 10, 19, '#f0abfc');
+        orbPx(ctx, 21, 18, '#fef08a');
+      } else if (id === 575) {
+        // Frozen Expanse: Towering faceted glacier cliff, deep cobalt fracture & drifting snow
+        // Left sunlit glacier wall
+        orbRect(ctx, 7, 10, 7, 9, '#e0f2fe');
+        orbRect(ctx, 8, 9, 4, 9, '#ffffff');
+        // Right shaded ice face & deep calving fracture fissure
+        orbRect(ctx, 14, 12, 7, 7, '#7dd3fc');
+        orbRect(ctx, 17, 13, 5, 6, '#38bdf8');
+        orbLine(ctx, 13, 10, 14, 18, '#0369a1', 1);
+        orbLine(ctx, 14, 13, 16, 17, '#0284c7', 1);
+        // Frozen snowfield shelf
+        orbRect(ctx, 6, 18, 18, 4, '#f8fafc');
+        orbRect(ctx, 7, 20, 16, 2, '#bae6fd');
+        // Crisp falling arctic snow flecks
+        orbPx(ctx, 17, 8, '#ffffff');
+        orbPx(ctx, 20, 10, '#e0f2fe');
+        orbPx(ctx, 15, 7, '#ffffff');
+      } else if (id === 576) {
+        // Autumn Valley: Warm golden harvest hills, russet/crimson maple trees & swirling leaf gust
+        orbRect(ctx, 6, 16, 18, 6, '#7c2d12');
+        orbRect(ctx, 7, 15, 16, 2, '#b45309');
+        // Dark tree trunks
+        orbRect(ctx, 10, 15, 2, 5, '#451a03');
+        orbRect(ctx, 18, 16, 2, 4, '#451a03');
+        // Multi-shade autumn maple crowns
+        orbDisc(ctx, 11, 12.5, 3.4, '#ea580c', '#fde047', '#9a3412');
+        orbDisc(ctx, 19, 13.5, 3.1, '#dc2626', '#fb923c', '#7f1d1d');
+        // Diagonal golden wind-swept autumn leaf wave
+        orbPx(ctx, 14, 9, '#fef08a');
+        orbPx(ctx, 16, 8, '#fb923c');
+        orbPx(ctx, 18, 9, '#ef4444');
+        orbPx(ctx, 15, 12, '#fde047');
+        orbPx(ctx, 21, 10, '#fbbf24');
+      } else if (id === 577) {
+        // Cherry Blossom: Gnarled dark sakura bough, lush pink blossom canopy & spiraling petals
+        orbRect(ctx, 6, 18, 18, 4, '#270c24');
+        // Layered 4-shade flowering Sakura crown
+        orbDisc(ctx, 12.5, 11.5, 4.4, '#ec4899', '#fce7f3', '#be185d');
+        orbDisc(ctx, 17, 10.5, 3.2, '#f472b6', '#ffffff', '#db2777');
+        // Gnarled dark cherry trunk & spreading branch fork
+        orbRect(ctx, 11, 14, 2, 7, '#27120b');
+        orbLine(ctx, 12, 14, 17, 11, '#27120b', 1);
+        orbLine(ctx, 12, 15, 8, 12, '#27120b', 1);
+        // Delicate fluttering twilight petals
+        orbPx(ctx, 19, 14, '#fce7f3');
+        orbPx(ctx, 21, 16, '#fbcfe8');
+        orbPx(ctx, 16, 17, '#f472b6');
+        orbPx(ctx, 8, 16, '#fbcfe8');
+      } else if (id === 578) {
+        // Industrial Skyline: Moody smoggy sunset, factory silhouettes, smokestacks, plumes & beacons
+        orbRect(ctx, 6, 15, 18, 7, '#0f172a');
+        // Twin industrial smokestacks & factory roofline
+        orbRect(ctx, 9, 9, 2, 7, '#1e293b');
+        orbRect(ctx, 15, 8, 2, 8, '#1e293b');
+        orbRect(ctx, 19, 12, 4, 8, '#1e293b');
+        // Bending billowing steam/smoke plumes
+        orbLine(ctx, 10, 8, 13, 6, '#94a3b8', 2);
+        orbLine(ctx, 16, 7, 20, 5, '#cbd5e1', 2);
+        // Aviation red/amber warning beacons & warm lit factory windows
+        orbPx(ctx, 10, 9, '#ef4444');
+        orbPx(ctx, 16, 8, '#f59e0b');
+        orbRect(ctx, 11, 16, 2, 2, '#fbbf24');
+        orbRect(ctx, 14, 17, 2, 1, '#fde047');
+        orbRect(ctx, 20, 15, 2, 2, '#f59e0b');
+      } else if (id === 579) {
+        // Radiation Zone: Toxic chartreuse wasteland, creeping ground vapor, plume & hazard pylon
+        orbRect(ctx, 6, 17, 18, 5, '#111c06');
+        // Low creeping toxic lime ground vapor & glowing vent plume
+        orbRect(ctx, 7, 15, 16, 3, '#65a30d');
+        orbRect(ctx, 9, 16, 12, 2, '#a3e635');
+        orbDisc(ctx, 16, 12.5, 3.0, '#84cc16', '#ecfccb', '#4d7c0f');
+        // Striped yellow-black hazard barrier pylon on left
+        orbRect(ctx, 9, 12, 2, 6, '#facc15');
+        orbPx(ctx, 9, 13, '#090d16');
+        orbPx(ctx, 10, 15, '#090d16');
+        orbPx(ctx, 9, 17, '#090d16');
+        // Glowing Geiger bio-motes rising
+        orbPx(ctx, 19, 9, '#bef264');
+        orbPx(ctx, 13, 8, '#ecfccb');
+        orbPx(ctx, 20, 14, '#a3e635');
+      } else if (id === 580) {
+        // Red Giant — Dyson Sphere: Overwhelming crimson star encased in Dyson collector rings
+        orbDisc(ctx, 15, 13.5, 6.8, '#dc2626', '#fb923c', '#991b1b');
+        orbDisc(ctx, 14.5, 13, 3.4, '#f97316', '#fef08a', '#ea580c');
+        orbRect(ctx, 13, 12, 3, 2, '#fffbeb');
+        // Artificial dark metallic Dyson Sphere equatorial & meridian megastructure bands
+        orbLine(ctx, 6, 14, 24, 13, '#0f172a', 3);
+        orbLine(ctx, 15, 5, 15, 22, '#1e293b', 2);
+        orbLine(ctx, 8, 8, 22, 19, '#334155', 1);
+        // Glowing plasma energy collector conduits along the Dyson bands
+        orbRect(ctx, 14, 13, 2, 2, '#fef08a');
+        orbPx(ctx, 9, 14, '#fb923c');
+        orbPx(ctx, 21, 13, '#fb923c');
+        orbPx(ctx, 15, 8, '#f97316');
+        orbPx(ctx, 15, 19, '#f97316');
+      }
+
+      // 4. Curved 2.5D Crystal Glass Specular Glare & Caustic Rim Bounce (layered OVER diorama)
+      // Subtle lower-right caustic bounce crescent inside glass rim
+      orbPx(ctx, 19, 19, spec.caustic);
+      orbPx(ctx, 20, 18, spec.caustic);
+      orbPx(ctx, 21, 16, spec.caustic);
+      // Crisp curved top-left specular reflection arc (unmistakable 2.5D glass dome feel)
+      orbPx(ctx, 11, 7, '#ffffff');
+      orbPx(ctx, 12, 7, '#ffffff');
+      orbPx(ctx, 10, 8, '#ffffff');
+      orbPx(ctx, 9, 9, spec.rimLit);
+      orbPx(ctx, 9, 10, spec.rimLit);
+      orbPx(ctx, 13, 6, spec.rimLit);
+      // Secondary pinpoint glint
+      orbPx(ctx, 10, 12, '#ffffff');
       return true;
     }
 
@@ -4039,10 +4546,14 @@ export function drawCatalogItemRaw48(
  */
 export function getCatalogItemTexture30(
   itemId: number,
-  def: ItemDef | undefined = CATALOG[itemId]
+  def: ItemDef | undefined = CATALOG[itemId],
+  variant = 0,
+  seamless = false
 ): HTMLCanvasElement | null {
   if (itemId === 0 || isFarmableExcluded(itemId)) return null;
-  const cached = tex30Cache.get(itemId);
+  const v = ((variant % 4) + 4) % 4;
+  const cacheKey = itemId * 8 + v + (seamless ? 1_000_000 : 0);
+  const cached = tex30Cache.get(cacheKey);
   if (cached) return cached;
 
   if (typeof document === 'undefined') return null;
@@ -4053,7 +4564,8 @@ export function getCatalogItemTexture30(
   const ctx30 = c30.getContext('2d')!;
   ctx30.imageSmoothingEnabled = false;
 
-  if (!drawCatalogItemRaw30(ctx30, itemId, def)) return null;
+  if (!drawCatalogItemRaw30(ctx30, itemId, def, v, seamless)) return null;
+  applyItem25DPolishToCanvas(ctx30, CATALOG_TEX30_SIZE, CATALOG_TEX30_SIZE, itemId, def, seamless);
 
   if (itemId === 410 || itemId === 411 || itemId === 412 || itemId === 413) {
     const imgAsset = getWingSpriteSheetImage(itemId);
@@ -4061,7 +4573,7 @@ export function getCatalogItemTexture30(
       imgAsset.addEventListener(
         'load',
         () => {
-          tex30Cache.delete(itemId);
+          tex30Cache.delete(cacheKey);
           notifyExternalSpriteReady([itemId]);
         },
         { once: true }
@@ -4070,7 +4582,7 @@ export function getCatalogItemTexture30(
     }
   }
 
-  tex30Cache.set(itemId, c30);
+  tex30Cache.set(cacheKey, c30);
   return c30;
 }
 
@@ -4083,13 +4595,15 @@ export function drawCatalogItem30(
   itemId: number,
   def: ItemDef | undefined = CATALOG[itemId],
   targetWidth = 60,
-  targetHeight = 60
+  targetHeight = 60,
+  variant = 0,
+  seamless = false
 ): boolean {
   if (itemId === 0 || isFarmableExcluded(itemId)) return false;
-  const tex30 = getCatalogItemTexture30(itemId, def);
+  const tex30 = getCatalogItemTexture30(itemId, def, variant, seamless);
   if (!tex30) {
     // Headless Node test environment fallback
-    return drawCatalogItemRaw30(ctx, itemId, def);
+    return drawCatalogItemRaw30(ctx, itemId, def, variant, seamless);
   }
   const prevSmooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;

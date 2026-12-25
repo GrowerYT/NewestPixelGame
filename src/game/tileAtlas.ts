@@ -43,18 +43,25 @@ export class TileSpriteAtlas {
   }
 
   /**
-   * Returns a cached atlas region for `itemId`, lazily packing `sourceSprite`
+   * Returns a cached atlas region for `(itemId, variant)`, lazily packing `sourceSprite`
    * into the shared offscreen atlas on first request (or reusing its slot after invalidation).
    */
-  getOrPack(itemId: number, getSourceSprite: (id: number) => HTMLCanvasElement): AtlasRegion | null {
-    const existing = this.regions.get(itemId);
+  getOrPack(
+    itemId: number,
+    getSourceSprite: (id: number, variant?: number) => HTMLCanvasElement,
+    variant = 0,
+    seamless = false
+  ): AtlasRegion | null {
+    const v = ((variant % 4) + 4) % 4;
+    const key = itemId * 8 + v + (seamless ? 1_000_000 : 0);
+    const existing = this.regions.get(key);
     if (existing) return existing;
     if (typeof document === 'undefined') return null;
 
-    let slot = this.itemSlots.get(itemId);
+    let slot = this.itemSlots.get(key);
     if (slot === undefined) {
       slot = this.nextSlot;
-      this.itemSlots.set(itemId, slot);
+      this.itemSlots.set(key, slot);
       this.nextSlot += 1;
     }
     const pageIdx = Math.floor(slot / ATLAS_CAPACITY);
@@ -64,7 +71,7 @@ export class TileSpriteAtlas {
     const page = this.ensurePage(pageIdx);
     if (!page) return null;
 
-    const src = getSourceSprite(itemId);
+    const src = getSourceSprite(itemId, v);
     const sx = col * ATLAS_CELL_SIZE;
     const sy = row * ATLAS_CELL_SIZE;
     page.ctx.clearRect(sx, sy, ATLAS_CELL_SIZE, ATLAS_CELL_SIZE);
@@ -83,7 +90,7 @@ export class TileSpriteAtlas {
       sw: ATLAS_CELL_SIZE,
       sh: ATLAS_CELL_SIZE,
     };
-    this.regions.set(itemId, region);
+    this.regions.set(key, region);
     return region;
   }
 
@@ -93,18 +100,23 @@ export class TileSpriteAtlas {
     dx: number,
     dy: number,
     size: number,
-    getSourceSprite: (id: number) => HTMLCanvasElement
+    getSourceSprite: (id: number, variant?: number) => HTMLCanvasElement,
+    variant = 0,
+    seamless = false
   ): void {
-    const region = this.getOrPack(itemId, getSourceSprite);
+    const region = this.getOrPack(itemId, getSourceSprite, variant, seamless);
     if (region) {
       ctx.drawImage(region.canvas, region.sx, region.sy, region.sw, region.sh, dx, dy, size, size);
     } else {
-      ctx.drawImage(getSourceSprite(itemId), dx, dy, size, size);
+      ctx.drawImage(getSourceSprite(itemId, variant), dx, dy, size, size);
     }
   }
 
   invalidateItem(itemId: number): void {
-    this.regions.delete(itemId);
+    for (let v = 0; v < 4; v++) {
+      this.regions.delete(itemId * 8 + v);
+      this.regions.delete(itemId * 8 + v + 1_000_000);
+    }
   }
 
   clear(): void {

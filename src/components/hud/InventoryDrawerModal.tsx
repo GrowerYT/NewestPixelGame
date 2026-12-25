@@ -60,8 +60,6 @@ import { RedGemIcon } from '../RedGemIcon.tsx';
 import { WindowCloseButton } from '../WindowCloseButton.tsx';
 import { PixelCornerRivets } from '../ui/PixelUiTextures.tsx';
 import {
-  BACKPACK_CATEGORY_SPECS,
-  countBackpackSlotsByCategory,
   countWardrobeSlotsByGroup,
   filterBackpackSlotsByCategory,
   filterWardrobeVaultSlots,
@@ -73,7 +71,6 @@ import {
   sortBackpackSlots,
   sortWardrobeSlots,
   WARDROBE_GROUP_SPECS,
-  type BackpackCategoryId,
   type SlotTapRecord,
   type WardrobeGroupId,
   type WardrobeSubView,
@@ -369,8 +366,6 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
 
   // Root layer: 'backpack' vs 'wardrobe'
   const [invView, setInvView] = useState<'backpack' | 'wardrobe'>('backpack');
-  // Backpack compartment filter
-  const [backpackCategory, setBackpackCategory] = useState<BackpackCategoryId>('all');
   // Collapsible shelf state (for All + Smart sort)
   const [collapsedShelves, setCollapsedShelves] = useState<Record<string, boolean>>({});
   // Collapsible search state
@@ -511,11 +506,6 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
         ? null
         : wardrobeAssortmentSlot
       : null;
-
-  const backpackCategoryCounts = useMemo(
-    () => countBackpackSlotsByCategory(inventory),
-    [inventory]
-  );
 
   const wardrobeGroupCounts = useMemo(
     () => countWardrobeSlotsByGroup(inventory),
@@ -716,6 +706,10 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
       : null;
     const isInTargetHotbarSlot = activeAssignedSlotNum === targetHotbarIdx + 1;
     const activeIsPinned = Boolean(activeSelectedSlot && pinnedSet.has(activeSelectedSlot.itemId));
+
+    if (invView === 'backpack' && !(activeSelectedSlot && activeSelectedDef && activeSelectedMeta)) {
+      return null;
+    }
 
     return (
       <div
@@ -1204,7 +1198,7 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
 
   // Active Stage for Backpack (Compartments + Management Bar + Collapsible Shelves / Grid / List)
   const renderBackpackStage = () => {
-    const categoryFiltered = filterBackpackSlotsByCategory(inventory, backpackCategory);
+    const categoryFiltered = filterBackpackSlotsByCategory(inventory, 'all');
     const trimmedQuery = searchQuery.trim();
     const searchFiltered = trimmedQuery
       ? categoryFiltered.filter((s) => matchesInventorySearch(s, trimmedQuery, gameConfig))
@@ -1216,7 +1210,6 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
     });
 
     const useCollapsibleShelves =
-      backpackCategory === 'all' &&
       effectiveBackpackSort === 'smart' &&
       trimmedQuery.length === 0;
 
@@ -1225,12 +1218,12 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
       : [];
 
     const emptyBagCount =
-      backpackCategory === 'all' && trimmedQuery.length === 0 && uiPrefs.viewMode === 'grid'
+      trimmedQuery.length === 0 && uiPrefs.viewMode === 'grid'
         ? Math.max(0, effectiveMaxInventorySlots - sortedSlots.length)
         : 0;
 
     const totalFlatGridCells =
-      backpackCategory === 'all' && trimmedQuery.length === 0
+      trimmedQuery.length === 0
         ? Math.max(effectiveMaxInventorySlots, sortedSlots.length)
         : Math.max(
             invLayout.backpackCols * 2,
@@ -1240,51 +1233,6 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
 
     return (
       <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
-        {/* Backdrop Banner with Foggy Glass Finish & Custom Pixelart Wallpaper */}
-        <InventoryBackpackBackdropBanner
-          totalSlotsCount={bagSlotsUsed}
-          maxSlotsCount={effectiveMaxInventorySlots}
-        >
-          {/* Category Compartment Bar */}
-          <div
-            data-testid="backpack-category-tabs"
-            className="flex items-center gap-1 overflow-x-auto pt-0.5 pb-0.5 shrink-0 no-scrollbar"
-          >
-            {BACKPACK_CATEGORY_SPECS.map((cat) => {
-              const isActive = backpackCategory === cat.id;
-              const count = backpackCategoryCounts[cat.id];
-              const isEmpty = cat.id !== 'all' && count === 0 && !isActive;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  data-testid={`backpack-cat-${cat.id}`}
-                  aria-pressed={isActive}
-                  onClick={() => setBackpackCategory(cat.id)}
-                  className={`shrink-0 min-h-[28px] px-2 py-0.5 rounded-[6px] border text-[9.5px] font-bold cursor-pointer transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
-                    isActive
-                      ? 'bg-[#0c3559]/95 border-[#38bdf8] text-[#ecf6ff] shadow-[0_0_8px_rgba(56,189,248,0.25)]'
-                      : isEmpty
-                        ? 'bg-[#061020]/75 border-[#1c3554] text-[#5f82a8] hover:border-[#38bdf8]/50 hover:text-[#96b7d8]'
-                        : 'bg-[#081529]/90 border-[#24456b] text-[#96b7d8] hover:border-[#38bdf8]/70 hover:text-[#ecf6ff]'
-                  }`}
-                >
-                  <span>{cat.shortLabel}</span>
-                  <span
-                    className={`px-1 py-0.2 rounded-[3px] font-mono-num text-[8px] ${
-                      isActive
-                        ? 'bg-[#061c33] text-[#7dd3fc]'
-                        : 'bg-[#050e1c] text-[#7ea6cc]'
-                    }`}
-                  >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </InventoryBackpackBackdropBanner>
-
         {/* Scrollable Primary Inventory Stage in Internal Foggy Glass Container */}
         <InternalFoggyGlassContainer
           theme="cyan"
@@ -1309,19 +1257,6 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
                 className="px-2.5 py-1 rounded-[6px] border border-[#38bdf8]/70 bg-[#0b2748] hover:bg-[#133b68] text-[10px] font-bold text-[#bae6fd] cursor-pointer"
               >
                 Clear Search
-              </button>
-            </div>
-          ) : backpackCategory !== 'all' && sortedSlots.length === 0 ? (
-            <div className="h-full min-h-[140px] rounded-[9px] border border-[#24456b]/70 bg-[#061020]/70 flex flex-col items-center justify-center gap-1.5 p-4 text-center">
-              <span className="text-xs font-bold text-[#96b7d8]">
-                No items in this compartment yet
-              </span>
-              <button
-                type="button"
-                onClick={() => setBackpackCategory('all')}
-                className="px-2.5 py-1 rounded-[6px] border border-[#38bdf8]/70 bg-[#0b2748] text-[10px] font-bold text-[#bae6fd] cursor-pointer"
-              >
-                Show All Backpack Slots
               </button>
             </div>
           ) : sortedSlots.length === 0 && uiPrefs.viewMode === 'list' ? (

@@ -5,6 +5,7 @@ import {
   canBreakTile,
   canPlaceTile,
   canPlowTile,
+  getEntrancePortalAt,
   inBoundsWorld,
   isWithinReach,
 } from './rules.ts';
@@ -190,11 +191,22 @@ export function renderWorldInteractionOverlay(params: WorldInteractionOverlayPar
           : COSMIC_AETHER_CANVAS.coral;
     }
 
-    // Crisp Cosmic Corner-Bracket Reticle + active target block illumination when punching
-    const boxX = rx;
-    const boxY = ry;
+    // Crisp Cosmic Corner-Bracket Reticle (expands to 1×2 bounds when targeting an Entrance Portal)
+    const aimedPortal = !isPlaceable
+      ? getEntrancePortalAt(world, aimTarget.tx, aimTarget.ty)
+      : null;
+    const boxX = aimedPortal ? aimedPortal.anchorX * TILE_SIZE - cx : rx;
+    const boxY = aimedPortal ? aimedPortal.topY * TILE_SIZE - cy : ry;
     const boxW = TILE_SIZE;
-    const boxH = TILE_SIZE;
+    const boxH = aimedPortal ? TILE_SIZE * 2 : TILE_SIZE;
+    if (aimedPortal) {
+      reticleColor =
+        world.name === 'NEXUS'
+          ? COSMIC_AETHER_CANVAS.textMuted
+          : inReach
+            ? COSMIC_AETHER_CANVAS.cyan
+            : COSMIC_AETHER_CANVAS.coral;
+    }
     const arm = 10;
     ctx.save();
     if (isPunchBreakTarget) {

@@ -34,6 +34,9 @@ const ALL_WORN_HAND_IDS = [
   ITEM_IDS.REINFORCED_STRONGMAN_ROD,
   ITEM_IDS.HOBBYIST_FISHING_ROD,
   ITEM_IDS.UNIVERSAL_MASTER_ROD,
+  ITEM_IDS.POND_ROD_BAMBOO,
+  ITEM_IDS.POND_ROD_RIVERGLASS,
+  ITEM_IDS.POND_ROD_PRISMATIC,
   ITEM_IDS.WEAR_SWORD_COPPER,
   ITEM_IDS.WEAR_SWORD_IRON,
   ITEM_IDS.WEAR_SWORD_PLATINUM,
@@ -41,8 +44,8 @@ const ALL_WORN_HAND_IDS = [
   ITEM_IDS.WEAR_SWORD_DIVINE,
 ] as const;
 
-test('All 19 Worn Hand Items register visual specs, grip sockets, tip offsets, and ambient VFX tiers', () => {
-  assert.equal(Object.keys(WORN_HAND_ITEM_SPECS).length, 19);
+test('All 22 Worn Hand Items register visual specs, grip sockets, tip offsets, and ambient VFX tiers', () => {
+  assert.equal(Object.keys(WORN_HAND_ITEM_SPECS).length, 22);
   for (const id of ALL_WORN_HAND_IDS) {
     const spec = getWornHandItemSpec(id);
     assert.ok(spec, `Expected WornHandItemVisualSpec for item ${id}`);

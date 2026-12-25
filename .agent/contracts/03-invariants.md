@@ -1,13 +1,13 @@
 # Contract 03: Unbreakable Alteria Invariants (`/.agent/contracts/03-invariants.md`)
 
-> `Last-Verified: 2026-12-24` | **Sources:** `src/game/constants.ts`, `src/game/catalogIds.ts`, `src/game/homeworld.ts`, `vite.config.ts`
+> `Last-Verified: 2026-12-25` | **Sources:** `src/game/constants.ts`, `src/game/catalogIds.ts`, `src/game/homeworld.ts`, `vite.config.ts`
 
 ---
 
 ## 1. World & Physics Constants (`src/game/constants.ts`)
 - **Tile & View Scale:** `TILE_SIZE = 60` px | `DEFAULT_VIEW_SCALE = 1.5` | Zoom range `0.75..2.25`.
 - **Player Model & Contoured Outline:**
-  - `PLAYER_MODEL_SCALE = 1.15`, outer frame `55×119` px (`PLAYER_WIDTH = 55`, `PLAYER_HEIGHT = 119`).
+  - `PLAYER_MODEL_SCALE = 1.18`, outer frame `55×119` px (`PLAYER_WIDTH = 55`, `PLAYER_HEIGHT = 119`).
   - `yOffset 0..35` (`PLAYER_VISUAL_TOP_OFFSET = 35`) is overhead Nameplate air space and **NEVER collides**.
   - `yOffset 35..119` (`84px` rendered character height) uses 4 contoured half-width bands: `head_crown` (`13`), `head` (`16`), `torso_arms` (`18`), `legs_feet` (`18`).
 - **Physics:** `MOVE_ACCEL = 1280`, `MOVE_DECEL = 1480`, `MAX_RUN_SPEED = 228`, `GRAVITY = 1480`, `MAX_FALL_SPEED = 820`, `JUMP_VELOCITY = -769`, `COYOTE_TIME = 0.1`, `JUMP_BUFFER_TIME = 0.12`.

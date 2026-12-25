@@ -21,6 +21,7 @@ import {
 import {
   getTileJoinGroup,
   getTileJoinMode,
+  hasLiveTextureOverride,
   isRecessedBackgroundWall,
   subscribeTextureUpdates,
   syncLiveTextureOverrides,
@@ -141,9 +142,13 @@ import {
 import {
   getPixobyteDigichangeSprite,
   getRiftTerminalSprite,
+  getTackleBoxReadySprite,
   getTileSprite,
+  getTileSpriteSeamless,
+  getTileSpriteVariant,
   type EquippedWearables,
 } from './pixelArt.ts';
+import { pickDeterministicTileVariant } from './blockTextures30.ts';
 import { DIGIBITS_ICON_SRC } from '../components/DigiBitsIcon.tsx';
 import { openingFrameTick } from './openingFrameTick.ts';
 import {
@@ -204,6 +209,7 @@ import {
   type OreCrusherRecord,
   type PlantedTree,
   type SeedPotRecord,
+  type TackleBoxRecord,
   type VaultboxRecord,
   type VendingMachineRecord,
   type WorldLockRecord,
@@ -226,6 +232,8 @@ import {
 } from './atmosphere/atmosphereRenderer.ts';
 import { LightingEngine } from './lighting/lightingEngine.ts';
 import { getBiomeLightingTint, isEmissiveTile, getTileLightEmission } from './lighting/lightCatalog.ts';
+
+const EMISSIVE_FILL_STYLES = new WeakMap<object, string>();
 import {
   loadVisualSettings,
   saveVisualSettings,
@@ -239,6 +247,10 @@ import {
   getBiomeVeilRgb,
   getDepthVeilAlpha,
 } from './depthShadowPolish.ts';
+import {
+  computeWorldOverhang25DRects,
+  getCachedBlockOverhangSwatch,
+} from './blockOverhang25D.ts';
 import {
   drawBaselineBiomeBackdrop,
   drawNexusHyperspaceBackdrop,
@@ -254,6 +266,7 @@ import {
   drawPlayerSpeechCloud,
   drawPlayerTypingIndicator,
   drawSeedProgressPopup,
+  drawTackleBoxProgressPopup,
   getNameplateCanvas,
   getPlayerTitleCanvas,
   getSignBannerCanvas,
@@ -1151,6 +1164,7 @@ export class BlockgroveEngine {
     if (mode !== 'playing') {
       this.clearInputs();
       if (mode === 'title') {
+        this.portalTransition = null;
         this.localMacroEncounterActive = false;
         this.macroHoldRevealActive = false;
         this.hadMacroZoomForCurrentCast = false;
@@ -1762,9 +1776,11 @@ export class BlockgroveEngine {
   private seamScratchCanvas: HTMLCanvasElement | null = null;
 
   /**
-   * Draws a tile sprite and seamlessly blends away its outer 2px border along any cardinal
-   * edge shared with a matching neighbor by stamping the sprite's own interior edge strip.
-   * Exposed silhouette edges keep their crisp original dark outline and bevel highlights.
+   * Draws a tile sprite that merges seamlessly with connected matching neighbors.
+   * For built-in procedural blocks, renders the 100% borderless seamless interior sprite
+   * and stamps the crisp 2-texel (4px on 60x60) framed outer cap strictly along exposed edges.
+   * For live Admin Texture Studio overrides, preserves the original strip-trimming fallback.
+   * Buried Grass (`GP_GRASS` with `connectTop === true`) swaps to seamless Dirt subsoil.
    */
   private drawTileWithSeamlessEdges(
     targetCtx: CanvasRenderingContext2D,
@@ -1775,18 +1791,134 @@ export class BlockgroveEngine {
     connectRight: boolean,
     connectBottom: boolean,
     connectLeft: boolean,
-    clearSeamEdges = false
+    clearSeamEdges = false,
+    variant = 0
   ) {
     if (!connectTop && !connectRight && !connectBottom && !connectLeft) {
-      sharedTileAtlas.drawTile(targetCtx, itemId, px, py, TILE_SIZE, getTileSprite);
+      sharedTileAtlas.drawTile(targetCtx, itemId, px, py, TILE_SIZE, getTileSpriteVariant, variant);
       return;
     }
 
-    const src = getTileSprite(itemId);
+    const useSeamlessSprite = !hasLiveTextureOverride(itemId) && !(itemId >= 1200 && itemId <= 1224);
+    if (useSeamlessSprite) {
+      const interiorId = itemId === ITEM_IDS.GP_GRASS && connectTop ? ITEM_IDS.GP_DIRT : itemId;
+      const edgePx = TILE_SIZE === 60 ? 4 : Math.max(2, Math.round(TILE_SIZE * 0.067));
+      let ctx = targetCtx;
+      let drawX = px;
+      let drawY = py;
+      if (clearSeamEdges && typeof document !== 'undefined') {
+        if (!this.seamScratchCanvas) {
+          this.seamScratchCanvas = document.createElement('canvas');
+          this.seamScratchCanvas.width = TILE_SIZE;
+          this.seamScratchCanvas.height = TILE_SIZE;
+        }
+        const sCtx = this.seamScratchCanvas.getContext('2d');
+        if (sCtx) {
+          sCtx.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+          sCtx.imageSmoothingEnabled = false;
+          ctx = sCtx;
+          drawX = 0;
+          drawY = 0;
+        }
+      }
+
+      // 1. Paint full borderless interior so connected seams have ZERO outline/bevel/grid lines
+      sharedTileAtlas.drawTile(
+        ctx,
+        interiorId,
+        drawX,
+        drawY,
+        TILE_SIZE,
+        getTileSpriteSeamless,
+        variant,
+        true
+      );
+
+      // 2. Stamp crisp outer bevel/outline cap ONLY on exposed (unconnected) edges & exposed corners.
+      // Where an exposed edge meets a connected perpendicular edge, sample the adjacent non-corner
+      // strip of the framed edge cap so vertical/horizontal corner outlines never stamp dots on seams.
+      if (!connectTop || !connectRight || !connectBottom || !connectLeft) {
+        const framed = getTileSprite(interiorId);
+        const fsw = framed.width;
+        const fsh = framed.height;
+        const fBorder = fsw === 60 ? 4 : Math.max(2, Math.round(fsw * 0.067));
+        const sampleSpan = Math.min(fBorder, Math.max(2, Math.floor((fsw - fBorder * 2) * 0.5)));
+
+        const midDstX = edgePx;
+        const midDstW = Math.max(1, TILE_SIZE - edgePx * 2);
+        const midSrcX = fBorder;
+        const midSrcW = Math.max(1, fsw - fBorder * 2);
+
+        const midDstY = edgePx;
+        const midDstH = Math.max(1, TILE_SIZE - edgePx * 2);
+        const midSrcY = fBorder;
+        const midSrcH = Math.max(1, fsh - fBorder * 2);
+
+        if (!connectTop) {
+          ctx.drawImage(framed, midSrcX, 0, midSrcW, fBorder, drawX + midDstX, drawY, midDstW, edgePx);
+          if (connectLeft) {
+            ctx.drawImage(framed, midSrcX, 0, sampleSpan, fBorder, drawX, drawY, edgePx, edgePx);
+          }
+          if (connectRight) {
+            ctx.drawImage(framed, fsw - fBorder - sampleSpan, 0, sampleSpan, fBorder, drawX + TILE_SIZE - edgePx, drawY, edgePx, edgePx);
+          }
+        }
+        if (!connectBottom) {
+          ctx.drawImage(framed, midSrcX, fsh - fBorder, midSrcW, fBorder, drawX + midDstX, drawY + TILE_SIZE - edgePx, midDstW, edgePx);
+          if (connectLeft) {
+            ctx.drawImage(framed, midSrcX, fsh - fBorder, sampleSpan, fBorder, drawX, drawY + TILE_SIZE - edgePx, edgePx, edgePx);
+          }
+          if (connectRight) {
+            ctx.drawImage(framed, fsw - fBorder - sampleSpan, fsh - fBorder, sampleSpan, fBorder, drawX + TILE_SIZE - edgePx, drawY + TILE_SIZE - edgePx, edgePx, edgePx);
+          }
+        }
+        if (!connectLeft) {
+          if (clearSeamEdges) ctx.clearRect(drawX, drawY + midDstY, edgePx, midDstH);
+          ctx.drawImage(framed, 0, midSrcY, fBorder, midSrcH, drawX, drawY + midDstY, edgePx, midDstH);
+          if (connectTop) {
+            ctx.drawImage(framed, 0, midSrcY, fBorder, sampleSpan, drawX, drawY, edgePx, edgePx);
+          }
+          if (connectBottom) {
+            ctx.drawImage(framed, 0, fsh - fBorder - sampleSpan, fBorder, sampleSpan, drawX, drawY + TILE_SIZE - edgePx, edgePx, edgePx);
+          }
+        }
+        if (!connectRight) {
+          if (clearSeamEdges) ctx.clearRect(drawX + TILE_SIZE - edgePx, drawY + midDstY, edgePx, midDstH);
+          ctx.drawImage(framed, fsw - fBorder, midSrcY, fBorder, midSrcH, drawX + TILE_SIZE - edgePx, drawY + midDstY, edgePx, midDstH);
+          if (connectTop) {
+            ctx.drawImage(framed, fsw - fBorder, midSrcY, fBorder, sampleSpan, drawX + TILE_SIZE - edgePx, drawY, edgePx, edgePx);
+          }
+          if (connectBottom) {
+            ctx.drawImage(framed, fsw - fBorder, fsh - fBorder - sampleSpan, fBorder, sampleSpan, drawX + TILE_SIZE - edgePx, drawY + TILE_SIZE - edgePx, edgePx, edgePx);
+          }
+        }
+
+        // Outer corner caps strictly where BOTH adjacent cardinal edges are exposed
+        if (!connectTop && !connectLeft) {
+          ctx.drawImage(framed, 0, 0, fBorder, fBorder, drawX, drawY, edgePx, edgePx);
+        }
+        if (!connectTop && !connectRight) {
+          ctx.drawImage(framed, fsw - fBorder, 0, fBorder, fBorder, drawX + TILE_SIZE - edgePx, drawY, edgePx, edgePx);
+        }
+        if (!connectBottom && !connectLeft) {
+          ctx.drawImage(framed, 0, fsh - fBorder, fBorder, fBorder, drawX, drawY + TILE_SIZE - edgePx, edgePx, edgePx);
+        }
+        if (!connectBottom && !connectRight) {
+          ctx.drawImage(framed, fsw - fBorder, fsh - fBorder, fBorder, fBorder, drawX + TILE_SIZE - edgePx, drawY + TILE_SIZE - edgePx, edgePx, edgePx);
+        }
+      }
+
+      if (ctx !== targetCtx && this.seamScratchCanvas) {
+        targetCtx.drawImage(this.seamScratchCanvas, px, py, TILE_SIZE, TILE_SIZE);
+      }
+      return;
+    }
+
+    const src = getTileSpriteVariant(itemId, variant);
     const sw = src.width;
     const sh = src.height;
     if (sw < 12 || sh < 12) {
-      sharedTileAtlas.drawTile(targetCtx, itemId, px, py, TILE_SIZE, getTileSprite);
+      sharedTileAtlas.drawTile(targetCtx, itemId, px, py, TILE_SIZE, getTileSpriteVariant, variant);
       return;
     }
 
@@ -1812,7 +1944,7 @@ export class BlockgroveEngine {
       }
     }
 
-    sharedTileAtlas.drawTile(ctx, itemId, drawX, drawY, TILE_SIZE, getTileSprite);
+    sharedTileAtlas.drawTile(ctx, itemId, drawX, drawY, TILE_SIZE, getTileSpriteVariant, variant);
 
     // Sample the clean interior strip directly adjacent to the tile's outer 2-texel border (4px on 60x60 tiles)
     const borderSrc = sw === 60 ? 4 : Math.max(3, Math.round(sw * 0.085));
@@ -2005,8 +2137,9 @@ export class BlockgroveEngine {
       } else if (bgId === ITEM_IDS.MANNEQUIN) {
         // Rendered in live entity/block pass as a full-scale static grey Player Statue on a pedestal
       } else if (isRecessedBackgroundWall(bgId)) {
-        // Non-interactive background walls: universal recessed opacity + seamless neighbor joining
+        // Non-interactive background walls: universal recessed opacity + deterministic tile variation + seamless neighbor joining
         const bgGroup = getTileJoinGroup(bgId, 'bg');
+        const bgVariant = pickDeterministicTileVariant(bgId, tx, ty);
         const aboveBg = ty > 0 ? this.world.bg[(ty - 1) * w + tx] : ITEM_IDS.BG_SKY;
         const belowBg = ty + 1 < h ? this.world.bg[(ty + 1) * w + tx] : ITEM_IDS.BG_SKY;
         const leftBg = tx > 0 ? this.world.bg[ty * w + (tx - 1)] : ITEM_IDS.BG_SKY;
@@ -2023,10 +2156,12 @@ export class BlockgroveEngine {
             getTileJoinGroup(aboveBg, 'bg') === bgGroup,
             getTileJoinGroup(rightBg, 'bg') === bgGroup,
             getTileJoinGroup(belowBg, 'bg') === bgGroup,
-            getTileJoinGroup(leftBg, 'bg') === bgGroup
+            getTileJoinGroup(leftBg, 'bg') === bgGroup,
+            false,
+            bgVariant
           );
         } else {
-          sharedTileAtlas.drawTile(targetCtx, bgId, px, py, TILE_SIZE, getTileSprite);
+          sharedTileAtlas.drawTile(targetCtx, bgId, px, py, TILE_SIZE, getTileSpriteVariant, bgVariant);
         }
         targetCtx.restore();
 
@@ -2049,6 +2184,56 @@ export class BlockgroveEngine {
       }
     }
 
+    // World-rendered 2.5D exposed-edge overhangs (underside thickness skirts, right extruded flanks,
+    // corner miters, sunlit top-cap shelves, and overhanging grass tufts) baked strictly within cell bounds
+    const cellCoveredByOpaqueSolid =
+      fgId !== ITEM_IDS.AIR &&
+      fgDef?.collision === 'solid' &&
+      !fgDef.transparent &&
+      fgId !== ITEM_IDS.WATER_SOURCE &&
+      fgId !== ITEM_IDS.OCEAN_WATER &&
+      fgId !== ITEM_IDS.DARKDEPTH_WATER &&
+      fgId !== ITEM_IDS.ACID_SOURCE &&
+      fgId !== ITEM_IDS.ENTRANCE_PORTAL &&
+      fgId !== ITEM_IDS.LANDLORD_NPC &&
+      fgId !== ITEM_IDS.GREENS_VENDOR_NPC &&
+      fgId !== ITEM_IDS.RIFT_TERMINAL_NPC &&
+      fgId !== ITEM_IDS.MANNEQUIN &&
+      !isEnhancedGeneratorItem(fgId) &&
+      !(fgId >= 1200 && fgId <= 1224);
+
+    if (!cellCoveredByOpaqueSolid) {
+      const hasInteractiveBg =
+        isDoorBlock(bgId) ||
+        bgId === ITEM_IDS.STONE_FURNACE ||
+        bgId === ITEM_IDS.VAULTBOX ||
+        bgId === ITEM_IDS.FISH_ARCHIVE ||
+        bgId === ITEM_IDS.GUESTBOOK;
+      const overhangRects = computeWorldOverhang25DRects(
+        px,
+        py,
+        TILE_SIZE,
+        tx,
+        ty,
+        {
+          aboveFg,
+          belowFg: hasInteractiveBg ? ITEM_IDS.AIR : belowFg,
+          leftFg,
+          rightFg,
+          nwFg,
+          neFg,
+          swFg,
+          seFg,
+        },
+        biomeTint,
+        (id) => getCachedBlockOverhangSwatch(id, getTileSprite),
+        bgId !== ITEM_IDS.BG_SKY
+      );
+      if (overhangRects.length > 0) {
+        drawDepthShadowRects(targetCtx, overhangRects);
+      }
+    }
+
     if (
       fgId !== ITEM_IDS.AIR &&
       fgId !== ITEM_IDS.WATER_SOURCE &&
@@ -2060,10 +2245,12 @@ export class BlockgroveEngine {
       fgId !== ITEM_IDS.GREENS_VENDOR_NPC &&
       fgId !== ITEM_IDS.RIFT_TERMINAL_NPC &&
       fgId !== ITEM_IDS.MANNEQUIN &&
+      fgId !== ITEM_IDS.TACKLE_BOX &&
       !isEnhancedGeneratorItem(fgId)
     ) {
       const fgGroup = getTileJoinGroup(fgId, 'fg');
       const fgJoinMode = getTileJoinMode(fgId, 'fg');
+      const fgVariant = pickDeterministicTileVariant(fgId, tx, ty);
       if (fgGroup && fgJoinMode !== 'none') {
         const isHorizontalOnly = fgJoinMode === 'horizontal';
         const joinTop = isHorizontalOnly ? false : getTileJoinGroup(aboveFg, 'fg') === fgGroup;
@@ -2079,10 +2266,11 @@ export class BlockgroveEngine {
           joinRight,
           joinBottom,
           joinLeft,
-          Boolean(fgDef?.transparent)
+          Boolean(fgDef?.transparent),
+          fgVariant
         );
       } else {
-        sharedTileAtlas.drawTile(targetCtx, fgId, px, py, TILE_SIZE, getTileSprite);
+        sharedTileAtlas.drawTile(targetCtx, fgId, px, py, TILE_SIZE, getTileSpriteVariant, fgVariant);
       }
 
       // Skip foreground darkening/AO for transparent or emissive tiles so lights stay crisp & bright
@@ -2514,7 +2702,8 @@ export class BlockgroveEngine {
     guestbook?: GuestbookRecord | null,
     fishArchive?: FishArchiveRecord | null,
     oreCrusher?: OreCrusherRecord | null,
-    mannequin?: MannequinRecord | null
+    mannequin?: MannequinRecord | null,
+    tackleBox?: TackleBoxRecord | null
   ) {
     if (typeof revision === 'number' && revision > (this.world.revision ?? 0)) {
       this.world.revision = revision;
@@ -2526,6 +2715,7 @@ export class BlockgroveEngine {
     const prevPlant = this.world.plants[key];
     const prevEng = this.world.matteragenEngines?.[key];
     const prevAtm = this.world.atmMachines?.[key];
+    const prevTb = this.world.tackleBoxes?.[key];
 
     this.world.fg[idx] = fg;
     this.world.bg[idx] = bg;
@@ -2586,6 +2776,11 @@ export class BlockgroveEngine {
     if (atmMachine !== undefined) {
       if (atmMachine) this.world.atmMachines[key] = atmMachine;
       else delete this.world.atmMachines[key];
+    }
+    this.world.tackleBoxes = this.world.tackleBoxes ?? {};
+    if (tackleBox !== undefined) {
+      if (tackleBox) this.world.tackleBoxes[key] = tackleBox;
+      else delete this.world.tackleBoxes[key];
     }
     this.world.vaultboxes = this.world.vaultboxes ?? {};
     if (vaultbox !== undefined) {
@@ -2659,6 +2854,25 @@ export class BlockgroveEngine {
         itemId: matteragenEngine.typeId,
       });
       this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.16);
+      soundEngine.unlock();
+    } else if (
+      prevTb &&
+      getProviderStatus(prevTb) === 'ready' &&
+      tackleBox &&
+      getProviderStatus(tackleBox) !== 'ready'
+    ) {
+      // Tackle Box harvested (physical baits dropped) and cycle reset!
+      this.spawnSparks(cxWorld, cyWorld, 16, '#34d399');
+      this.spawnRing(cxWorld, cyWorld, 34, '#f59e0b', 0.3);
+      this.tileAnims.set(key, {
+        kind: 'hit',
+        startedAt: performance.now(),
+        durationMs: 180,
+        dirX: 0,
+        dirY: -1,
+        itemId: ITEM_IDS.TACKLE_BOX,
+      });
+      this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.14);
       soundEngine.unlock();
     } else if (prevFg !== ITEM_IDS.AIR && fg === ITEM_IDS.AIR) {
       const def = getItemDef(prevFg);
@@ -5217,6 +5431,87 @@ export class BlockgroveEngine {
       }
     }
 
+    if (this.world.tackleBoxes) {
+      for (const tb of Object.values(this.world.tackleBoxes)) {
+        const idx = tileIndexIn(this.world, tb.x, tb.y);
+        if (this.world.fg[idx] !== ITEM_IDS.TACKLE_BOX) continue;
+        const tsx = tb.x * TILE_SIZE - cx;
+        const tsy = tb.y * TILE_SIZE - cy;
+        if (tsx + TILE_SIZE < 0 || tsx > viewW || tsy + TILE_SIZE < 0 || tsy > viewH) continue;
+        const status = getProviderStatus(tb);
+
+        // Draw dynamic 2.5D state: Open cantilevered chest when ready vs closed latched chest while cycling
+        const tbSprite =
+          status === 'ready'
+            ? getTackleBoxReadySprite()
+            : getTileSprite(ITEM_IDS.TACKLE_BOX);
+        ctx.drawImage(tbSprite, tsx, tsy, TILE_SIZE, TILE_SIZE);
+
+        if (status === 'ready') {
+          // Bobbing glowing bait indicator badge above open box
+          const floatBob = Math.sin(nowMs * 0.005 + tb.x * 2) * 2.5;
+          const badgeX = tsx + TILE_SIZE * 0.5;
+          const badgeY = tsy - 7 + floatBob;
+
+          ctx.save();
+          // Subtle emerald glow
+          const glowGrad = ctx.createRadialGradient(badgeX, badgeY, 1, badgeX, badgeY, 11);
+          glowGrad.addColorStop(0, 'rgba(52, 211, 153, 0.6)');
+          glowGrad.addColorStop(1, 'rgba(52, 211, 153, 0)');
+          ctx.fillStyle = glowGrad;
+          ctx.beginPath();
+          ctx.arc(badgeX, badgeY, 11, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Miniature fishing cork float icon (red & white bobber)
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(badgeX - 3, badgeY - 5, 6, 4);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(badgeX - 3, badgeY - 1, 6, 4);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(badgeX - 1, badgeY - 7, 2, 2); // Float antenna tip
+          ctx.restore();
+        } else {
+          // Amber LED pulsing indicator on center latch during active cycle
+          const pulse = 0.55 + Math.sin(nowMs * 0.006 + tb.x) * 0.45;
+          ctx.save();
+          ctx.fillStyle = `rgba(245, 158, 11, ${pulse.toFixed(2)})`;
+          const latchX = tsx + Math.round(TILE_SIZE * 0.45);
+          const latchY = tsy + Math.round(TILE_SIZE * 0.49);
+          ctx.fillRect(latchX, latchY, 3, 2);
+          ctx.restore();
+        }
+      }
+    }
+
+    if (this.world.bioInfusers) {
+      for (const bi of Object.values(this.world.bioInfusers)) {
+        const idx = tileIndexIn(this.world, bi.x, bi.y);
+        if (this.world.fg[idx] !== ITEM_IDS.BIO_INFUSER) continue;
+        const bsx = bi.x * TILE_SIZE - cx;
+        const bsy = bi.y * TILE_SIZE - cy;
+        if (bsx + TILE_SIZE < 0 || bsx > viewW || bsy + TILE_SIZE < 0 || bsy > viewH) continue;
+
+        // Animated bioluminescent effervescence rising inside retort cylinder
+        ctx.save();
+        const chamberLeft = bsx + Math.round(TILE_SIZE * 0.3);
+        const chamberW = Math.round(TILE_SIZE * 0.4);
+        const chamberTop = bsy + Math.round(TILE_SIZE * 0.35);
+        const chamberH = Math.round(TILE_SIZE * 0.35);
+
+        for (let b = 0; b < 3; b++) {
+          const bSeed = bi.x * 7 + bi.y * 11 + b * 2.3;
+          const bProgress = ((nowMs * 0.0012 + bSeed) % 1);
+          const bx = chamberLeft + 2 + ((Math.sin(bSeed * 5) * 0.5 + 0.5) * (chamberW - 5));
+          const by = chamberTop + chamberH - (bProgress * chamberH);
+          const alpha = (Math.sin(bProgress * Math.PI) * 0.85).toFixed(2);
+          ctx.fillStyle = b === 0 ? `rgba(255, 255, 255, ${alpha})` : `rgba(94, 234, 212, ${alpha})`;
+          ctx.fillRect(Math.round(bx), Math.round(by), 1.5, 1.5);
+        }
+        ctx.restore();
+      }
+    }
+
     if (this.world.guestbooks) {
       for (const gb of Object.values(this.world.guestbooks)) {
         const idx = tileIndexIn(this.world, gb.x, gb.y);
@@ -6653,6 +6948,13 @@ export class BlockgroveEngine {
             drawAtmProgressPopup(ctx, standingAtm, pt.screenX, topAnchorY, w);
             topAnchorY -= 34;
           }
+          const standingTackleBox =
+            this.world.tackleBoxes?.[`${ptx},${pty}`] ??
+            this.world.tackleBoxes?.[`${ptx},${feetTy}`];
+          if (standingTackleBox) {
+            drawTackleBoxProgressPopup(ctx, standingTackleBox, pt.screenX, topAnchorY, w);
+            topAnchorY -= 40;
+          }
           if (this.playerAnnouncements.length > 0) {
             drawPlayerAnnouncements(ctx, this.playerAnnouncements, pt.screenX, topAnchorY, w);
             topAnchorY -= this.playerAnnouncements.length * 23;
@@ -6863,26 +7165,34 @@ export class BlockgroveEngine {
       for (let ty = y0; ty <= y1; ty++) {
         for (let tx = x0; tx <= x1; tx++) {
           const idx = tileIndexIn(this.world, tx, ty);
-          const fgId = this.world.fg[idx];
-          const bgId = this.world.bg[idx];
-          if (!isEmissiveTile(fgId, bgId)) continue;
-          const emit = getTileLightEmission(fgId, bgId);
+          const emit = getTileLightEmission(this.world.fg[idx], this.world.bg[idx]);
           if (!emit) continue;
+          let fillStyle = EMISSIVE_FILL_STYLES.get(emit);
+          if (!fillStyle) {
+            fillStyle = `rgba(${emit.r},${emit.g},${emit.b},0.65)`;
+            EMISSIVE_FILL_STYLES.set(emit, fillStyle);
+          }
           const px = (tx * TILE_SIZE - cx) * scaleX;
           const py = (ty * TILE_SIZE - cy) * scaleY;
           const szW = TILE_SIZE * scaleX;
           const szH = TILE_SIZE * scaleY;
-          emCtx.fillStyle = `rgba(${emit.r},${emit.g},${emit.b},0.65)`;
+          emCtx.fillStyle = fillStyle;
           emCtx.fillRect(px, py, szW, szH);
         }
       }
     }
 
-    // Check if player head is submerged in water/acid for gentle ripple shader
+    // Check if player head is submerged in any water/acid fluid for gentle ripple shader
     let underwater = 0;
     if (this.body && inBoundsWorld(this.world, playerTileX, playerTileY)) {
       const fgAtPlayer = this.world.fg[tileIndexIn(this.world, playerTileX, playerTileY)];
-      if (fgAtPlayer === ITEM_IDS.WATER_SOURCE || fgAtPlayer === ITEM_IDS.ACID_SOURCE) {
+      if (
+        fgAtPlayer === ITEM_IDS.WATER_SOURCE ||
+        fgAtPlayer === ITEM_IDS.POND_WATER ||
+        fgAtPlayer === ITEM_IDS.OCEAN_WATER ||
+        fgAtPlayer === ITEM_IDS.DARKDEPTH_WATER ||
+        fgAtPlayer === ITEM_IDS.ACID_SOURCE
+      ) {
         underwater = 0.7;
       }
     }

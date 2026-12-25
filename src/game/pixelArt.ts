@@ -25,6 +25,7 @@ import {
   preloadEnhancedGeneratorSprites,
 } from './generatorSprites.ts';
 import { sharedTileAtlas } from './tileAtlas.ts';
+import { drawTackleBoxOpen30 } from './pondArt.ts';
 
 export type PlayerPose =
   | 'idle'
@@ -77,6 +78,8 @@ export interface EquippedWearables {
 const TILE_PX = THEME.tileTextureSize; // 60x60 (exact 2x multiple of 30-bit 30x30 textures)
 
 const tileCache = new Map<number, HTMLCanvasElement>();
+const tileVariantCache = new Map<number, HTMLCanvasElement>();
+const tileSeamlessCache = new Map<number, HTMLCanvasElement>();
 const defaultTileCache = new Map<number, HTMLCanvasElement>();
 const iconDataUrls = new Map<number, string>();
 const playerFrames = new Map<string, HTMLCanvasElement>();
@@ -84,6 +87,8 @@ const playerFrames = new Map<string, HTMLCanvasElement>();
 export function invalidateItemTextureCaches(itemIds?: number[]): void {
   if (!itemIds || itemIds.length === 0) {
     tileCache.clear();
+    tileVariantCache.clear();
+    tileSeamlessCache.clear();
     defaultTileCache.clear();
     iconDataUrls.clear();
     sharedTileAtlas.clear();
@@ -91,6 +96,10 @@ export function invalidateItemTextureCaches(itemIds?: number[]): void {
   }
   for (const id of itemIds) {
     tileCache.delete(id);
+    for (let v = 0; v < 4; v++) {
+      tileVariantCache.delete(id * 8 + v);
+      tileSeamlessCache.delete(id * 8 + v);
+    }
     if (isEnhancedGeneratorItem(id)) {
       defaultTileCache.delete(id);
     }
@@ -236,6 +245,104 @@ export function getTileSprite(itemId: number): HTMLCanvasElement {
   return cached;
 }
 
+/**
+ * Returns a cached 60x60 tile sprite for `(itemId, variant)`.
+ * Variant 0 always delegates to `getTileSprite(itemId)`. Live Admin Texture Studio
+ * overrides bypass variant switching so custom authored sprites render verbatim.
+ */
+export function getTileSpriteVariant(itemId: number, variant = 0): HTMLCanvasElement {
+  const v = ((variant % 4) + 4) % 4;
+  if (v === 0 || getLiveTextureOverrideCanvas(itemId) || (itemId >= 1200 && itemId <= 1224)) {
+    return getTileSprite(itemId);
+  }
+  const key = itemId * 8 + v;
+  const cached = tileVariantCache.get(key);
+  if (cached) return cached;
+
+  const tex30 = getCatalogItemTexture30(itemId, CATALOG[itemId], v);
+  if (!tex30) return getTileSprite(itemId);
+
+  const scaled = document.createElement('canvas');
+  scaled.width = TILE_PX;
+  scaled.height = TILE_PX;
+  const sCtx = scaled.getContext('2d')!;
+  sCtx.imageSmoothingEnabled = false;
+  sCtx.drawImage(
+    tex30,
+    0,
+    0,
+    CATALOG_TEX30_SIZE,
+    CATALOG_TEX30_SIZE,
+    0,
+    0,
+    TILE_PX,
+    TILE_PX
+  );
+  tileVariantCache.set(key, scaled);
+  return scaled;
+}
+
+let tackleBoxReadySpriteCache: HTMLCanvasElement | null = null;
+
+/**
+ * Cached 60x60 open-lid cantilevered sprite for ready-to-harvest Tackle Boxes.
+ */
+export function getTackleBoxReadySprite(): HTMLCanvasElement {
+  if (tackleBoxReadySpriteCache) return tackleBoxReadySpriteCache;
+  const off30 = document.createElement('canvas');
+  off30.width = CATALOG_TEX30_SIZE;
+  off30.height = CATALOG_TEX30_SIZE;
+  const oCtx = off30.getContext('2d')!;
+  oCtx.imageSmoothingEnabled = false;
+  drawTackleBoxOpen30(oCtx);
+
+  const scaled = document.createElement('canvas');
+  scaled.width = TILE_PX;
+  scaled.height = TILE_PX;
+  const sCtx = scaled.getContext('2d')!;
+  sCtx.imageSmoothingEnabled = false;
+  sCtx.drawImage(off30, 0, 0, CATALOG_TEX30_SIZE, CATALOG_TEX30_SIZE, 0, 0, TILE_PX, TILE_PX);
+  tackleBoxReadySpriteCache = scaled;
+  return scaled;
+}
+
+/**
+ * Returns a cached borderless 60x60 seamless interior tile sprite for `(itemId, variant)`
+ * so adjacent merged blocks, walls, and platforms blend without per-tile grid seams.
+ * Live Admin Texture Studio overrides and Fuel Cell items (1200..1224) fall back verbatim.
+ */
+export function getTileSpriteSeamless(itemId: number, variant = 0): HTMLCanvasElement {
+  if (getLiveTextureOverrideCanvas(itemId) || (itemId >= 1200 && itemId <= 1224)) {
+    return getTileSprite(itemId);
+  }
+  const v = ((variant % 4) + 4) % 4;
+  const key = itemId * 8 + v;
+  const cached = tileSeamlessCache.get(key);
+  if (cached) return cached;
+
+  const tex30 = getCatalogItemTexture30(itemId, CATALOG[itemId], v, true);
+  if (!tex30) return getTileSpriteVariant(itemId, v);
+
+  const scaled = document.createElement('canvas');
+  scaled.width = TILE_PX;
+  scaled.height = TILE_PX;
+  const sCtx = scaled.getContext('2d')!;
+  sCtx.imageSmoothingEnabled = false;
+  sCtx.drawImage(
+    tex30,
+    0,
+    0,
+    CATALOG_TEX30_SIZE,
+    CATALOG_TEX30_SIZE,
+    0,
+    0,
+    TILE_PX,
+    TILE_PX
+  );
+  tileSeamlessCache.set(key, scaled);
+  return scaled;
+}
+
 export function getItemIconUrl(itemId: number): string {
   let url = iconDataUrls.get(itemId);
   if (!url) {
@@ -369,9 +476,24 @@ export function getPixobyteDigichangeSprite(): HTMLCanvasElement {
 let entrancePortalFrameSpriteCache: HTMLCanvasElement | null = null;
 
 /**
+ * Pixel-exact inner hollow aperture spans on the 30×60 2px-texel grid (60×120px = 1×2 tiles)
+ * shared by both `getEntrancePortalFrameSprite()` and `drawEntrancePortalEntity()` so the
+ * dimensional membrane clips cleanly without any antialiased bleed.
+ */
+export const ENTRANCE_PORTAL_APERTURE_ROWS: ReadonlyArray<{ gy: number; gx0: number; gx1: number }> = [
+  { gy: 12, gx0: 12, gx1: 18 },
+  { gy: 13, gx0: 10, gx1: 20 },
+  { gy: 14, gx0: 9, gx1: 21 },
+  { gy: 15, gx0: 8, gx1: 22 },
+  { gy: 16, gx0: 8, gx1: 22 },
+  { gy: 17, gx0: 7, gx1: 23 },
+  ...Array.from({ length: 37 }, (_, i) => ({ gy: 18 + i, gx0: 7, gx1: 23 })), // gy 18..54
+];
+
+/**
  * Renders the dedicated 1×2 tile (60×120px = 30×60 2px texels) Entrance Portal archway frame.
- * Backgroundless tapered silhouette (transparent upper/outer corners and hollow arched interior aperture)
- * so the animated swirling vortex renders cleanly inside the sculpted stone-and-aether frame.
+ * Backgroundless tapered 2.5D astral-basalt & sunforged-brass silhouette matching `WORLD_CORE`
+ * and `catalogArt30` (`case 100`), with a crisp pixel-stepped hollow vault aperture.
  */
 export function getEntrancePortalFrameSprite(): HTMLCanvasElement {
   if (entrancePortalFrameSpriteCache) return entrancePortalFrameSpriteCache;
@@ -383,96 +505,151 @@ export function getEntrancePortalFrameSprite(): HTMLCanvasElement {
     ctx.fillStyle = color;
     ctx.fillRect(gx * 2, gy * 2, gw * 2, gh * 2);
   };
+  const clearB = (gx: number, gy: number, gw = 1, gh = 1) => {
+    ctx.clearRect(gx * 2, gy * 2, gw * 2, gh * 2);
+  };
 
-  const out = '#090e17';
-  const stoneDeep = '#2c3446';
-  const stoneMid = '#4c5770';
-  const stoneLit = '#8593b0';
-  const stoneHigh = '#bac6de';
-  const trimGold = '#f59e0b';
-  const trimHighlight = '#fef08a';
-  const runeGlow = '#38bdf8';
-  const runeCore = '#e0f2fe';
+  const out = '#090d16';
+  const stoneDeep = '#1e293b';
+  const stoneDark = '#283247';
+  const stoneMid = '#3b4760';
+  const stoneLit = '#64748b';
+  const stoneHigh = '#94a3b8';
+  const stoneRim = '#cbd5e1';
+  const brassDark = '#92400e';
+  const brassMid = '#eab308';
+  const brassBright = '#f59e0b';
+  const brassHi = '#fef08a';
+  const aetherDeep = '#0284c7';
+  const aetherMid = '#38bdf8';
+  const aetherLit = '#bae6fd';
+  const aetherCore = '#ffffff';
 
-  // Floating Tapered Arch Crest (outer corners gy=0..8 remain completely transparent / backgroundless)
-  b(11, 0, out, 8, 3);
-  b(12, 1, stoneLit, 6, 2);
-  b(13, 1, stoneHigh, 4, 1);
+  // 1. Sculpted Tapered Crown & Stepped Vault Crest (gy = 0..19)
+  // Crown apex finial (gy = 0..2)
+  b(13, 0, out, 4, 2);
+  b(14, 1, brassHi, 2, 1);
 
-  b(7, 2, out, 16, 4);
-  b(8, 3, stoneMid, 14, 3);
-  b(9, 3, stoneLit, 12, 1);
+  // Upper arch crown massif (gy = 2..19)
+  b(10, 2, out, 10, 3);
+  b(11, 3, stoneHigh, 8, 2);
+  b(11, 3, stoneRim, 4, 1);
 
-  b(4, 5, out, 22, 5);
-  b(5, 6, stoneMid, 20, 3);
-  b(6, 6, stoneLit, 18, 1);
+  b(6, 4, out, 18, 4);
+  b(7, 5, stoneLit, 16, 3);
+  b(7, 5, stoneHigh, 8, 1);
+  b(20, 5, stoneDeep, 3, 3);
 
-  b(2, 9, out, 26, 6);
-  b(3, 10, stoneMid, 24, 4);
-  b(4, 10, stoneLit, 22, 1);
+  b(3, 7, out, 24, 5);
+  b(4, 8, stoneMid, 22, 4);
+  b(4, 8, stoneLit, 12, 1);
+  b(23, 8, stoneDeep, 3, 4);
 
-  // Carve sculpted hollow arched aperture (oval/pointed vault opening) so interior is 100% transparent
-  ctx.save();
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.beginPath();
-  ctx.moveTo(12, 110);
-  ctx.lineTo(12, 34);
-  ctx.ellipse(30, 34, 18, 16, 0, Math.PI, 0, false);
-  ctx.lineTo(48, 110);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+  b(1, 11, out, 28, 7);
+  b(2, 12, stoneMid, 26, 6);
+  b(2, 12, stoneHigh, 2, 5);
+  b(25, 12, stoneDeep, 3, 6);
 
-  // Left & Right Tapered Stone Columns with recessed runic channels (transparent outer flanks at top & waist)
-  for (const side of [-1, 1] as const) {
-    const xBase = side === -1 ? 1 : 23;
-    // Outer column shaft (gx = 1..5 or 23..27 — leaving 1 texel air margin on sides for crisp backgroundless silhouette)
-    b(xBase, 14, out, 6, 41);
-    b(xBase + 1, 15, stoneMid, 4, 39);
-    b(side === -1 ? xBase + 1 : xBase + 4, 15, side === -1 ? stoneLit : stoneDeep, 1, 39);
-    b(side === -1 ? xBase + 4 : xBase + 1, 15, side === -1 ? stoneDeep : stoneLit, 1, 39);
+  // Decorative voussoir masonry joints along arch shoulder
+  b(6, 8, stoneDeep, 1, 3);
+  b(23, 8, stoneDark, 1, 3);
+  b(4, 13, stoneLit, 2, 2);
+  b(24, 13, stoneDark, 2, 2);
 
-    // Inner gilded arch trim rail
-    b(side === -1 ? 5 : 24, 14, trimGold, 1, 41);
-    b(side === -1 ? 5 : 24, 16, trimHighlight, 1, 8);
-
-    // Carved block seams + glowing Aether conduit runes
-    for (let ry = 19; ry <= 48; ry += 7) {
-      b(xBase + 1, ry, stoneDeep, 4, 1);
-      b(xBase + 2, ry + 2, runeGlow, 2, 2);
-      b(xBase + 2, ry + 2, runeCore, 1, 1);
-    }
+  // Carve crisp pixel-stepped hollow vault cavity before drawing inner bevel trim
+  for (const row of ENTRANCE_PORTAL_APERTURE_ROWS) {
+    clearB(row.gx0, row.gy, row.gx1 - row.gx0, 1);
   }
 
-  // Stepped Gold Arch Inner Rim Highlights along curved vault shoulders
-  b(6, 12, trimGold, 2, 3);
-  b(8, 10, trimGold, 3, 2);
-  b(11, 9, trimGold, 8, 1);
-  b(19, 10, trimGold, 3, 2);
-  b(22, 12, trimGold, 2, 3);
-  b(12, 9, trimHighlight, 6, 1);
+  // 2. Twin Fluted Basalt Jamb Pillars (gy = 18..54, 1-texel outer air margin at gx=0,29)
+  for (const side of [-1, 1] as const) {
+    const xBase = side === -1 ? 1 : 22;
+    b(xBase, 18, out, 7, 36);
+    b(xBase + 1, 18, stoneMid, 5, 36);
+    if (side === -1) {
+      b(xBase + 1, 18, stoneHigh, 1, 36); // Sunlit outer left chamfer
+      b(xBase + 2, 18, stoneLit, 1, 36);
+      b(xBase + 5, 18, stoneDeep, 1, 36);
+    } else {
+      b(xBase + 1, 18, stoneLit, 1, 36); // Inner reveal facing core
+      b(xBase + 4, 18, stoneDark, 1, 36);
+      b(xBase + 5, 18, stoneDeep, 1, 36); // Shaded right exterior bevel
+    }
 
-  // Crown Keystone Diamond Emblem (gx = 12..17, gy = 2..8)
-  b(12, 2, out, 6, 7);
-  b(13, 3, trimGold, 4, 5);
-  b(13, 3, trimHighlight, 2, 1);
-  b(14, 4, runeGlow, 2, 3);
-  b(14, 4, runeCore, 1, 1);
+    // Horizontal ashlar block seams + brass trim bands
+    for (let ry = 25; ry <= 49; ry += 8) {
+      b(xBase + 1, ry, stoneDeep, 5, 1);
+      b(xBase + 1, ry + 1, stoneLit, 2, 1);
+    }
 
-  // Side Pillar Finial Flanges (decorative stepped brackets at waist)
-  b(0, 29, out, 2, 7);
-  b(1, 30, stoneLit, 1, 5);
-  b(28, 29, out, 2, 7);
-  b(28, 30, stoneLit, 1, 5);
+    // Inner gilded brass portal frame rail bordering the energy aperture
+    const railX = side === -1 ? 6 : 23;
+    b(railX, 18, brassBright, 1, 36);
+    b(railX, 20, brassHi, 1, 6);
+    b(railX, 34, brassHi, 1, 5);
+    b(railX, 46, brassDark, 1, 8);
 
-  // Grounded Portal Threshold Step & Runic Pedestal Plinth (gy = 54..59, flush with floor)
+    // 4 Recessed Astral Conduit Rune Sockets per pillar (animated in engineDecor.ts)
+    const sockX = side === -1 ? 3 : 25;
+    for (const ry of [20, 28, 36, 44]) {
+      b(sockX, ry, out, 2, 4);
+      b(sockX, ry + 1, aetherDeep, 2, 2);
+      b(side === -1 ? sockX : sockX + 1, ry + 1, aetherMid, 1, 1);
+    }
+
+    // Sculpted waist buttress flange (gy = 30..37) jutting 1 texel outward for dynamic silhouette
+    const flangeX = side === -1 ? 0 : 28;
+    b(flangeX, 30, out, 2, 8);
+    b(side === -1 ? 1 : 28, 31, side === -1 ? stoneRim : stoneLit, 1, 6);
+    b(side === -1 ? 1 : 28, 32, brassMid, 1, 2);
+  }
+
+  // 3. Stepped Sunforged Brass Inner Arch Rim & Keystone Brackets (gy = 10..18)
+  b(6, 15, brassBright, 2, 3);
+  b(7, 14, brassBright, 2, 2);
+  b(8, 12, brassHi, 2, 2);
+  b(10, 11, brassHi, 3, 1);
+  b(12, 10, brassHi, 6, 1);
+  b(17, 11, brassMid, 3, 1);
+  b(20, 12, brassBright, 2, 2);
+  b(21, 14, brassMid, 2, 2);
+  b(22, 15, brassDark, 2, 3);
+
+  // Inner corner trim notches
+  b(7, 16, out, 1, 1);
+  b(22, 16, out, 1, 1);
+
+  // 4. Ornate Crown Keystone Astrolabe Medallion (gx = 11..18, gy = 2..10)
+  b(11, 2, out, 8, 8);
+  b(12, 3, brassDark, 6, 6);
+  b(12, 3, brassMid, 5, 5);
+  b(12, 3, brassHi, 3, 2);
+  // Faceted diamond portal core gem
+  b(14, 4, out, 2, 4);
+  b(13, 5, out, 4, 2);
+  b(14, 5, aetherMid, 2, 2);
+  b(14, 4, aetherLit, 2, 1);
+  b(14, 5, aetherCore, 1, 1);
+
+  // 5. Grounded Astrolabe Threshold Plinth (gy = 54..59, locks cleanly atop WORLD_CORE & plaza)
   b(0, 54, out, 30, 6);
   b(1, 55, stoneMid, 28, 4);
-  b(1, 55, stoneLit, 28, 1);
-  b(3, 56, trimGold, 24, 1);
-  b(8, 57, stoneDeep, 14, 2);
-  b(10, 57, runeGlow, 10, 1);
-  b(13, 57, runeCore, 4, 1);
+  b(1, 55, stoneRim, 28, 1);
+  b(25, 55, stoneDeep, 4, 4);
+  // Left & Right Brass Corner Clamps matching WorldCore corner brackets
+  b(1, 54, out, 5, 5);
+  b(2, 55, brassMid, 3, 3);
+  b(2, 55, brassHi, 2, 1);
+  b(24, 54, out, 5, 5);
+  b(25, 55, brassMid, 3, 3);
+  b(25, 55, brassHi, 1, 1);
+  b(27, 56, brassDark, 1, 2);
+  // Recessed glowing threshold step energy rail
+  b(7, 56, out, 16, 3);
+  b(8, 57, aetherDeep, 14, 1);
+  b(10, 57, aetherMid, 10, 1);
+  b(13, 57, aetherLit, 4, 1);
+  b(14, 57, aetherCore, 2, 1);
   b(0, 59, out, 30, 1);
 
   entrancePortalFrameSpriteCache = c;

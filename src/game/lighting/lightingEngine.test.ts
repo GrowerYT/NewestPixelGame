@@ -122,3 +122,19 @@ test('LightingEngine mixes colored point lights and attenuates with distance', (
   assert.ok(coolSide[2] > coolSide[0], `Expected cool beacon light, got ${coolSide}`);
   assert.ok(mid[0] > 100 && mid[2] > 100, `Expected mixed light in middle, got ${mid}`);
 });
+
+test('solid blocks attenuate dynamic light much more sharply than open/transparent tiles', async () => {
+  const { getTileLightAttenuation, getTileLightEmission } = await import('./lightCatalog.ts');
+  assert.equal(getTileLightAttenuation(ITEM_IDS.AIR), 18);
+  assert.ok(
+    getTileLightAttenuation(ITEM_IDS.GP_ROCK) >= 60,
+    'Solid GP_ROCK must attenuate sharply (>= 60)'
+  );
+  assert.ok(
+    getTileLightAttenuation(ITEM_IDS.GP_WOOD_BLOCK) > getTileLightAttenuation(ITEM_IDS.GP_GLASS_PANE),
+    'Solid wood must block more light than transparent glass pane'
+  );
+  assert.ok(getTileLightEmission(ITEM_IDS.POND_LILY_PAD), 'Glowing Lily Pad should emit soft light');
+  assert.ok(getTileLightEmission(ITEM_IDS.AQUARIUM_TANK), 'Aquarium Tank should emit soft glow');
+  assert.ok(getTileLightEmission(ITEM_IDS.BIO_INFUSER), 'Bio-Infuser should emit soft glow');
+});

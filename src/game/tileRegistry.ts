@@ -146,6 +146,75 @@ export const INTERACTIVE_TILE_REGISTRY: readonly InteractiveTileBehavior[] = [
       };
     },
   },
+  {
+    id: 'tackle_box',
+    matches: (ctx) => ctx.fgId === ITEM_IDS.TACKLE_BOX,
+    isSpecialBlock: false,
+    blocksBreakRay: false,
+    inspectOnBlockedBreak: false,
+    smartInteractOnTap: () => false,
+    getSmartContext: ({ world, key, tx, ty }) => {
+      const tb = world.tackleBoxes?.[key];
+      const status = getProviderStatus(tb);
+      if (status !== 'ready') return null;
+      return {
+        tx,
+        ty,
+        label: 'Tackle Box',
+        verb: 'Harvest',
+        tone: 'emerald',
+        actionKind: 'harvest',
+      };
+    },
+  },
+  {
+    id: 'bio_infuser',
+    matches: (ctx) => ctx.fgId === ITEM_IDS.BIO_INFUSER,
+    isSpecialBlock: true,
+    blocksBreakRay: true,
+    inspectOnBlockedBreak: true,
+    smartInteractOnTap: () => true,
+    getSmartContext: ({ tx, ty }) => ({
+      tx,
+      ty,
+      label: 'Bio-Infuser',
+      verb: 'Infuse',
+      tone: 'cyan',
+      actionKind: 'inspect',
+    }),
+  },
+  {
+    id: 'fishing_station',
+    matches: (ctx) => ctx.fgId === ITEM_IDS.FISHING_STATION,
+    isSpecialBlock: true,
+    blocksBreakRay: true,
+    inspectOnBlockedBreak: true,
+    smartInteractOnTap: () => true,
+    getSmartContext: ({ tx, ty }) => ({
+      tx,
+      ty,
+      label: 'Fishing Station',
+      verb: 'Upgrade',
+      tone: 'gold',
+      actionKind: 'inspect',
+    }),
+  },
+  {
+    id: 'aquarium_tank',
+    matches: (ctx) => ctx.fgId === ITEM_IDS.AQUARIUM_TANK,
+    isSpecialBlock: true,
+    blocksBreakRay: true,
+    inspectOnBlockedBreak: true,
+    smartInteractOnTap: () => true,
+    getSmartContext: ({ tx, ty }) => ({
+      tx,
+      ty,
+      label: 'Aquarium Tank',
+      verb: 'Examine',
+      tone: 'cyan',
+      actionKind: 'inspect',
+    }),
+  },
 ] as const;
 
 export function buildTileRegistryContext(

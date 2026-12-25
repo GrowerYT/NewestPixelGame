@@ -62,8 +62,9 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
     >
       <HubVisualBannerButton
         kind="marketplace"
+        label="Market"
         testId="hub-grid-marketplace"
-        ariaLabel="Open Marketplace"
+        ariaLabel="Open Market"
         compact={compactLandscape}
         onClick={() => {
           onUiClick();
@@ -72,6 +73,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
       />
       <HubVisualBannerButton
         kind="profile"
+        label="Profile"
         testId="hub-grid-profile"
         ariaLabel="Open Profile"
         badgeCount={readyAchievementsCount}

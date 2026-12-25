@@ -391,6 +391,7 @@ export function App() {
   );
   const handleFishingActionPressRef = useRef<() => void>(() => {});
   const handleFishingCancelWaitingRef = useRef<() => void>(() => {});
+  const handleReturnToHubRef = useRef<() => void>(() => {});
 
   const showToast = useCallback((text: string, durationMs = 2800) => {
     setToastMessage(text);
@@ -602,6 +603,9 @@ export function App() {
       },
       onUseDoor: (tx, ty) => {
         socketRef.current?.send({ type: 'use_door', tx, ty });
+      },
+      onUseEntrancePortal: () => {
+        handleReturnToHubRef.current();
       },
       onPlaceWorldCoreVaultbox: (tx, ty) => {
         setVaultboxPlacementActive(false);
@@ -1029,7 +1033,8 @@ export function App() {
             msg.guestbook,
             msg.fishArchive,
             msg.oreCrusher,
-            msg.mannequin
+            msg.mannequin,
+            msg.tackleBox
           );
           const updatedWorld = engineRef.current?.getWorldState();
           if (updatedWorld) {
@@ -1162,6 +1167,7 @@ export function App() {
   );
 
   const handleReturnToHub = useCallback(() => returnToHubTab('overview'), [returnToHubTab]);
+  handleReturnToHubRef.current = handleReturnToHub;
   const handleOpenHubMarketplace = useCallback(
     () => returnToHubTab('marketplace'),
     [returnToHubTab]

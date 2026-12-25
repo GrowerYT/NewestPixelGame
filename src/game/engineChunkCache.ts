@@ -148,8 +148,8 @@ export class TerrainChunkCache {
           chunk.dirty = false;
         }
 
-        const worldPxX = cx * chunkPx - camX;
-        const worldPxY = cy * chunkPx - camY;
+        const worldPxX = Math.round(cx * chunkPx - camX);
+        const worldPxY = Math.round(cy * chunkPx - camY);
         targetCtx.drawImage(chunk.canvas, worldPxX, worldPxY);
       }
     }

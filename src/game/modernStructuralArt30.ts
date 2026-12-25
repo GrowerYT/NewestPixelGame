@@ -1,11 +1,15 @@
 import { ITEM_IDS } from './catalogIds.ts';
+import { hueShiftHex, selectOutlineColor } from './characterArtStyle.ts';
 
 /**
- * 30x30 ("30-bit") Pixel-Art Renderer for Modern Processed Structural Blocks (1140..1159)
- * and Modern Architectural Background Walls (1160..1169).
+ * Ground-Up 2.5D 30x30 Hand-Crafted Pixel-Art Renderer for:
+ * - 20 Modern Processed Structural Foreground Blocks (1140..1159)
+ * - 10 Modern Architectural Background Walls (1160..1169)
  *
- * Designed for crisp 2x integer scaling onto Alteria's 60px tile texture grid with
- * varied urban, industrial, natural stone, milled timber, ceramic, and glass finishes.
+ * Design Grammar:
+ * - Unified 45deg top-left sunlit key light + cool indigo/plum underside occlusion.
+ * - Selective hue-shifted outer contours (`sel-out`) matching characters & terrain blocks.
+ * - Deterministic 4-variant surface diversity (`variant = 0..3`; `0` is canonical icon face).
  */
 
 function px(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
@@ -34,7 +38,7 @@ function rect(
 }
 
 function prng(seed: number): () => number {
-  let s = (seed * 2654435761 + 1013904223) >>> 0;
+  let s = (Math.imul(seed | 0, 2654435761) + 1013904223) >>> 0;
   if (s === 0) s = 0x9e3779b9;
   return () => {
     s ^= s << 13;
@@ -44,22 +48,49 @@ function prng(seed: number): () => number {
   };
 }
 
-function frameBlock30(
+/**
+ * 2.5D Architectural Frame with selective hue-shifted outline, warm top-left chamfer,
+ * subtle inner shoulder light, and cool recessed lower-right lip.
+ */
+function frameArchBlock30(
   ctx: CanvasRenderingContext2D,
   base: string,
   hi: string,
   sh: string,
-  out: string
+  out: string,
+  seamless = false
 ): void {
-  rect(ctx, 0, 0, 30, 30, out);
+  if (seamless) {
+    rect(ctx, 0, 0, 30, 30, base);
+    return;
+  }
+  const outLit = selectOutlineColor(base, true, out);
+  const outDark = selectOutlineColor(base, false, out);
+  const rim = hueShiftHex(hi, 6, -0.05, 0.12);
+  const innerTop = hueShiftHex(base, 4, -0.02, 0.06);
+  const innerBot = hueShiftHex(base, -8, 0.04, -0.07);
+  const deepSh = hueShiftHex(sh, -12, 0.08, -0.1);
+
+  rect(ctx, 0, 0, 30, 30, outDark);
+  rect(ctx, 0, 0, 29, 1, outLit);
+  rect(ctx, 0, 0, 1, 29, outLit);
   rect(ctx, 1, 1, 28, 28, base);
+
+  // Sculpted 2.5D top-left lit shoulder & specular glint
   rect(ctx, 1, 1, 28, 1, hi);
   rect(ctx, 1, 1, 1, 28, hi);
+  rect(ctx, 2, 1, 13, 1, rim);
+  px(ctx, 1, 2, rim);
+  rect(ctx, 2, 2, 26, 1, innerTop);
+
+  // Sculpted lower-right underside shadow shelf
+  rect(ctx, 2, 27, 26, 1, innerBot);
   rect(ctx, 1, 28, 28, 1, sh);
   rect(ctx, 28, 1, 1, 28, sh);
+  px(ctx, 28, 28, deepSh);
 }
 
-function addMicroSpeckle(
+function addArchitecturalSpeckle(
   ctx: CanvasRenderingContext2D,
   seed: number,
   count: number,
@@ -76,42 +107,78 @@ function addMicroSpeckle(
   }
 }
 
-function drawBrickCourses(
+/**
+ * Hand-crafted 2.5D running-bond masonry courses with deep mortar under-shadows,
+ * hue-shifted brick faces, weathered micro-chips, and variant offset/texture diversity.
+ */
+function drawCraftedMasonry30(
   ctx: CanvasRenderingContext2D,
   out: string,
   mortar: string,
-  bricks: readonly [string, string, string],
+  mortarDeep: string,
+  bricks: readonly [string, string, string, string],
   hi: string,
   sh: string,
   rowHeight: number,
   seed: number,
-  withBorder: boolean
+  withBorder: boolean,
+  variant: number,
+  seamless = false
 ): void {
-  const rand = prng(seed);
-  rect(ctx, 0, 0, 30, 30, withBorder ? out : mortar);
-  const start = withBorder ? 1 : 0;
-  const end = withBorder ? 29 : 30;
+  const effectiveBorder = withBorder && !seamless;
+  const rand = prng(seed + variant * 997);
+  const outLit = selectOutlineColor(bricks[0], true, out);
+  const outDark = selectOutlineColor(bricks[0], false, out);
+
+  rect(ctx, 0, 0, 30, 30, effectiveBorder ? outDark : mortar);
+  if (effectiveBorder) {
+    rect(ctx, 0, 0, 29, 1, outLit);
+    rect(ctx, 0, 0, 1, 29, outLit);
+  }
+  const start = effectiveBorder ? 1 : 0;
+  const end = effectiveBorder ? 29 : 30;
   rect(ctx, start, start, end - start, end - start, mortar);
 
+  // Seamless mode uses exact divisors of 30 so bricks & mortar wrap across every tile edge
+  const effRowH = seamless ? (rowHeight <= 6 ? 6 : 6) : rowHeight;
+  const brickW = seamless ? 15 : 14;
+  const variantShift = seamless ? 0 : (variant * 3) % 7;
   let rowIdx = 0;
-  for (let y = start; y < end; y += rowHeight) {
-    const bh = Math.min(rowHeight - 1, end - y);
+  for (let y = start; y < end; y += effRowH) {
+    const bh = Math.min(effRowH - 1, end - y);
     if (bh <= 0) break;
-    const offset = rowIdx % 2 === 0 ? 0 : 7;
-    const brickW = 14;
+    const offset = ((rowIdx % 2 === 0 ? 0 : Math.floor(brickW / 2)) + variantShift) % brickW;
     for (let bx = start - offset; bx < end; bx += brickW) {
       const x0 = Math.max(start, bx);
       const x1 = Math.min(end, bx + brickW - 1);
       const bw = x1 - x0;
       if (bw <= 0) continue;
       const body = bricks[Math.floor(rand() * bricks.length)];
+      const bHi = hueShiftHex(hi, (rand() - 0.5) * 6, -0.02, 0.04);
+      const bRim = hueShiftHex(bHi, 5, -0.05, 0.12);
+      const bSh = hueShiftHex(sh, -10, 0.06, -0.06);
+      const bDeep = hueShiftHex(sh, -14, 0.08, -0.14);
+
       rect(ctx, x0, y, bw, bh, body);
-      rect(ctx, x0, y, bw, 1, hi);
+      rect(ctx, x0, y, bw, 1, bHi);
+      if (bx >= start) rect(ctx, x0, y, 1, bh, bHi);
+      if (bw >= 5) rect(ctx, x0 + 1, y, Math.min(4, bw - 3), 1, bRim);
       if (bh >= 3) {
-        rect(ctx, x0, y + bh - 1, bw, 1, sh);
+        rect(ctx, x0, y + bh - 1, bw, 1, bSh);
+        if (bx + brickW - 1 <= end) {
+          rect(ctx, x0 + bw - 1, y, 1, bh, bSh);
+          px(ctx, x0 + bw - 1, y + bh - 1, bDeep);
+        }
       }
-      if (bw >= 4 && bh >= 3) {
-        px(ctx, x0 + 1 + Math.floor(rand() * (bw - 2)), y + 1 + Math.floor(rand() * (bh - 2)), sh);
+      // Cast shadow onto mortar bed directly under each brick
+      if (y + bh < end) {
+        rect(ctx, x0, y + bh, bw, 1, mortarDeep);
+      }
+      // Subtle weathered texture nick inside wider bricks
+      if (bw >= 5 && bh >= 4) {
+        const nx = x0 + 2 + Math.floor(rand() * (bw - 4));
+        const ny = y + 1 + Math.floor(rand() * (bh - 2));
+        px(ctx, nx, ny, rand() > 0.45 ? bSh : bHi);
       }
     }
     rowIdx += 1;
@@ -121,258 +188,419 @@ function drawBrickCourses(
 export function drawModernStructuralTile30(
   ctx: CanvasRenderingContext2D,
   itemId: number,
-  out: string
+  out: string,
+  variant = 0,
+  seamless = false
 ): boolean {
+  const v = ((variant % 4) + 4) % 4;
+
   switch (itemId) {
     // =========================================================================
     // 20 MODERN PROCESSED FOREGROUND STRUCTURAL BLOCKS (1140..1159)
     // =========================================================================
     case ITEM_IDS.MODERN_POURED_CONCRETE: {
-      // Cast concrete slab with clean bevel, vertical formwork joint, and 4 tie-rod holes
-      frameBlock30(ctx, '#94a3b8', '#cbd5e1', '#64748b', out);
-      // Subtle horizontal pour bands
-      rect(ctx, 2, 14, 26, 1, '#7c8b9e');
-      rect(ctx, 2, 15, 26, 1, '#adb9c8');
-      // Subtle vertical seam
-      rect(ctx, 15, 2, 1, 26, '#7c8b9e');
-      rect(ctx, 16, 2, 1, 26, '#aebbc9');
-      addMicroSpeckle(ctx, 1140, 48, '#b8c4d4', '#748294', 2);
-      // 4 circular formwork tie-rod recesses
-      for (const [tx, ty] of [
-        [6, 6],
-        [22, 6],
-        [6, 22],
+      // Architectural cast-in-place board-formed concrete with chamfered expansion joint & recessed cones
+      frameArchBlock30(ctx, '#95a3b5', '#d0dce8', '#5e6d82', out, seamless);
+      // Subtle board-pour horizontal tonal strata
+      rect(ctx, seamless ? 0 : 2, 7, seamless ? 30 : 26, 5, '#8c9bad');
+      rect(ctx, seamless ? 0 : 2, 19, seamless ? 30 : 26, 5, '#9eaab9');
+      // Crisp horizontal & vertical formwork reveal seams (locked in seamless mode)
+      const seamY = seamless ? 14 : (v === 1 ? 12 : v === 2 ? 17 : 14);
+      const seamX = seamless ? 15 : (v === 2 ? 12 : v === 3 ? 18 : 15);
+      rect(ctx, seamless ? 0 : 2, seamY, seamless ? 30 : 26, 1, '#68778c');
+      rect(ctx, seamless ? 0 : 2, seamY + 1, seamless ? 30 : 26, 1, '#bcc8d6');
+      rect(ctx, seamX, seamless ? 0 : 2, 1, seamless ? 30 : 26, '#68778c');
+      rect(ctx, seamX + 1, seamless ? 0 : 2, 1, seamless ? 30 : 26, '#bcc8d6');
+      // Fine aggregate & air-pocket porosity
+      addArchitecturalSpeckle(ctx, 11400 + v * 31, 56, '#c2cedb', '#6d7c91', 2);
+      // 4 deep recessed formwork tie-rod cones with specular lower-right rim catch
+      const cones: Array<[number, number]> = [
+        [5, 5],
+        [22, 5],
+        [5, 22],
         [22, 22],
-      ]) {
-        rect(ctx, tx, ty, 3, 3, '#475569');
-        px(ctx, tx + 1, ty + 1, '#334155');
-        px(ctx, tx + 2, ty + 2, '#cbd5e1');
+      ];
+      for (const [cx, cy] of cones) {
+        rect(ctx, cx, cy, 3, 3, '#4e5d72');
+        rect(ctx, cx, cy, 2, 2, '#334155');
+        px(ctx, cx + 1, cy + 1, '#1e293b');
+        px(ctx, cx + 2, cy + 2, '#d5e0ec');
+      }
+      if (v === 1 || v === 3) {
+        // Hairline weathered concrete micro-check
+        const fx = v === 1 ? 8 : 19;
+        px(ctx, fx, 10, '#5a687c');
+        px(ctx, fx + 1, 11, '#5a687c');
+        px(ctx, fx + 1, 12, '#6d7b90');
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_RED_BRICK: {
-      // Urban kiln-fired running-bond clay bricks with clean cement mortar
-      drawBrickCourses(
+      // Rich kiln-fired crimson-terracotta running bond bricks with warm sunlit edges & deep mortar joints
+      drawCraftedMasonry30(
         ctx,
         out,
-        '#d6d3d1',
-        ['#b44b3c', '#a33f32', '#c25746'],
-        '#d97666',
-        '#7c2d23',
+        '#d9d4cc',
+        '#a8a196',
+        ['#b84839', '#a53d30', '#c75645', '#99372c'],
+        '#e38270',
+        '#72271e',
         7,
         1141,
-        true
+        true,
+        v,
+        seamless
       );
       return true;
     }
 
     case ITEM_IDS.MODERN_CINDER_BLOCK: {
-      // Coarse-aggregate industrial cinder blocks (2 courses of wide CMU masonry)
-      frameBlock30(ctx, '#78716c', '#a8a29e', '#44403c', out);
-      // Mortar channels
-      rect(ctx, 1, 14, 28, 2, '#57534e');
-      rect(ctx, 14, 1, 2, 13, '#57534e');
-      rect(ctx, 7, 16, 2, 13, '#57534e');
-      rect(ctx, 22, 16, 2, 13, '#57534e');
-      // Block bevel highlights inside courses
-      rect(ctx, 2, 2, 12, 1, '#a8a29e');
-      rect(ctx, 16, 2, 12, 1, '#a8a29e');
-      rect(ctx, 2, 16, 5, 1, '#a8a29e');
-      rect(ctx, 9, 16, 13, 1, '#a8a29e');
-      rect(ctx, 24, 16, 4, 1, '#a8a29e');
-      // Coarse porous aggregate speckle
-      addMicroSpeckle(ctx, 1142, 72, '#968f8a', '#4d4844', 2);
+      // Heavy coarse-aggregate industrial CMU masonry with sculpted recessed mortar beds
+      frameArchBlock30(ctx, '#7e7872', '#b0aaa3', '#494540', out, seamless);
+      const midY = v === 2 ? 15 : 14;
+      const topSplit = v === 1 ? 11 : v === 3 ? 17 : 14;
+      const botLeft = v === 1 ? 6 : 8;
+      const botRight = v === 3 ? 23 : 21;
+
+      // Recessed mortar channels
+      rect(ctx, 1, midY, 28, 2, '#4a4642');
+      rect(ctx, 1, midY + 1, 28, 1, '#635e59');
+      rect(ctx, topSplit, 1, 2, midY - 1, '#4a4642');
+      rect(ctx, botLeft, midY + 2, 2, 27 - midY, '#4a4642');
+      rect(ctx, botRight, midY + 2, 2, 27 - midY, '#4a4642');
+
+      // Sculpted upper sunlit lips inside each CMU block face
+      rect(ctx, 2, 2, topSplit - 2, 1, '#bcb6ae');
+      rect(ctx, topSplit + 2, 2, 26 - topSplit, 1, '#bcb6ae');
+      rect(ctx, 2, midY + 2, botLeft - 2, 1, '#bcb6ae');
+      rect(ctx, botLeft + 2, midY + 2, botRight - botLeft - 2, 1, '#bcb6ae');
+      rect(ctx, botRight + 2, midY + 2, 26 - botRight, 1, '#bcb6ae');
+
+      // Deep underside shadows above the mid mortar seam
+      rect(ctx, 2, midY - 1, topSplit - 2, 1, '#58534e');
+      rect(ctx, topSplit + 2, midY - 1, 26 - topSplit, 1, '#58534e');
+
+      // Heavy porous slag-aggregate texture
+      addArchitecturalSpeckle(ctx, 11420 + v * 53, 86, '#a29b94', '#4a4541', 2);
       return true;
     }
 
     case ITEM_IDS.MODERN_TRAVERTINE: {
-      // Warm sand-ivory limestone cut with sedimentary mineral strata
-      frameBlock30(ctx, '#dfd2b8', '#f5efe2', '#b5a282', out);
+      // Sun-warmed Roman travertine ashlar with layered sedimentary bands & porous mineral pits
+      frameArchBlock30(ctx, '#e2d4ba', '#faf4e6', '#b19c7b', out, seamless);
+      const shift = v * 2;
       const bands: Array<[number, number, string]> = [
-        [4, 2, '#d1c1a3'],
-        [8, 1, '#eee5d3'],
-        [11, 2, '#c5b291'],
-        [16, 1, '#f1eadb'],
-        [19, 2, '#ccb998'],
-        [24, 2, '#b9a585'],
+        [3 + (shift % 3), 2, '#d4c3a4'],
+        [7 + (shift % 2), 1, '#f3ebd8'],
+        [10 + (shift % 3), 2, '#c8b493'],
+        [16, 1, '#f5efe0'],
+        [19 + (shift % 2), 2, '#ceb996'],
+        [24, 2, '#bc9f7c'],
       ];
       for (const [y, h, c] of bands) {
-        rect(ctx, 2, y, 26, h, c);
+        rect(ctx, seamless ? 0 : 2, y, seamless ? 30 : 26, h, c);
       }
-      // Natural porous travertine horizontal pits
-      const rand = prng(1143);
-      for (let i = 0; i < 18; i++) {
-        const px0 = 2 + Math.floor(rand() * 23);
-        const py0 = 3 + Math.floor(rand() * 24);
-        rect(ctx, px0, py0, 2 + Math.floor(rand() * 3), 1, '#a6906f');
+      // Recessed ashlar course joint + sunlit lip below
+      const jointY = seamless ? 15 : (v === 2 ? 14 : 15);
+      rect(ctx, seamless ? 0 : 2, jointY, seamless ? 30 : 26, 1, '#9c8665');
+      rect(ctx, seamless ? 0 : 2, jointY + 1, seamless ? 30 : 26, 1, '#f4ecdb');
+      const vJointX = v === 0 ? 18 : v === 1 ? 11 : v === 2 ? 21 : 14;
+      rect(ctx, vJointX, 2, 1, jointY - 2, '#9c8665');
+      rect(ctx, vJointX + 1, 2, 1, jointY - 2, '#f0e7d4');
+
+      // Natural horizontal travertine cavities with warm rim highlight
+      const rand = prng(11430 + v * 71);
+      for (let i = 0; i < 20; i++) {
+        const px0 = 2 + Math.floor(rand() * 22);
+        const py0 = 3 + Math.floor(rand() * 23);
+        if (py0 === jointY || py0 === jointY + 1) continue;
+        const pw = 2 + Math.floor(rand() * 4);
+        rect(ctx, px0, py0, pw, 1, '#9f8967');
+        px(ctx, px0, py0 + 1, '#efe7d6');
       }
-      // Precision architectural ashlar joint
-      rect(ctx, 2, 15, 26, 1, '#9e8a6b');
       return true;
     }
 
     case ITEM_IDS.MODERN_CARRARA_MARBLE: {
-      // Bright polished white marble slab with diagonal cool-grey mineral veins
-      frameBlock30(ctx, '#f1f5f9', '#ffffff', '#cbd5e1', out);
-      // Soft diagonal mineral veins
+      // Polished Italian Carrara marble with luminous alabaster base & organic feathering mineral veins
+      frameArchBlock30(ctx, '#f2f5f9', '#ffffff', '#c1cddb', out, seamless);
+      // Soft mineral clouding patches
+      rect(ctx, 4, 5, 8, 5, '#e8eef5');
+      rect(ctx, 16, 16, 10, 7, '#e6edf4');
+      const flip = v % 2 === 1;
+      const yShift = v >= 2 ? 3 : 0;
       const veins: Array<[number, number, number, string]> = [
-        [2, 7, 1, '#cbd5e1'],
-        [3, 8, 1, '#94a3b8'],
-        [5, 9, 2, '#cbd5e1'],
-        [8, 11, 2, '#94a3b8'],
-        [11, 13, 3, '#cbd5e1'],
-        [15, 16, 2, '#94a3b8'],
-        [18, 18, 2, '#cbd5e1'],
-        [21, 21, 3, '#94a3b8'],
-        [24, 24, 3, '#cbd5e1'],
-        // Secondary fine branching vein
-        [12, 4, 2, '#cbd5e1'],
-        [15, 6, 3, '#94a3b8'],
+        [2, 6, 2, '#cfd9e5'],
+        [4, 7, 2, '#9aa8ba'],
+        [6, 9, 3, '#cbd5e1'],
+        [9, 11, 2, '#8d9cb0'],
+        [11, 13, 3, '#c6d1de'],
+        [14, 15, 3, '#94a3b8'],
+        [17, 17, 2, '#cbd5e1'],
+        [19, 19, 3, '#8897ab'],
+        [22, 22, 3, '#c7d2df'],
+        [25, 24, 3, '#9aa8ba'],
+        // Delicate branching capillary veins
+        [13, 4, 2, '#cfd8e3'],
+        [16, 6, 3, '#9aa8ba'],
         [19, 8, 2, '#cbd5e1'],
         [22, 10, 3, '#94a3b8'],
-        [4, 20, 3, '#cbd5e1'],
-        [8, 22, 3, '#94a3b8'],
-        [12, 24, 2, '#cbd5e1'],
+        [4, 19, 3, '#cbd5e1'],
+        [8, 21, 3, '#9aa8ba'],
+        [12, 23, 2, '#cfd8e3'],
       ];
       for (const [vx, vy, vw, col] of veins) {
-        rect(ctx, vx, vy, vw, 1, col);
-        px(ctx, vx + 1, vy + 1, '#dbe4ee');
+        const dx = flip ? 28 - vx - vw : vx;
+        const dy = Math.min(26, Math.max(2, vy + (vy < 14 ? yShift : -Math.floor(yShift / 2))));
+        rect(ctx, dx, dy, vw, 1, col);
+        px(ctx, dx + 1, dy + 1, '#dde5ef');
       }
-      // Glossy specular corner sheen
-      rect(ctx, 3, 3, 6, 1, '#ffffff');
-      rect(ctx, 3, 4, 3, 1, '#ffffff');
+      // Crisp diagonal mirror-polish sheen near sunlit top-left corner
+      rect(ctx, 3, 3, 7, 1, '#ffffff');
+      rect(ctx, 3, 4, 4, 1, '#ffffff');
+      rect(ctx, 4, 5, 2, 1, '#ffffff');
       return true;
     }
 
     case ITEM_IDS.MODERN_HONED_BASALT: {
-      // Matte dark charcoal volcanic ashlar dressed in precision monolithic coursing
-      frameBlock30(ctx, '#3f3f46', '#63636e', '#27272a', out);
-      rect(ctx, 2, 10, 26, 1, '#27272a');
-      rect(ctx, 2, 11, 26, 1, '#52525b');
-      rect(ctx, 2, 20, 26, 1, '#27272a');
-      rect(ctx, 2, 21, 26, 1, '#52525b');
-      rect(ctx, 18, 2, 1, 8, '#27272a');
-      rect(ctx, 10, 11, 1, 9, '#27272a');
-      rect(ctx, 21, 21, 1, 7, '#27272a');
-      addMicroSpeckle(ctx, 1145, 55, '#52525b', '#2c2c31', 2);
+      // Honed dark volcanic ashlar coursing with crisp cool-slate catchlights & fine basalt grain
+      frameArchBlock30(ctx, '#3b3e47', '#676d7c', '#21242b', out, seamless);
+      const c1 = seamless ? 10 : (v === 1 ? 11 : 10);
+      const c2 = seamless ? 20 : (v === 2 ? 21 : 20);
+      const s1 = [17, 11, 20, 14][v];
+      const s2 = [9, 19, 12, 21][v];
+      const s3 = [20, 14, 22, 10][v];
+
+      // Subtle stone block value variation per dressed course
+      rect(ctx, seamless ? 0 : 2, seamless ? 0 : 2, s1 - (seamless ? 0 : 2), c1 - (seamless ? 0 : 2), '#414550');
+      rect(ctx, s2 + 1, c1 + 1, (seamless ? 30 : 28) - s2 - 1, c2 - c1 - 1, '#363942');
+      rect(ctx, seamless ? 0 : 2, c2 + 1, s3 - (seamless ? 0 : 2), (seamless ? 30 : 28) - c2 - 1, '#40444f');
+
+      // Deep precision cut joints + sunlit bevel lips
+      rect(ctx, seamless ? 0 : 2, c1, seamless ? 30 : 26, 1, '#1c1f26');
+      rect(ctx, seamless ? 0 : 2, c1 + 1, seamless ? 30 : 26, 1, '#585e6c');
+      rect(ctx, seamless ? 0 : 2, c2, seamless ? 30 : 26, 1, '#1c1f26');
+      rect(ctx, seamless ? 0 : 2, c2 + 1, seamless ? 30 : 26, 1, '#585e6c');
+      rect(ctx, s1, seamless ? 0 : 2, 1, c1 - (seamless ? 0 : 2), '#1c1f26');
+      rect(ctx, s1 + 1, seamless ? 0 : 2, 1, c1 - (seamless ? 0 : 2), '#535966');
+      rect(ctx, s2, c1 + 1, 1, c2 - c1 - 1, '#1c1f26');
+      rect(ctx, s2 + 1, c1 + 1, 1, c2 - c1 - 1, '#535966');
+      rect(ctx, s3, c2 + 1, 1, (seamless ? 29 : 26) - c2, '#1c1f26');
+      rect(ctx, s3 + 1, c2 + 1, 1, (seamless ? 29 : 26) - c2, '#535966');
+
+      addArchitecturalSpeckle(ctx, 11450 + v * 43, 62, '#565c6a', '#24272f', 2);
       return true;
     }
 
     case ITEM_IDS.MODERN_OAK_PLANK: {
-      // Tongue-and-groove warm honey oak floorboards
-      frameBlock30(ctx, '#c69358', '#e2ba84', '#8c5d2f', out);
+      // Precision-milled tongue-and-groove honey oak floorboards with grain waves & subtle wood knots
+      frameArchBlock30(ctx, '#c89253', '#ebbf84', '#865728', out, seamless);
+      // Per-board warm tone shifts
+      rect(ctx, seamless ? 0 : 2, seamless ? 0 : 2, seamless ? 30 : 26, seamless ? 8 : 6, '#cc9758');
+      rect(ctx, seamless ? 0 : 2, 9, seamless ? 30 : 26, 6, '#c18a4c');
+      rect(ctx, seamless ? 0 : 2, 16, seamless ? 30 : 26, 6, '#ca9455');
+      rect(ctx, seamless ? 0 : 2, 23, seamless ? 30 : 26, seamless ? 7 : 5, '#be874a');
+
       for (const y of [8, 15, 22]) {
-        rect(ctx, 1, y, 28, 1, '#784c24');
-        rect(ctx, 1, y + 1, 28, 1, '#dfb57d');
+        rect(ctx, seamless ? 0 : 1, y, seamless ? 30 : 28, 1, '#6f451d');
+        rect(ctx, seamless ? 0 : 1, y + 1, seamless ? 30 : 28, 1, '#e6b87c');
       }
-      // Staggered plank end joints
-      rect(ctx, 18, 2, 1, 6, '#784c24');
-      rect(ctx, 9, 9, 1, 6, '#784c24');
-      rect(ctx, 22, 16, 1, 6, '#784c24');
-      rect(ctx, 13, 23, 1, 5, '#784c24');
-      // Fine horizontal oak woodgrain streaks
-      const rand = prng(1146);
-      for (let i = 0; i < 24; i++) {
-        const gx = 2 + Math.floor(rand() * 21);
+      // Staggered tongue-and-groove butt joints per variant
+      const joints = [
+        [18, 9, 22, 13],
+        [11, 21, 7, 19],
+        [23, 14, 17, 8],
+        [9, 18, 12, 22],
+      ][v];
+      rect(ctx, joints[0], 2, 1, 6, '#6f451d');
+      rect(ctx, joints[0] + 1, 2, 1, 6, '#dfaf73');
+      rect(ctx, joints[1], 9, 1, 6, '#6f451d');
+      rect(ctx, joints[1] + 1, 9, 1, 6, '#dfaf73');
+      rect(ctx, joints[2], 16, 1, 6, '#6f451d');
+      rect(ctx, joints[2] + 1, 16, 1, 6, '#dfaf73');
+      rect(ctx, joints[3], 23, 1, 5, '#6f451d');
+      rect(ctx, joints[3] + 1, 23, 1, 5, '#dfaf73');
+
+      // Flowing horizontal oak woodgrain streaks
+      const rand = prng(11460 + v * 67);
+      for (let i = 0; i < 28; i++) {
+        const gx = 2 + Math.floor(rand() * 20);
         const gy = 2 + Math.floor(rand() * 25);
         if (gy === 8 || gy === 15 || gy === 22) continue;
-        rect(ctx, gx, gy, 3 + Math.floor(rand() * 5), 1, rand() > 0.5 ? '#b37e45' : '#d6a468');
+        rect(ctx, gx, gy, 3 + Math.floor(rand() * 6), 1, rand() > 0.5 ? '#b0783d' : '#dba86b');
+      }
+      // Subtle oak knot on variants 1 & 3
+      if (v === 1 || v === 3) {
+        const kx = v === 1 ? 15 : 6;
+        const ky = v === 1 ? 11 : 18;
+        rect(ctx, kx, ky, 3, 2, '#7d4e23');
+        px(ctx, kx + 1, ky, '#5e3716');
+        px(ctx, kx, ky - 1, '#dfa96a');
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_WALNUT_TIMBER: {
-      // Rich dark espresso walnut architectural beams
-      frameBlock30(ctx, '#5c3c28', '#875c40', '#3b2316', out);
+      // Heavy architectural espresso-walnut beams with satin sheen & rich dark grain
+      frameArchBlock30(ctx, '#5e3b26', '#916344', '#361f13', out, seamless);
+      rect(ctx, seamless ? 0 : 2, seamless ? 0 : 2, seamless ? 30 : 26, seamless ? 10 : 8, '#633f29');
+      rect(ctx, seamless ? 0 : 2, 11, seamless ? 30 : 26, 9, '#583622');
+      rect(ctx, seamless ? 0 : 2, 21, seamless ? 30 : 26, seamless ? 9 : 7, '#603d27');
+
       for (const y of [10, 20]) {
-        rect(ctx, 1, y, 28, 1, '#2b180e');
-        rect(ctx, 1, y + 1, 28, 1, '#764e36');
+        rect(ctx, seamless ? 0 : 1, y, seamless ? 30 : 28, 1, '#26140b');
+        rect(ctx, seamless ? 0 : 1, y + 1, seamless ? 30 : 28, 1, '#82563a');
       }
-      rect(ctx, 12, 2, 1, 8, '#2b180e');
-      rect(ctx, 21, 11, 1, 9, '#2b180e');
-      rect(ctx, 8, 21, 1, 7, '#2b180e');
-      const rand = prng(1147);
-      for (let i = 0; i < 26; i++) {
-        const gx = 2 + Math.floor(rand() * 20);
+      const j = [
+        [12, 21, 8],
+        [19, 10, 16],
+        [8, 17, 22],
+        [15, 7, 13],
+      ][v];
+      rect(ctx, j[0], 2, 1, 8, '#26140b');
+      rect(ctx, j[0] + 1, 2, 1, 8, '#7c5136');
+      rect(ctx, j[1], 11, 1, 9, '#26140b');
+      rect(ctx, j[1] + 1, 11, 1, 9, '#7c5136');
+      rect(ctx, j[2], 21, 1, 7, '#26140b');
+      rect(ctx, j[2] + 1, 21, 1, 7, '#7c5136');
+
+      const rand = prng(11470 + v * 41);
+      for (let i = 0; i < 30; i++) {
+        const gx = 2 + Math.floor(rand() * 19);
         const gy = 2 + Math.floor(rand() * 25);
         if (gy === 10 || gy === 20) continue;
-        rect(ctx, gx, gy, 3 + Math.floor(rand() * 6), 1, rand() > 0.5 ? '#4a2e1d' : '#704a32');
+        rect(ctx, gx, gy, 3 + Math.floor(rand() * 7), 1, rand() > 0.48 ? '#452818' : '#784e34');
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_WHITEWASH_PINE: {
-      // Pale coastal whitewashed pine boards with soft bleached woodgrain
-      frameBlock30(ctx, '#e2dfd5', '#f7f5ef', '#b7b1a4', out);
+      // Coastal bleached whitewashed pine planks with soft linen-cream bevels & weathered grain
+      frameArchBlock30(ctx, '#e5e1d6', '#fbf9f4', '#b3aba0', out, seamless);
+      rect(ctx, seamless ? 0 : 2, 9, seamless ? 30 : 26, 6, '#dfdacf');
+      rect(ctx, seamless ? 0 : 2, 23, seamless ? 30 : 26, seamless ? 7 : 5, '#ddd8cd');
+
       for (const y of [8, 15, 22]) {
-        rect(ctx, 1, y, 28, 1, '#a9a294');
-        rect(ctx, 1, y + 1, 28, 1, '#f3f1ea');
+        rect(ctx, seamless ? 0 : 1, y, seamless ? 30 : 28, 1, '#9f988b');
+        rect(ctx, seamless ? 0 : 1, y + 1, seamless ? 30 : 28, 1, '#f7f5ee');
       }
-      rect(ctx, 15, 2, 1, 6, '#a9a294');
-      rect(ctx, 6, 9, 1, 6, '#a9a294');
-      rect(ctx, 21, 16, 1, 6, '#a9a294');
-      rect(ctx, 11, 23, 1, 5, '#a9a294');
-      const rand = prng(1148);
-      for (let i = 0; i < 22; i++) {
+      const j = [
+        [15, 6, 21, 11],
+        [9, 20, 13, 23],
+        [22, 12, 8, 17],
+        [12, 18, 24, 7],
+      ][v];
+      rect(ctx, j[0], 2, 1, 6, '#9f988b');
+      rect(ctx, j[1], 9, 1, 6, '#9f988b');
+      rect(ctx, j[2], 16, 1, 6, '#9f988b');
+      rect(ctx, j[3], 23, 1, 5, '#9f988b');
+
+      const rand = prng(11480 + v * 59);
+      for (let i = 0; i < 26; i++) {
         const gx = 2 + Math.floor(rand() * 20);
         const gy = 2 + Math.floor(rand() * 25);
         if (gy === 8 || gy === 15 || gy === 22) continue;
-        rect(ctx, gx, gy, 3 + Math.floor(rand() * 5), 1, rand() > 0.45 ? '#d0cbc0' : '#f2efe7');
+        rect(ctx, gx, gy, 3 + Math.floor(rand() * 6), 1, rand() > 0.45 ? '#cdc7ba' : '#f5f2ea');
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_TERRACOTTA_TILE: {
-      // 2x2 warm sun-baked glazed terracotta square pavers
-      rect(ctx, 0, 0, 30, 30, out);
-      rect(ctx, 1, 1, 28, 28, '#5c3422');
-      const tiles: Array<[number, number, string]> = [
-        [2, 2, '#c8683c'],
-        [16, 2, '#bf5f34'],
-        [2, 16, '#bf5f34'],
-        [16, 16, '#cf6f43'],
-      ];
-      for (const [tx, ty, body] of tiles) {
-        rect(ctx, tx, ty, 12, 12, body);
-        rect(ctx, tx, ty, 12, 1, '#e6976c');
-        rect(ctx, tx, ty, 1, 12, '#e6976c');
-        rect(ctx, tx, ty + 11, 12, 1, '#8f4122');
-        rect(ctx, tx + 11, ty, 1, 12, '#8f4122');
-        // Subtle kiln glaze specular highlight
-        rect(ctx, tx + 2, ty + 2, 4, 1, '#f0b18c');
-        px(ctx, tx + 2, ty + 3, '#f0b18c');
+      // Hand-glazed 2x2 Mediterranean terracotta pavers with deep warm grout & glossy kiln highlights
+      const outLit = selectOutlineColor('#c8683c', true, out);
+      const outDark = selectOutlineColor('#c8683c', false, out);
+      rect(ctx, 0, 0, 30, 30, seamless ? '#4e2b1b' : outDark);
+      if (!seamless) {
+        rect(ctx, 0, 0, 29, 1, outLit);
+        rect(ctx, 0, 0, 1, 29, outLit);
       }
+      rect(ctx, seamless ? 0 : 1, seamless ? 0 : 1, seamless ? 30 : 28, seamless ? 30 : 28, '#4e2b1b');
+      // Subtle grout midtone
+      rect(ctx, 14, seamless ? 0 : 1, 2, seamless ? 30 : 28, '#663a26');
+      rect(ctx, seamless ? 0 : 1, 14, seamless ? 30 : 28, 2, '#663a26');
+
+      const palette = [
+        ['#cc6a3c', '#bf5e33', '#c26135', '#d37244'],
+        ['#bf5e33', '#d37244', '#cc6a3c', '#b9582e'],
+        ['#d37244', '#c26135', '#b9582e', '#cc6a3c'],
+        ['#c26135', '#cc6a3c', '#d37244', '#bf5e33'],
+      ][v];
+      const coords: Array<[number, number]> = seamless
+        ? [
+            [1, 1],
+            [16, 1],
+            [1, 16],
+            [16, 16],
+          ]
+        : [
+            [2, 2],
+            [16, 2],
+            [2, 16],
+            [16, 16],
+          ];
+      const tSz = seamless ? 13 : 12;
+      coords.forEach(([tx, ty], i) => {
+        const body = palette[i];
+        rect(ctx, tx, ty, tSz, tSz, body);
+        rect(ctx, tx, ty, tSz, 1, '#ee9f73');
+        rect(ctx, tx, ty, 1, tSz, '#e69468');
+        rect(ctx, tx, ty + tSz - 1, tSz, 1, '#8b3e1f');
+        rect(ctx, tx + tSz - 1, ty, 1, tSz, '#8b3e1f');
+        px(ctx, tx + tSz - 1, ty + tSz - 1, '#682b13');
+        // Hand-fired kiln glaze specular glint
+        rect(ctx, tx + 2, ty + 2, 5, 1, '#f7bfa0');
+        rect(ctx, tx + 2, ty + 3, 2, 1, '#f3b28e');
+        px(ctx, tx + 8, ty + 8, '#a84f29');
+      });
       return true;
     }
 
     case ITEM_IDS.MODERN_STEEL_GIRDER: {
-      // Standalone bolted structural I-beam / steel girder block
-      rect(ctx, 0, 0, 30, 30, out);
-      // Recessed dark steel interior bay
-      rect(ctx, 1, 1, 28, 28, '#334155');
-      // Diagonal truss webbing inside bay
-      for (let i = 0; i < 18; i++) {
-        rect(ctx, 5 + i, 6 + i, 2, 1, '#475569');
-        rect(ctx, 23 - i, 6 + i, 2, 1, '#475569');
+      // Sculpted structural bolted I-beam girder with recessed cross-bracing & specular rivets
+      if (!seamless) {
+        const outLit = selectOutlineColor('#64748b', true, out);
+        const outDark = selectOutlineColor('#334155', false, out);
+        rect(ctx, 0, 0, 30, 30, outDark);
+        rect(ctx, 0, 0, 29, 1, outLit);
+        rect(ctx, 0, 0, 1, 29, outLit);
       }
-      // Heavy top & bottom flanges
-      rect(ctx, 1, 1, 28, 5, '#64748b');
-      rect(ctx, 1, 1, 28, 1, '#cbd5e1');
-      rect(ctx, 1, 5, 28, 1, '#1e293b');
-      rect(ctx, 1, 24, 28, 5, '#64748b');
-      rect(ctx, 1, 24, 28, 1, '#94a3b8');
-      rect(ctx, 1, 28, 28, 1, '#1e293b');
-      // Heavy left & right vertical gussets
-      rect(ctx, 1, 6, 4, 18, '#64748b');
-      rect(ctx, 1, 6, 1, 18, '#cbd5e1');
-      rect(ctx, 4, 6, 1, 18, '#1e293b');
-      rect(ctx, 25, 6, 4, 18, '#64748b');
-      rect(ctx, 25, 6, 1, 18, '#94a3b8');
-      rect(ctx, 28, 6, 1, 18, '#1e293b');
-      // Rivet bolts along flanges
+      const x0 = seamless ? 0 : 1;
+      const w0 = seamless ? 30 : 28;
+      // Deep recessed gunmetal interior cavity
+      rect(ctx, x0, x0, w0, w0, '#263244');
+      rect(ctx, 5, 6, 20, 18, '#1e293b');
+      // Sculpted diagonal X-truss struts with sunlit top edge & dark underside
+      for (let i = 0; i < 18; i++) {
+        rect(ctx, 5 + i, 6 + i, 2, 1, '#4f6078');
+        px(ctx, 5 + i, 5 + i, '#7c8fa8');
+        rect(ctx, 23 - i, 6 + i, 2, 1, '#435368');
+      }
+      // Heavy top & bottom I-beam flanges
+      rect(ctx, x0, x0, w0, seamless ? 6 : 5, '#687990');
+      rect(ctx, x0, x0, w0, 1, seamless ? '#94a6bd' : '#dce5f0');
+      rect(ctx, x0, x0 + 1, w0, 1, '#94a6bd');
+      rect(ctx, x0, 5, w0, 1, '#1a2332');
+      rect(ctx, x0, 24, w0, seamless ? 6 : 5, '#5c6c82');
+      rect(ctx, x0, 24, w0, 1, '#a3b3c7');
+      if (!seamless) rect(ctx, x0, 28, w0, 1, '#1a2332');
+      // Heavy vertical side gussets (inner steel ribs only when framed; centered gussets when seamless)
+      if (!seamless) {
+        rect(ctx, 1, 6, 4, 18, '#64758c');
+        rect(ctx, 1, 6, 1, 18, '#cbd5e1');
+        rect(ctx, 4, 6, 1, 18, '#1a2332');
+        rect(ctx, 25, 6, 4, 18, '#55657a');
+        rect(ctx, 25, 6, 1, 18, '#8fa1b8');
+        rect(ctx, 28, 6, 1, 18, '#1a2332');
+      } else {
+        rect(ctx, 0, 6, 3, 18, '#5e6f86');
+        rect(ctx, 27, 6, 3, 18, '#5e6f86');
+        rect(ctx, 3, 6, 1, 18, '#1a2332');
+        rect(ctx, 26, 6, 1, 18, '#1a2332');
+      }
+      // Forged domed rivet bolts
       for (const rx of [3, 9, 15, 21, 26]) {
-        px(ctx, rx, 3, '#e2e8f0');
+        px(ctx, rx, 3, '#f1f5f9');
         px(ctx, rx + 1, 3, '#1e293b');
         px(ctx, rx, 26, '#e2e8f0');
         px(ctx, rx + 1, 26, '#1e293b');
@@ -381,179 +609,226 @@ export function drawModernStructuralTile30(
     }
 
     case ITEM_IDS.MODERN_CORRUGATED_ZINC: {
-      // Galvanized vertical wave-ribbed sheet metal
-      rect(ctx, 0, 0, 30, 30, out);
-      for (let x = 1; x < 29; x++) {
-        const phase = (x - 1) % 4;
-        const col =
-          phase === 0 ? '#cbd5e1' : phase === 1 ? '#94a3b8' : phase === 2 ? '#64748b' : '#475569';
-        rect(ctx, x, 1, 1, 28, col);
+      // Galvanized fluted sheet metal with crisp cylindrical crest speculars & fastener rows
+      if (!seamless) {
+        const outLit = selectOutlineColor('#94a3b8', true, out);
+        const outDark = selectOutlineColor('#475569', false, out);
+        rect(ctx, 0, 0, 30, 30, outDark);
+        rect(ctx, 0, 0, 29, 1, outLit);
+        rect(ctx, 0, 0, 1, 29, outLit);
       }
-      // Subtle top rim sheen + bottom shadow
-      rect(ctx, 1, 1, 28, 1, '#e2e8f0');
-      rect(ctx, 1, 28, 28, 1, '#334155');
-      // Fastener screw rows
+      const phaseOffset = !seamless && v % 2 === 1 ? 2 : 0;
+      const sx0 = seamless ? 0 : 1;
+      const sx1 = seamless ? 30 : 29;
+      for (let x = sx0; x < sx1; x++) {
+        const phase = (x - sx0 + phaseOffset) % (seamless ? 5 : 4);
+        const col = seamless
+          ? phase === 0 ? '#d4dee9' : phase === 1 ? '#a4b2c4' : phase === 2 ? '#78889d' : phase === 3 ? '#4c5b70' : '#8a99ad'
+          : phase === 0 ? '#d4dee9' : phase === 1 ? '#9ba9bc' : phase === 2 ? '#68778c' : '#445265';
+        rect(ctx, x, seamless ? 0 : 1, 1, seamless ? 30 : 28, col);
+      }
+      if (!seamless) {
+        // Sunlit top cut lip + cool bottom shadow shelf
+        rect(ctx, 1, 1, 28, 1, '#eef3f8');
+        rect(ctx, 1, 2, 28, 1, '#b8c5d4');
+        rect(ctx, 1, 27, 28, 1, '#4c5a6e');
+        rect(ctx, 1, 28, 28, 1, '#2b3646');
+      }
+      // Hex washer screws along mounting purlins
       for (const ry of [5, 24]) {
         for (const rx of [5, 13, 21]) {
           px(ctx, rx, ry, '#f8fafc');
           px(ctx, rx + 1, ry, '#1e293b');
+          px(ctx, rx, ry + 1, '#475569');
         }
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_CORTEN_PLATE: {
-      // Standalone weathered oxidized rust-patina architectural steel plate with corner bolts
-      frameBlock30(ctx, '#9a4927', '#c96b3d', '#5c2814', out);
-      // Inner recessed weld frame
-      rect(ctx, 3, 3, 24, 1, '#7c361a');
-      rect(ctx, 3, 26, 24, 1, '#b4582e');
-      rect(ctx, 3, 3, 1, 24, '#7c361a');
-      rect(ctx, 26, 3, 1, 24, '#b4582e');
-      // Organic oxidized rust streaks
-      const rand = prng(1152);
-      for (let i = 0; i < 42; i++) {
+      // Architectural weathered Corten steel plate with deep recessed weld frame & oxidized patina streaks
+      frameArchBlock30(ctx, '#9f4a26', '#d67847', '#5a2511', out, seamless);
+      // Recessed bevel weld panel
+      rect(ctx, 3, 3, 24, 1, '#713015');
+      rect(ctx, 3, 26, 24, 1, '#bf6033');
+      rect(ctx, 3, 3, 1, 24, '#713015');
+      rect(ctx, 26, 3, 1, 24, '#bf6033');
+      // Rich vertical rain-washed rust patina streaks
+      const rand = prng(11520 + v * 37);
+      for (let i = 0; i < 48; i++) {
         const sx = 4 + Math.floor(rand() * 22);
         const sy = 4 + Math.floor(rand() * 20);
-        rect(ctx, sx, sy, 1, 2 + Math.floor(rand() * 3), rand() > 0.5 ? '#7c3419' : '#c46233');
+        const h = 2 + Math.floor(rand() * 4);
+        const r = rand();
+        rect(ctx, sx, sy, 1, h, r < 0.38 ? '#763016' : r < 0.78 ? '#c96535' : '#de8450');
       }
-      // Corner hex bolts
+      // Heavy corner recessed hex bolts
       for (const [bx, by] of [
         [5, 5],
         [23, 5],
         [5, 23],
         [23, 23],
       ]) {
-        rect(ctx, bx, by, 2, 2, '#3b180b');
-        px(ctx, bx, by, '#eab08a');
+        rect(ctx, bx, by, 2, 2, '#3a1609');
+        px(ctx, bx, by, '#f0b690');
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_COPPER_CLADDING: {
-      // Brushed standing-seam copper panels with subtle verdigris patina accents
-      frameBlock30(ctx, '#c87346', '#ebb08a', '#7e3f22', out);
-      // Vertical standing seams
+      // Standing-seam architectural copper panels with satin brushed luster & natural verdigris accents
+      frameArchBlock30(ctx, '#cc7445', '#f2ba92', '#7a3c1f', out, seamless);
+      // Standing vertical fold ribs with lit shoulder + dark crease
       for (const sx of [10, 20]) {
-        rect(ctx, sx, 1, 1, 28, '#6b3218');
-        rect(ctx, sx + 1, 1, 1, 28, '#e6a073');
+        rect(ctx, sx - 1, seamless ? 0 : 1, 1, seamless ? 30 : 28, '#984e2b');
+        rect(ctx, sx, seamless ? 0 : 1, 1, seamless ? 30 : 28, '#5e2b14');
+        rect(ctx, sx + 1, seamless ? 0 : 1, 1, seamless ? 30 : 28, '#f0b084');
       }
-      // Horizontal brushed metallic sheen
-      rect(ctx, 2, 6, 8, 1, '#dfa076');
-      rect(ctx, 12, 13, 8, 1, '#dfa076');
-      rect(ctx, 22, 19, 6, 1, '#dfa076');
-      // Subtle verdigris patina along seam edges
-      px(ctx, 9, 4, '#5eead4');
-      px(ctx, 9, 5, '#2dd4bf');
-      px(ctx, 19, 17, '#5eead4');
-      px(ctx, 19, 18, '#2dd4bf');
-      px(ctx, 9, 24, '#2dd4bf');
-      px(ctx, 21, 26, '#5eead4');
+      // Brushed horizontal sheen bands
+      const bandShift = v * 2;
+      rect(ctx, 2, 5 + (bandShift % 5), 7, 1, '#e6a67b');
+      rect(ctx, 12, 12 + (bandShift % 4), 7, 1, '#e6a67b');
+      rect(ctx, 22, 18 + (bandShift % 5), 6, 1, '#e6a67b');
+      // Subtle turquoise verdigris patina creeping along standing seams
+      const patinas: Array<[number, number]> = [
+        [9, 4 + v],
+        [9, 23 - v],
+        [19, 15 + v],
+        [21, 7 + v],
+      ];
+      for (const [px0, py0] of patinas) {
+        px(ctx, px0, py0, '#5eead4');
+        px(ctx, px0, py0 + 1, '#2dd4bf');
+      }
       return true;
     }
 
     case ITEM_IDS.MODERN_REBAR_CONCRETE: {
-      // Standalone reinforced bunker-grade concrete module with dark steel edge caps
-      rect(ctx, 0, 0, 30, 30, out);
-      rect(ctx, 1, 1, 28, 28, '#717882');
-      // Chamfered dark steel edge bands on all 4 corners/edges
-      rect(ctx, 1, 1, 28, 3, '#3b424d');
-      rect(ctx, 1, 26, 28, 3, '#3b424d');
-      rect(ctx, 1, 1, 3, 28, '#3b424d');
-      rect(ctx, 26, 1, 3, 28, '#3b424d');
-      // Steel edge bevels
-      rect(ctx, 1, 1, 28, 1, '#9ca3af');
-      rect(ctx, 1, 1, 1, 28, '#9ca3af');
-      rect(ctx, 1, 28, 28, 1, '#1f242b');
-      rect(ctx, 28, 1, 1, 28, '#1f242b');
-      // Concrete inner chamfer
-      rect(ctx, 4, 4, 22, 1, '#9ca3af');
-      rect(ctx, 4, 4, 1, 22, '#9ca3af');
-      rect(ctx, 4, 25, 22, 1, '#4b5563');
-      rect(ctx, 25, 4, 1, 22, '#4b5563');
-      // Exposed recessed rebar window slot in center
-      rect(ctx, 10, 11, 10, 8, '#2b3038');
-      rect(ctx, 11, 13, 8, 1, '#9ca3af');
-      rect(ctx, 11, 16, 8, 1, '#9ca3af');
-      rect(ctx, 13, 12, 1, 6, '#6b7280');
-      rect(ctx, 16, 12, 1, 6, '#6b7280');
-      addMicroSpeckle(ctx, 1154, 30, '#8d96a2', '#565d67', 5);
+      // Bunker-grade reinforced concrete block with chamfered steel armor collar & recessed rebar lattice
+      if (!seamless) {
+        const outLit = selectOutlineColor('#64748b', true, out);
+        const outDark = selectOutlineColor('#1e293b', false, out);
+        rect(ctx, 0, 0, 30, 30, outDark);
+        rect(ctx, 0, 0, 29, 1, outLit);
+        rect(ctx, 0, 0, 1, 29, outLit);
+        rect(ctx, 1, 1, 28, 28, '#737c88');
+
+        // Armored dark-steel perimeter chassis
+        rect(ctx, 1, 1, 28, 3, '#3b4452');
+        rect(ctx, 1, 26, 28, 3, '#313946');
+        rect(ctx, 1, 1, 3, 28, '#3b4452');
+        rect(ctx, 26, 1, 3, 28, '#313946');
+        rect(ctx, 1, 1, 28, 1, '#a7b2c2');
+        rect(ctx, 1, 1, 1, 28, '#a7b2c2');
+        rect(ctx, 1, 28, 28, 1, '#1a2029');
+        rect(ctx, 28, 1, 1, 28, '#1a2029');
+
+        // Concrete inner beveled face
+        rect(ctx, 4, 4, 22, 1, '#a3adb9');
+        rect(ctx, 4, 4, 1, 22, '#a3adb9');
+        rect(ctx, 4, 25, 22, 1, '#4b5563');
+        rect(ctx, 25, 4, 1, 22, '#4b5563');
+      } else {
+        rect(ctx, 0, 0, 30, 30, '#737c88');
+      }
+      addArchitecturalSpeckle(ctx, 1154, 34, '#929ca8', '#545d69', seamless ? 2 : 5);
+
+      // Deep shadowed recessed rebar inspection bay
+      rect(ctx, 9, 10, 12, 10, '#1e242d');
+      rect(ctx, 10, 11, 10, 8, '#2b323d');
+      rect(ctx, 10, 13, 10, 1, '#b6c0ce');
+      rect(ctx, 10, 16, 10, 1, '#9ca6b5');
+      rect(ctx, 13, 11, 1, 8, '#7c8696');
+      rect(ctx, 16, 11, 1, 8, '#7c8696');
+      px(ctx, 13, 13, '#e2e8f0');
+      px(ctx, 16, 13, '#e2e8f0');
       return true;
     }
 
     case ITEM_IDS.MODERN_ASPHALT_PAVING: {
-      // Compacted dark bitumen tarmac speckled with fine granite aggregate
-      frameBlock30(ctx, '#374151', '#4b5563', '#1f2937', out);
-      addMicroSpeckle(ctx, 1155, 110, '#6b7280', '#1f2937', 2);
-      // A few bright quartz-granite flecks
-      const rand = prng(11559);
-      for (let i = 0; i < 16; i++) {
-        px(ctx, 2 + Math.floor(rand() * 26), 2 + Math.floor(rand() * 26), '#9ca3af');
+      // Compacted dark bitumen tarmac with crisp micro-granite aggregate & subtle wear variation
+      frameArchBlock30(ctx, '#38414f', '#525e70', '#1d2430', out, seamless);
+      addArchitecturalSpeckle(ctx, 11550 + v * 73, 118, '#667385', '#1f2633', 2);
+      const rand = prng(11559 + v * 97);
+      for (let i = 0; i < 18; i++) {
+        px(ctx, 2 + Math.floor(rand() * 26), 2 + Math.floor(rand() * 26), '#9ca8b8');
+      }
+      if (v === 2) {
+        // Subtle tar-sealed hairline crack
+        for (let i = 0; i < 7; i++) {
+          px(ctx, 7 + i, 12 + (i >> 1), '#151b24');
+        }
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_SUBWAY_CERAMIC: {
-      // Glossy white beveled subway ceramic tiles set in clean slate grout
-      drawBrickCourses(
+      // Glossy beveled white subway ceramic tiles with cool slate grout & clean glaze glints
+      drawCraftedMasonry30(
         ctx,
         out,
         '#94a3b8',
-        ['#f8fafc', '#f1f5f9', '#e2e8f0'],
+        '#64748b',
+        ['#f8fafc', '#f1f5f9', '#edf2f7', '#e8eef5'],
         '#ffffff',
-        '#cbd5e1',
+        '#bcc9d9',
         7,
         1156,
-        true
+        true,
+        v,
+        seamless
       );
       return true;
     }
 
     case ITEM_IDS.MODERN_TERRAZZO_SLAB: {
-      // Polished pale cream composite inlaid with colourful multi-mineral chips
-      frameBlock30(ctx, '#e5e0d5', '#f5f2eb', '#b8b0a1', out);
-      const chips: Array<[number, number, number, number, string]> = [
-        [4, 4, 3, 2, '#c8683c'],
-        [10, 5, 2, 2, '#475569'],
-        [17, 4, 3, 2, '#d97706'],
-        [23, 6, 2, 3, '#64748b'],
-        [5, 11, 2, 2, '#334155'],
-        [12, 10, 3, 2, '#b45309'],
-        [20, 12, 2, 2, '#0f766e'],
-        [25, 14, 2, 2, '#c8683c'],
-        [4, 18, 3, 2, '#64748b'],
-        [11, 17, 2, 3, '#c8683c'],
-        [17, 19, 3, 2, '#334155'],
-        [23, 21, 3, 2, '#d97706'],
-        [6, 24, 2, 2, '#0f766e'],
-        [14, 24, 3, 2, '#475569'],
-        [21, 25, 2, 2, '#b45309'],
-      ];
-      for (const [cx, cy, cw, ch, col] of chips) {
+      // Polished warm-ivory Venetian terrazzo inlaid with multi-mineral faceted stone chips
+      frameArchBlock30(ctx, '#e8e2d7', '#fbf9f4', '#b6ae9e', out, seamless);
+      const chipColors = ['#c8683c', '#475569', '#d97706', '#0f766e', '#334155', '#b45309'];
+      const rand = prng(11570 + v * 89);
+      for (let i = 0; i < 18; i++) {
+        const cx = 3 + Math.floor(rand() * 22);
+        const cy = 3 + Math.floor(rand() * 22);
+        const cw = 2 + Math.floor(rand() * 2);
+        const ch = 2 + Math.floor(rand() * 2);
+        const col = chipColors[Math.floor(rand() * chipColors.length)];
         rect(ctx, cx, cy, cw, ch, col);
+        px(ctx, cx, cy, hueShiftHex(col, 6, -0.04, 0.14));
       }
-      addMicroSpeckle(ctx, 1157, 24, '#f8f6f0', '#cfc8ba', 2);
+      addArchitecturalSpeckle(ctx, 11579 + v * 29, 28, '#faf7f0', '#cfc8ba', 2);
+      if (!seamless) {
+        rect(ctx, 3, 3, 5, 1, '#ffffff');
+      }
       return true;
     }
 
     case ITEM_IDS.MODERN_CURTAIN_GLASS: {
-      // Seamless blue-emerald architectural glass with slender anodized mullions
-      rect(ctx, 0, 0, 30, 30, '#1e3a5f');
-      // Clear tinted interior glass (semi-transparent so background shines through)
-      ctx.clearRect(2, 2, 26, 26);
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
-      ctx.fillRect(2, 2, 26, 26);
-      // Inner anodized mullion accent
-      rect(ctx, 1, 1, 28, 1, '#64748b');
-      rect(ctx, 1, 1, 1, 28, '#64748b');
-      rect(ctx, 1, 28, 28, 1, '#0f172a');
-      rect(ctx, 28, 1, 1, 28, '#0f172a');
-      // Diagonal architectural glass reflection streaks
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.65)';
-      for (let i = 0; i < 10; i++) {
-        ctx.fillRect(4 + i, 13 - i, 2, 1);
+      // Translucent architectural blue-emerald curtain glass with anodized mullions & diagonal reflection
+      if (seamless) {
+        ctx.clearRect(0, 0, 30, 30);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.fillRect(0, 0, 30, 30);
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+        for (let i = 0; i < 11; i++) {
+          ctx.fillRect(4 + i, 14 - i, 2, 1);
+        }
+        return true;
       }
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+      rect(ctx, 0, 0, 30, 30, '#1a3352');
+      ctx.clearRect(2, 2, 26, 26);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.fillRect(2, 2, 26, 26);
+      // Slender anodized aluminum inner frame
+      rect(ctx, 1, 1, 28, 1, '#7c93ad');
+      rect(ctx, 1, 1, 1, 28, '#7c93ad');
+      rect(ctx, 1, 28, 28, 1, '#0f1d30');
+      rect(ctx, 28, 1, 1, 28, '#0f1d30');
+      // Crisp sky reflection streaks
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.68)';
+      for (let i = 0; i < 11; i++) {
+        ctx.fillRect(4 + i, 14 - i, 2, 1);
+      }
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.38)';
       for (let i = 0; i < 9; i++) {
         ctx.fillRect(15 + i, 24 - i, 2, 1);
       }
@@ -561,26 +836,37 @@ export function drawModernStructuralTile30(
     }
 
     case ITEM_IDS.MODERN_HAZARD_CURB: {
-      // Standalone loading-dock precast hazard bumper with amber & charcoal chevrons
-      rect(ctx, 0, 0, 30, 30, out);
-      // Top concrete deck cap
-      rect(ctx, 1, 1, 28, 6, '#94a3b8');
-      rect(ctx, 1, 1, 28, 1, '#cbd5e1');
-      rect(ctx, 1, 6, 28, 1, '#475569');
-      // Bottom concrete foot
-      rect(ctx, 1, 23, 28, 6, '#64748b');
-      rect(ctx, 1, 23, 28, 1, '#94a3b8');
-      rect(ctx, 1, 28, 28, 1, '#334155');
-      // Center diagonal hazard band (y: 7..22)
+      // Sculpted precast concrete safety bumper with high-contrast amber/charcoal chevron band
+      const outLit = selectOutlineColor('#94a3b8', true, out);
+      const outDark = selectOutlineColor('#1e293b', false, out);
+      const sx = seamless ? 0 : 1;
+      const sw = seamless ? 30 : 28;
+      if (!seamless) {
+        rect(ctx, 0, 0, 30, 30, outDark);
+        rect(ctx, 0, 0, 29, 1, outLit);
+        rect(ctx, 0, 0, 1, 29, outLit);
+      } else {
+        rect(ctx, 0, 0, 30, 30, '#475569');
+      }
+      // Top precast deck cap
+      rect(ctx, sx, seamless ? 0 : 1, sw, seamless ? 7 : 6, '#94a3b8');
+      if (!seamless) rect(ctx, sx, 1, sw, 1, '#dce5f0');
+      rect(ctx, sx, 6, sw, 1, '#475569');
+      // Bottom concrete plinth
+      rect(ctx, sx, 23, sw, seamless ? 7 : 6, '#64748b');
+      rect(ctx, sx, 23, sw, 1, '#94a3b8');
+      if (!seamless) rect(ctx, sx, 28, sw, 1, '#293548');
+      // Diagonal safety chevron strip (period 8; use x0%30 aligned cleanly)
       for (let y = 7; y < 23; y++) {
-        for (let x = 1; x < 29; x++) {
+        for (let x = sx; x < sx + sw; x++) {
           const stripe = ((x + y) >> 2) % 2 === 0;
-          px(ctx, x, y, stripe ? '#eab308' : '#1e293b');
+          px(ctx, x, y, stripe ? '#eab308' : '#1b2434');
         }
       }
-      // Subtle specular strip across amber chevrons
-      for (let x = 1; x < 29; x++) {
+      // Sunlit specular ridge along upper chevron shoulder & underside shadow
+      for (let x = sx; x < sx + sw; x++) {
         if (((x + 8) >> 2) % 2 === 0) px(ctx, x, 8, '#fef08a');
+        if (((x + 21) >> 2) % 2 === 0) px(ctx, x, 21, '#b45309');
       }
       return true;
     }
@@ -589,127 +875,154 @@ export function drawModernStructuralTile30(
     // 10 MODERN ARCHITECTURAL BACKGROUND WALLS (1160..1169)
     // =========================================================================
     case ITEM_IDS.MODERN_PLASTER_WALL: {
-      // Warm alabaster hand-troweled minimalist plaster backdrop
-      rect(ctx, 0, 0, 30, 30, '#ded8cc');
-      // Subtle architectural baseboard / trowel texture lines
-      rect(ctx, 0, 0, 30, 1, '#eae5db');
-      rect(ctx, 0, 29, 30, 1, '#c5beb0');
-      addMicroSpeckle(ctx, 1160, 46, '#ede8df', '#cdc6b8', 1);
+      // Recessed warm alabaster Venetian plaster wall with delicate trowel arcs
+      rect(ctx, 0, 0, 30, 30, '#d8d2c6');
+      if (!seamless) {
+        rect(ctx, 0, 0, 30, 1, '#e6e0d5');
+        rect(ctx, 0, 29, 30, 1, '#bfb8aa');
+      }
+      // Subtle trowel sweep strokes per variant
+      const sy = 6 + v * 5;
+      rect(ctx, 3 + v * 2, sy, 12, 1, '#e4dfd4');
+      rect(ctx, 10 - v, sy + 1, 10, 1, '#ccc5b7');
+      addArchitecturalSpeckle(ctx, 11600 + v * 41, 52, '#eae5db', '#c5beb0', 2);
       return true;
     }
 
     case ITEM_IDS.MODERN_LOFT_BRICK_WALL: {
-      // Muted weathered terracotta loft brickwork (edge-to-edge tiling)
-      drawBrickCourses(
+      // Recessed weathered loft brickwork (edge-to-edge tiling with deep mortar shadow)
+      drawCraftedMasonry30(
         ctx,
         out,
-        '#c4b8ae',
-        ['#9e5344', '#8f493b', '#aa5d4d'],
-        '#b86d5d',
-        '#6b342a',
+        '#bdb1a6',
+        '#91857a',
+        ['#995142', '#8a4638', '#a65c4c', '#824034'],
+        '#b86d5c',
+        '#622e24',
         6,
         1161,
-        false
+        false,
+        v,
+        seamless
       );
       return true;
     }
 
     case ITEM_IDS.MODERN_CONCRETE_WALL: {
-      // Board-formed architectural concrete panel wall
-      rect(ctx, 0, 0, 30, 30, '#7c8694');
+      // Recessed board-formed architectural concrete wall with tie-rod dimples
+      rect(ctx, 0, 0, 30, 30, '#788290');
+      const vJoint = seamless ? 14 : [14, 9, 20, 14][v];
       for (const y of [0, 10, 20]) {
-        rect(ctx, 0, y, 30, 1, '#586270');
-        rect(ctx, 0, y + 1, 30, 1, '#929ca9');
+        rect(ctx, 0, y, 30, 1, '#525c6b');
+        rect(ctx, 0, y + 1, 30, 1, '#8f99a7');
       }
-      rect(ctx, 14, 0, 1, 30, '#586270');
-      // Subtle tie holes
+      rect(ctx, vJoint, 0, 1, 30, '#525c6b');
+      rect(ctx, vJoint + 1, 0, 1, 30, '#8d97a6');
       for (const [tx, ty] of [
-        [6, 5],
+        [5, 5],
         [22, 5],
-        [6, 15],
+        [5, 15],
         [22, 15],
-        [6, 25],
+        [5, 25],
         [22, 25],
       ]) {
-        rect(ctx, tx, ty, 2, 2, '#47505c');
+        rect(ctx, tx, ty, 2, 2, '#434c59');
+        px(ctx, tx + 1, ty + 1, '#929ca9');
       }
-      addMicroSpeckle(ctx, 1162, 36, '#939daa', '#636d7b', 1);
+      addArchitecturalSpeckle(ctx, 11620 + v * 37, 40, '#909aa8', '#606a78', 2);
       return true;
     }
 
     case ITEM_IDS.MODERN_CEDAR_SLAT_WALL: {
-      // Vertical warm acoustic cedar slats over dark charcoal felt
-      rect(ctx, 0, 0, 30, 30, '#1f2329');
+      // Vertical acoustic warm cedar slats over recessed charcoal acoustic felt
+      rect(ctx, 0, 0, 30, 30, '#1b1f26');
       for (let x = 1; x < 30; x += 5) {
-        rect(ctx, x, 0, 3, 30, '#b57b4a');
-        rect(ctx, x, 0, 1, 30, '#d49d6c');
-        rect(ctx, x + 2, 0, 1, 30, '#85552e');
+        rect(ctx, x, 0, 3, 30, '#b27746');
+        rect(ctx, x, 0, 1, 30, '#d69e6b');
+        rect(ctx, x + 2, 0, 1, 30, '#7d4e28');
       }
-      // Subtle vertical wood grain notches
-      const rand = prng(1163);
-      for (let i = 0; i < 18; i++) {
+      // Subtle acoustic woodgrain notches & horizontal butt seam on variant 2
+      const rand = prng(11630 + v * 53);
+      for (let i = 0; i < 20; i++) {
         const slat = Math.floor(rand() * 6);
         const y = Math.floor(rand() * 27);
-        rect(ctx, 1 + slat * 5 + 1, y, 1, 3, '#9a6539');
+        rect(ctx, 1 + slat * 5 + 1, y, 1, 3, rand() > 0.5 ? '#966135' : '#c68c59');
+      }
+      if (v === 1 || v === 3) {
+        const slat = v === 1 ? 2 : 4;
+        rect(ctx, 1 + slat * 5, 14, 3, 1, '#613a1c');
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_SLATE_TILE_WALL: {
-      // Stacked cleft blue-charcoal slate stone wall
-      rect(ctx, 0, 0, 30, 30, '#273140');
-      const courses: Array<[number, number, number, string]> = [
+      // Stacked cleft blue-charcoal ledger slate wall with stepped depth shadows
+      rect(ctx, 0, 0, 30, 30, '#1f2836');
+      const shift = seamless ? 0 : v * 4;
+      const baseCourses: Array<[number, number, number, string]> = [
         [0, 0, 14, '#475569'],
-        [15, 0, 15, '#3b485b'],
-        [0, 6, 9, '#3e4c60'],
+        [15, 0, 15, '#3a475a'],
+        [0, 6, 9, '#3d4b5f'],
         [10, 6, 13, '#4f5e73'],
-        [24, 6, 6, '#435165'],
-        [0, 12, 18, '#465468'],
-        [19, 12, 11, '#394658'],
-        [0, 18, 11, '#4d5c70'],
-        [12, 18, 12, '#3d4b5e'],
-        [25, 18, 5, '#475569'],
-        [0, 24, 16, '#3c495c'],
+        [24, 6, 6, '#414f63'],
+        [0, 12, 18, '#455367'],
+        [19, 12, 11, '#374456'],
+        [0, 18, 11, '#4c5b6f'],
+        [12, 18, 12, '#3c4a5d'],
+        [25, 18, 5, '#465468'],
+        [0, 24, 16, '#3a475a'],
         [17, 24, 13, '#4b5a6e'],
       ];
-      for (const [cx, cy, cw, col] of courses) {
-        rect(ctx, cx, cy, cw, 5, col);
-        rect(ctx, cx, cy, cw, 1, '#64748b');
-        rect(ctx, cx, cy + 4, cw, 1, '#1e2733');
+      for (const [cx0, cy, cw, col] of baseCourses) {
+        const cx = (cx0 + shift) % 30;
+        const w1 = Math.min(cw, 30 - cx);
+        rect(ctx, cx, cy, w1, 5, col);
+        rect(ctx, cx, cy, w1, 1, '#69798f');
+        rect(ctx, cx, cy + 4, w1, 1, '#1c2430');
+        if (w1 < cw) {
+          const w2 = cw - w1;
+          rect(ctx, 0, cy, w2, 5, col);
+          rect(ctx, 0, cy, w2, 1, '#69798f');
+          rect(ctx, 0, cy + 4, w2, 1, '#1c2430');
+        }
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_RIBBED_METAL_WALL: {
-      // Fluted anodized steel sheet-metal siding wall
+      // Fluted anodized architectural steel wall siding with crisp specular ribs
       for (let x = 0; x < 30; x++) {
         const p = x % 5;
         const col =
-          p === 0 ? '#9ca3af' : p === 1 ? '#6b7280' : p === 2 ? '#525864' : p === 3 ? '#3f4550' : '#7a828f';
+          p === 0 ? '#a1aab7' : p === 1 ? '#6e7785' : p === 2 ? '#505865' : p === 3 ? '#3b424e' : '#7d8694';
         rect(ctx, x, 0, 1, 30, col);
       }
-      // Subtle horizontal seam
-      rect(ctx, 0, 15, 30, 1, '#373d47');
+      const seamY = seamless ? 15 : [15, 10, 20, 15][v];
+      rect(ctx, 0, seamY, 30, 1, '#2c323d');
+      rect(ctx, 0, seamY + 1, 30, 1, '#949eab');
       return true;
     }
 
     case ITEM_IDS.MODERN_FROSTED_GLASS_WALL: {
-      // Translucent etched studio partition glass with graphite aluminum grid
-      rect(ctx, 0, 0, 30, 30, '#475569');
-      // Four frosted panes
+      // Translucent sandblasted studio partition grid with graphite aluminum mullions
+      rect(ctx, 0, 0, 30, 30, '#445266');
+      if (!seamless) {
+        rect(ctx, 0, 0, 30, 1, '#64748b');
+        rect(ctx, 0, 0, 1, 30, '#64748b');
+      }
       const panes: Array<[number, number]> = [
         [1, 1],
         [16, 1],
         [1, 16],
         [16, 16],
       ];
+      const glintShift = v % 2;
       for (const [px0, py0] of panes) {
-        rect(ctx, px0, py0, 13, 13, '#bae6fd');
-        rect(ctx, px0, py0, 13, 2, '#e0f2fe');
-        rect(ctx, px0, py0 + 11, 13, 2, '#93c5fd');
-        // Soft frosted diagonal sheen
+        rect(ctx, px0, py0, 13, 13, '#b8e3fb');
+        rect(ctx, px0, py0, 13, 2, '#dff2fe');
+        rect(ctx, px0, py0 + 11, 13, 2, '#8fc1f6');
         for (let i = 0; i < 6; i++) {
-          rect(ctx, px0 + 2 + i, py0 + 8 - i, 2, 1, '#f0f9ff');
+          rect(ctx, px0 + 2 + i + glintShift, py0 + 8 - i, 2, 1, '#f2faff');
         }
       }
       return true;
@@ -717,19 +1030,20 @@ export function drawModernStructuralTile30(
 
     case ITEM_IDS.MODERN_PARQUET_WALL: {
       // Warm inlaid chevron herringbone hardwood paneling
-      rect(ctx, 0, 0, 30, 30, '#784c27');
+      rect(ctx, 0, 0, 30, 30, '#734824');
+      const yOff = seamless ? 0 : v * 2;
       for (let y = 0; y < 30; y++) {
         for (let x = 0; x < 30; x++) {
           const colGroup = Math.floor(x / 6);
           const localX = x % 6;
           const dir = colGroup % 2 === 0 ? localX : 5 - localX;
-          const stripe = (y + dir) % 6;
+          const stripe = (y + yOff + dir) % 6;
           if (stripe === 0 || localX === 0) {
-            px(ctx, x, y, '#6b4220');
+            px(ctx, x, y, '#633c1c');
           } else if (stripe === 1) {
-            px(ctx, x, y, colGroup % 2 === 0 ? '#d4a370' : '#c6925e');
+            px(ctx, x, y, colGroup % 2 === 0 ? '#d8a773' : '#c7935e');
           } else {
-            px(ctx, x, y, colGroup % 2 === 0 ? '#b6804d' : '#a47040');
+            px(ctx, x, y, colGroup % 2 === 0 ? '#b7814e' : '#a36e3e');
           }
         }
       }
@@ -737,51 +1051,58 @@ export function drawModernStructuralTile30(
     }
 
     case ITEM_IDS.MODERN_SAGE_TILE_WALL: {
-      // Soft celadon-sage ceramic square mosaic tiles with crisp pale grout
-      rect(ctx, 0, 0, 30, 30, '#dce5e2');
-      const shades = ['#84a59d', '#7a9c94', '#8eb0a8', '#75968e'];
-      const rand = prng(1168);
+      // Celadon-sage glazed ceramic mosaic tiles with crisp cream grout & soft glaze variation
+      rect(ctx, 0, 0, 30, 30, '#dae3e0');
+      const shades = ['#82a49c', '#779a92', '#8db0a8', '#71938b'];
+      const rand = prng(11680 + v * 61);
       for (let ty = 0; ty < 30; ty += 6) {
         for (let tx = 0; tx < 30; tx += 6) {
           const base = shades[Math.floor(rand() * shades.length)];
           rect(ctx, tx, ty, 5, 5, base);
-          rect(ctx, tx, ty, 5, 1, '#a9c4bd');
-          rect(ctx, tx, ty + 4, 5, 1, '#5d7c74');
-          px(ctx, tx + 1, ty + 1, '#cbd9d5');
+          rect(ctx, tx, ty, 5, 1, '#abc6bf');
+          rect(ctx, tx, ty, 1, 5, '#9ebbb3');
+          rect(ctx, tx, ty + 4, 5, 1, '#58766e');
+          rect(ctx, tx + 4, ty, 1, 5, '#58766e');
+          px(ctx, tx + 1, ty + 1, '#d3e2de');
         }
       }
       return true;
     }
 
     case ITEM_IDS.MODERN_CONDUIT_WALL: {
-      // Dark industrial workshop wall with brushed copper and steel service pipes
-      rect(ctx, 0, 0, 30, 30, '#1e293b');
-      // Subtle steel panel backing
-      rect(ctx, 1, 1, 28, 28, '#283548');
-      rect(ctx, 15, 0, 1, 30, '#172030');
-      rect(ctx, 0, 15, 30, 1, '#172030');
-      // Horizontal brushed steel conduit pipe (top)
+      // Recessed industrial mechanical wall with brushed steel & copper service pipes + gauge box
+      if (seamless) {
+        rect(ctx, 0, 0, 30, 30, '#263346');
+      } else {
+        rect(ctx, 0, 0, 30, 30, '#1c2636');
+        rect(ctx, 1, 1, 28, 28, '#263346');
+      }
+      rect(ctx, 15, 0, 1, 30, '#161f2e');
+      rect(ctx, 0, 15, 30, 1, '#161f2e');
+      // Top horizontal steel conduit
       rect(ctx, 0, 5, 30, 4, '#64748b');
-      rect(ctx, 0, 5, 30, 1, '#cbd5e1');
-      rect(ctx, 0, 8, 30, 1, '#334155');
-      // Horizontal copper utility pipe (lower)
+      rect(ctx, 0, 5, 30, 1, '#d1dce8');
+      rect(ctx, 0, 8, 30, 1, '#2f3d52');
+      // Lower horizontal copper utility line
       rect(ctx, 0, 20, 30, 4, '#c86d3b');
-      rect(ctx, 0, 20, 30, 1, '#f0b18c');
-      rect(ctx, 0, 23, 30, 1, '#7c3818');
-      // Vertical steel junction conduit
-      rect(ctx, 21, 0, 4, 30, '#475569');
-      rect(ctx, 21, 0, 1, 30, '#94a3b8');
-      rect(ctx, 24, 0, 1, 30, '#1e293b');
-      // Pipe mounting brackets & junction bolts
-      for (const bx of [7, 15]) {
+      rect(ctx, 0, 20, 30, 1, '#f2b894');
+      rect(ctx, 0, 23, 30, 1, '#753415');
+      // Vertical steel riser conduit (locked in seamless mode so vertical runs stay continuous)
+      const riserX = seamless ? 21 : (v === 2 ? 7 : 21);
+      rect(ctx, riserX, 0, 4, 30, '#49586e');
+      rect(ctx, riserX, 0, 1, 30, '#9eb0c4');
+      rect(ctx, riserX + 3, 0, 1, 30, '#1a2332');
+      // Clamps & junction indicator box
+      for (const bx of [6, 15]) {
+        if (Math.abs(bx - riserX) < 3) continue;
         rect(ctx, bx, 4, 2, 6, '#334155');
         px(ctx, bx, 4, '#94a3b8');
         rect(ctx, bx, 19, 2, 6, '#334155');
         px(ctx, bx, 19, '#94a3b8');
       }
-      rect(ctx, 20, 12, 6, 5, '#334155');
-      rect(ctx, 21, 13, 4, 3, '#64748b');
-      px(ctx, 22, 14, '#f59e0b');
+      rect(ctx, riserX - 1, 12, 6, 5, '#334155');
+      rect(ctx, riserX, 13, 4, 3, '#64748b');
+      px(ctx, riserX + 1, 14, v % 2 === 0 ? '#f59e0b' : '#38bdf8');
       return true;
     }
 

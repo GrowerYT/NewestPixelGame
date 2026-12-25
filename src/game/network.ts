@@ -14,6 +14,7 @@ import type {
   MatteragenRecord,
   PlantedTree,
   SeedPotRecord,
+  TackleBoxRecord,
   VaultboxRecord,
   VendingMachineRecord,
   WorldLockRecord,
@@ -452,6 +453,7 @@ export interface TileActionPayloadMap {
     fishItemId?: number;
   };
   tackle_box_activate: Record<string, never>;
+  tackle_box_collect: Record<string, never>;
 }
 
 export type TileActionKind = keyof TileActionPayloadMap;
@@ -857,6 +859,7 @@ export type ServerMessage =
       seedPot?: SeedPotRecord | null;
       matteragenEngine?: MatteragenRecord | null;
       atmMachine?: AtmMachineRecord | null;
+      tackleBox?: TackleBoxRecord | null;
       vaultbox?: VaultboxRecord | null;
       displayBlock?: DisplayBlockRecord | null;
       guestbook?: GuestbookRecord | null;

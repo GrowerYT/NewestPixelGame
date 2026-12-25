@@ -10,6 +10,7 @@ import {
   SCENERY_THEME_SPECS,
 } from './catalog.ts';
 import { getMaterialForItem } from './audio.ts';
+import { RETIRED_ITEM_IDS } from './catalogRecipes.ts';
 import { getTileJoinMode, isRecessedBackgroundWall } from './textureOverrides.ts';
 import { classifyBackpackSlotCategory } from '../components/hud/inventoryCompartments.ts';
 import { computeSignatureEventEnvelope } from './sceneryThemeRenderers.ts';
@@ -24,7 +25,14 @@ import {
   TILE_SIZE,
 } from './constants.ts';
 import { createPlayerBody, getPlayerVisualBounds, stepPlayerPhysics } from './physics.ts';
-import { canBreakTile, playerOverlapsTile, tileIndex, tileIndexIn } from './rules.ts';
+import {
+  canBreakTile,
+  canPlaceTile,
+  getEntrancePortalAt,
+  playerOverlapsTile,
+  tileIndex,
+  tileIndexIn,
+} from './rules.ts';
 import {
   blocksJoystickBreakRay,
   buildTileRegistryContext,
@@ -41,71 +49,30 @@ test('tileRegistry identifies special blocks, smart interact priority, and conte
   world.displayBlocks ??= {};
   world.matteragenEngines ??= {};
 
-  // Stone Furnace in background
-  const fTx = 12;
-  const fTy = 18;
-  world.fg[tileIndexIn(world, fTx, fTy)] = ITEM_IDS.AIR;
-  world.bg[tileIndexIn(world, fTx, fTy)] = ITEM_IDS.STONE_FURNACE;
-  const furnaceCtx = buildTileRegistryContext(world, fTx, fTy, ITEM_IDS.FIST);
-  assert.equal(isRegistrySpecialBlock(furnaceCtx), true);
-  assert.equal(blocksJoystickBreakRay(furnaceCtx), true);
-  assert.equal(shouldSmartInteractOnTap(furnaceCtx), true);
-  assert.equal(shouldInspectOnBlockedBreak(furnaceCtx), true);
-  const furnaceAction = detectRegistrySmartContext(furnaceCtx);
-  assert.equal(furnaceAction?.label, 'Stone Furnace');
-  assert.equal(furnaceAction?.verb, 'Smelt');
+  // Retired legacy blocks (Stone Furnace, Ore Crusher, Fish Archive, Guestbook) must stay retired
+  for (const retiredId of [
+    ITEM_IDS.STONE_FURNACE,
+    ITEM_IDS.ORE_CRUSHER,
+    ITEM_IDS.FISH_ARCHIVE,
+    ITEM_IDS.GUESTBOOK,
+  ]) {
+    assert.equal(RETIRED_ITEM_IDS.has(retiredId), true, `Legacy item ${retiredId} should be retired`);
+  }
 
-  // Ore Crusher transitions: idle (breakable on fist tap) -> active (smart interact) -> ready (Collect badge)
-  const cTx = 14;
-  const cTy = 18;
-  world.fg[tileIndexIn(world, cTx, cTy)] = ITEM_IDS.ORE_CRUSHER;
-  const crusherIdleCtx = buildTileRegistryContext(world, cTx, cTy, ITEM_IDS.FIST);
-  assert.equal(isRegistrySpecialBlock(crusherIdleCtx), true);
-  assert.equal(shouldSmartInteractOnTap(crusherIdleCtx), false);
-  assert.equal(detectRegistrySmartContext(crusherIdleCtx)?.verb, 'Crush');
-
-  world.oreCrushers[`${cTx},${cTy}`] = {
-    x: cTx,
-    y: cTy,
-    ownerId: 'u1',
-    recipeId: 'copper',
-    batchQty: 1,
-    startedAt: 1000,
-    finishesAt: 2000,
-    readyOutputItemId: 0,
-    readyOutputQty: 0,
-  };
-  const crusherBusyCtx = buildTileRegistryContext(world, cTx, cTy, ITEM_IDS.FIST);
-  assert.equal(shouldSmartInteractOnTap(crusherBusyCtx), true);
-  assert.equal(detectRegistrySmartContext(crusherBusyCtx)?.verb, 'Inspect');
-
-  world.oreCrushers[`${cTx},${cTy}`].recipeId = null;
-  world.oreCrushers[`${cTx},${cTy}`].readyOutputItemId = ITEM_IDS.COPPER_FRAGMENT;
-  world.oreCrushers[`${cTx},${cTy}`].readyOutputQty = 4;
-  const crusherReadyCtx = buildTileRegistryContext(world, cTx, cTy, ITEM_IDS.FIST);
-  assert.equal(shouldSmartInteractOnTap(crusherReadyCtx), true);
-  const crusherReadyBadge = detectRegistrySmartContext(crusherReadyCtx);
-  assert.equal(crusherReadyBadge?.verb, 'Collect');
-  assert.equal(crusherReadyBadge?.tone, 'emerald');
-
-  // Background Fish Archive & Guestbook require AIR in foreground to smart-badge
+  // Active World Core & ATM Machine smart-interact / special-block checks
   const aTx = 16;
   const aTy = 18;
-  world.fg[tileIndexIn(world, aTx, aTy)] = ITEM_IDS.AIR;
-  world.bg[tileIndexIn(world, aTx, aTy)] = ITEM_IDS.FISH_ARCHIVE;
-  const archiveCtx = buildTileRegistryContext(world, aTx, aTy, ITEM_IDS.FIST);
-  assert.equal(isRegistrySpecialBlock(archiveCtx), true);
-  assert.equal(shouldSmartInteractOnTap(archiveCtx), true);
-  assert.equal(detectRegistrySmartContext(archiveCtx)?.label, 'Fish Archive');
+  world.fg[tileIndexIn(world, aTx, aTy)] = ITEM_IDS.WORLD_CORE;
+  const coreCtx = buildTileRegistryContext(world, aTx, aTy, ITEM_IDS.FIST);
+  assert.equal(isRegistrySpecialBlock(coreCtx), true);
+  assert.equal(blocksJoystickBreakRay(coreCtx), true);
 
   const gTx = 17;
   const gTy = 18;
-  world.fg[tileIndexIn(world, gTx, gTy)] = ITEM_IDS.AIR;
-  world.bg[tileIndexIn(world, gTx, gTy)] = ITEM_IDS.GUESTBOOK;
-  const guestbookCtx = buildTileRegistryContext(world, gTx, gTy, ITEM_IDS.FIST);
-  assert.equal(isRegistrySpecialBlock(guestbookCtx), true);
-  assert.equal(shouldInspectOnBlockedBreak(guestbookCtx), true);
-  assert.equal(detectRegistrySmartContext(guestbookCtx)?.label, 'Guestbook');
+  world.fg[tileIndexIn(world, gTx, gTy)] = ITEM_IDS.ATM_MACHINE;
+  const atmCtx = buildTileRegistryContext(world, gTx, gTy, ITEM_IDS.FIST);
+  assert.equal(isRegistrySpecialBlock(atmCtx), true);
+  assert.equal(blocksJoystickBreakRay(atmCtx), true);
 
   // Display block smart-interacts only when an item is displayed
   const dTx = 19;
@@ -379,8 +346,12 @@ test('30 Modern Processed Structural Blocks (1140..1159) and Background Walls (1
   ]);
 
   for (const id of foregroundIds) {
+    if (RETIRED_ITEM_IDS.has(id)) {
+      assert.equal(getItemDef(id), undefined, `Retired modern block ${id} must be pruned from CATALOG`);
+      continue;
+    }
     const def = getItemDef(id);
-    assert.ok(def, `Foreground modern block ${id} must exist in CATALOG`);
+    assert.ok(def, `Active foreground modern block ${id} must exist in CATALOG`);
     assert.equal(def.category, 'foreground');
     assert.equal(def.collision, 'solid');
     assert.equal(def.placeable, true);
@@ -405,8 +376,12 @@ test('30 Modern Processed Structural Blocks (1140..1159) and Background Walls (1
   assert.equal(getTileJoinMode(ITEM_IDS.MODERN_CURTAIN_GLASS, 'fg'), '4-way');
 
   for (const id of backgroundIds) {
+    if (RETIRED_ITEM_IDS.has(id)) {
+      assert.equal(getItemDef(id), undefined, `Retired modern wall ${id} must be pruned from CATALOG`);
+      continue;
+    }
     const def = getItemDef(id);
-    assert.ok(def, `Background modern wall ${id} must exist in CATALOG`);
+    assert.ok(def, `Active background modern wall ${id} must exist in CATALOG`);
     assert.equal(def.category, 'background');
     assert.equal(def.collision, 'none');
     assert.equal(def.placeable, true);
@@ -421,42 +396,73 @@ test('30 Modern Processed Structural Blocks (1140..1159) and Background Walls (1
     );
   }
 
-  // Material audio checks across mixed urban/industrial/wood/glass/stone materials
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_OAK_PLANK), 'wood');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_WALNUT_TIMBER), 'wood');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_WHITEWASH_PINE), 'wood');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_CEDAR_SLAT_WALL), 'wood');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_PARQUET_WALL), 'wood');
+  // Material audio checks for active (non-retired) Modern Structural blocks
+  const expectedMaterials: ReadonlyArray<[number, string]> = [
+    [ITEM_IDS.MODERN_OAK_PLANK, 'wood'],
+    [ITEM_IDS.MODERN_WALNUT_TIMBER, 'wood'],
+    [ITEM_IDS.MODERN_WHITEWASH_PINE, 'wood'],
+    [ITEM_IDS.MODERN_CEDAR_SLAT_WALL, 'wood'],
+    [ITEM_IDS.MODERN_PARQUET_WALL, 'wood'],
+    [ITEM_IDS.MODERN_STEEL_GIRDER, 'metal'],
+    [ITEM_IDS.MODERN_CORRUGATED_ZINC, 'metal'],
+    [ITEM_IDS.MODERN_CORTEN_PLATE, 'metal'],
+    [ITEM_IDS.MODERN_COPPER_CLADDING, 'metal'],
+    [ITEM_IDS.MODERN_RIBBED_METAL_WALL, 'metal'],
+    [ITEM_IDS.MODERN_CONDUIT_WALL, 'metal'],
+    [ITEM_IDS.MODERN_CURTAIN_GLASS, 'glass'],
+    [ITEM_IDS.MODERN_FROSTED_GLASS_WALL, 'glass'],
+    [ITEM_IDS.MODERN_POURED_CONCRETE, 'stone'],
+    [ITEM_IDS.MODERN_RED_BRICK, 'stone'],
+    [ITEM_IDS.MODERN_CARRARA_MARBLE, 'stone'],
+    [ITEM_IDS.MODERN_ASPHALT_PAVING, 'stone'],
+    [ITEM_IDS.MODERN_PLASTER_WALL, 'stone'],
+  ];
+  for (const [id, expectedMat] of expectedMaterials) {
+    if (RETIRED_ITEM_IDS.has(id)) continue;
+    assert.equal(getMaterialForItem(id), expectedMat, `Active modern item ${id} material mismatch`);
+  }
 
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_STEEL_GIRDER), 'metal');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_CORRUGATED_ZINC), 'metal');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_CORTEN_PLATE), 'metal');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_COPPER_CLADDING), 'metal');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_RIBBED_METAL_WALL), 'metal');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_CONDUIT_WALL), 'metal');
-
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_CURTAIN_GLASS), 'glass');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_FROSTED_GLASS_WALL), 'glass');
-
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_POURED_CONCRETE), 'stone');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_RED_BRICK), 'stone');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_CARRARA_MARBLE), 'stone');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_ASPHALT_PAVING), 'stone');
-  assert.equal(getMaterialForItem(ITEM_IDS.MODERN_PLASTER_WALL), 'stone');
-
-  // Admin Panel only for now: none of the 30 items should appear in GEM_STORE_LISTINGS
-  const modernSet = new Set<number>(allModernIds);
+  // Retired Modern items must never appear in GEM_STORE_LISTINGS
+  const retiredModernSet = new Set<number>(allModernIds.filter((id) => RETIRED_ITEM_IDS.has(id)));
   for (const listing of GEM_STORE_LISTINGS) {
     for (const grant of listing.grants) {
       assert.equal(
-        modernSet.has(grant.itemId),
+        retiredModernSet.has(grant.itemId),
         false,
-        `Modern item ${grant.itemId} must remain Admin Panel only (not listed in Gem Store)`
+        `Retired modern item ${grant.itemId} must not be listed in Gem Store`
       );
     }
   }
+});test('1x2 Entrance Portal resolves both tiles, protects space, renders in NEXUS, and only exits non-NEXUS realms', () => {
+  const stdWorld = generateWorld('PORTALTEST');
+  const px = stdWorld.spawnX;
+  const py = stdWorld.spawnY;
+
+  const bottomPortal = getEntrancePortalAt(stdWorld, px, py);
+  const topPortal = getEntrancePortalAt(stdWorld, px, py - 1);
+  assert.deepEqual(bottomPortal, { anchorX: px, topY: Math.max(0, py - 1), bottomY: py });
+  assert.deepEqual(topPortal, bottomPortal);
+
+  // Both top and bottom portal cells remain protected from placing and breaking
+  const actor = { id: 'p1', x: px * TILE_SIZE, y: py * TILE_SIZE };
+  assert.equal(canPlaceTile(stdWorld, actor, ITEM_IDS.GP_DIRT, px, py, 6).ok, false);
+  assert.equal(canPlaceTile(stdWorld, actor, ITEM_IDS.GP_DIRT, px, py - 1, 6).ok, false);
+  assert.equal(canBreakTile(stdWorld, actor, px, py, 6).ok, false);
+
+  // Non-NEXUS portal exposes smart Leave World interaction with Fist
+  const fistBottomCtx = buildTileRegistryContext(stdWorld, px, py, ITEM_IDS.FIST);
+  const fistTopCtx = buildTileRegistryContext(stdWorld, px, py - 1, ITEM_IDS.FIST);
+  assert.equal(shouldSmartInteractOnTap(fistBottomCtx), true);
+  assert.equal(shouldSmartInteractOnTap(fistTopCtx), true);
+  assert.equal(detectRegistrySmartContext(fistBottomCtx)?.actionKind, 'portal');
+  assert.equal(detectRegistrySmartContext(fistBottomCtx)?.verb, 'Leave World');
+
+  // NEXUS Arrival Sanctuary portal still resolves bounds so it renders cleanly, but never triggers Leave World
+  const nexus = generateWorld('NEXUS');
+  const nPortal = getEntrancePortalAt(nexus, nexus.spawnX, nexus.spawnY);
+  assert.ok(nPortal, 'Expected NEXUS Entrance Portal to resolve for rendering and protection');
+  assert.deepEqual(getEntrancePortalAt(nexus, nexus.spawnX, nexus.spawnY - 1), nPortal);
+  const nexusCtx = buildTileRegistryContext(nexus, nexus.spawnX, nexus.spawnY, ITEM_IDS.FIST);
+  assert.equal(shouldSmartInteractOnTap(nexusCtx), false);
+  assert.equal(detectRegistrySmartContext(nexusCtx), null);
 });
-
-
-
-

@@ -2,14 +2,13 @@ import React, { useMemo } from 'react';
 import { Award, Droplets, Fish, Gift, Package } from 'lucide-react';
 import { useGameActions } from '../../contexts/GameActionsContext.tsx';
 import { findLargestWorldPond } from '../../game/fluids.ts';
-import { formatPowerUnits, getProviderStatus } from '../../game/homeworld.ts';
+import { getProviderStatus } from '../../game/homeworld.ts';
 import { getItemIconUrl } from '../../game/pixelArt.ts';
 import {
   FISH_ARCHETYPE_SPECS,
   POND_CODEX_MILESTONES,
   POND_FISH_SPECS,
   POND_TIER_SPECS,
-  TACKLE_BOX_POWER_MILLI_UNITS,
 } from '../../game/pondCatalog.ts';
 import type { WorldState } from '../../game/worldGen.ts';
 
@@ -24,7 +23,7 @@ export const HomeworldPondTab: React.FC<HomeworldPondTabProps> = ({
   world,
   coreTx,
   coreTy,
-  onInspectTileCoords,
+  onInspectTileCoords: _onInspectTileCoords,
 }) => {
   const { dispatchTileAction } = useGameActions();
 
@@ -109,19 +108,16 @@ export const HomeworldPondTab: React.FC<HomeworldPondTabProps> = ({
           </div>
           {tackleBoxes.length === 0 ? (
             <div className="text-xs text-sky-200/70">
-              Place a walk-through Tackle Box ({formatPowerUnits(TACKLE_BOX_POWER_MILLI_UNITS)} U) to
-              generate weighted Fishing Baits every 1–3 hours.
+              Place a walk-through Tackle Box (Zero Power) to auto-cycle every 1–3 hours and drop weighted Fishing Baits when punched.
             </div>
           ) : (
             <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
               {tackleBoxes.map((tb) => {
                 const status = getProviderStatus(tb);
                 return (
-                  <button
+                  <div
                     key={`${tb.x},${tb.y}`}
-                    type="button"
-                    onClick={() => onInspectTileCoords(tb.x, tb.y)}
-                    className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-slate-900/60 px-2.5 py-1.5 text-xs hover:border-sky-300/40"
+                    className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-slate-900/60 px-2.5 py-1.5 text-xs"
                   >
                     <span className="font-mono text-sky-100/90">
                       ({tb.x}, {tb.y})
@@ -130,14 +126,12 @@ export const HomeworldPondTab: React.FC<HomeworldPondTabProps> = ({
                       className={`text-[10px] font-bold uppercase ${
                         status === 'ready'
                           ? 'text-emerald-300'
-                          : status === 'active'
-                            ? 'text-sky-300'
-                            : 'text-slate-400'
+                          : 'text-amber-300'
                       }`}
                     >
-                      {status}
+                      {status === 'ready' ? 'Ready · Punch' : 'Auto-Cycling'}
                     </span>
-                  </button>
+                  </div>
                 );
               })}
             </div>

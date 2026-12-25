@@ -277,7 +277,6 @@ export function getEntrancePortalAt(
   ty: number
 ): { anchorX: number; topY: number; bottomY: number } | null {
   if (!inBoundsWorld(world, tx, ty)) return null;
-  if (world.name === 'NEXUS') return null;
   const idx = tileIndexIn(world, tx, ty);
   if (world.fg[idx] === ITEM_IDS.ENTRANCE_PORTAL) {
     return { anchorX: tx, topY: Math.max(0, ty - 1), bottomY: ty };

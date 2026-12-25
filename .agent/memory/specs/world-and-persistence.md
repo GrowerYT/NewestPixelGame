@@ -1,6 +1,6 @@
 # Living Spec: Homeworld v2 & IndexedDB Solo Persistence (`/.agent/memory/specs/world-and-persistence.md`)
 
-> `Last-Verified: 2026-12-24` | **Sources:** `src/game/constants.ts`, `src/game/homeworld.ts`, `src/game/offline/localVirtualServer.ts`, `src/game/offline/indexedDbStore.ts`
+> `Last-Verified: 2026-12-25` | **Sources:** `src/game/constants.ts`, `src/game/homeworld.ts`, `src/game/offline/localVirtualServer.ts`, `src/game/offline/indexedDbStore.ts`, `src/game/postfx/qualityConfig.ts`
 
 ---
 
@@ -14,3 +14,4 @@
 - Authoritative local state stored in IndexedDB (`alteria_offline_local_v1`) via `IndexedDbOfflineStore` and `LocalVirtualServer`.
 - Persists solo profile (`solo_profile_v1`), unique Homeworld state (`solo_world_v1`), and game config (`game_config_v1`).
 - Includes automatic legacy multi-account migration, retired-item sanitization (`RETIRED_ITEM_IDS`), and portable JSON backup/restore.
+- Client rendering preferences (`VisualSettings`: `quality`, `retroCrt`, `reducedMotion`) persist separately in `localStorage['alterbit_visual_settings']`.

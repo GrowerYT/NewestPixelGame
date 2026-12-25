@@ -3,7 +3,10 @@ import {
   ATM_MIN_INTERVAL_MS,
   getItemDef,
 } from './catalog.ts';
-import { getEntrancePortalFrameSprite } from './pixelArt.ts';
+import {
+  ENTRANCE_PORTAL_APERTURE_ROWS,
+  getEntrancePortalFrameSprite,
+} from './pixelArt.ts';
 import { getPlantGrowthState } from './rules.ts';
 import { COSMIC_AETHER_CANVAS, COSMIC_CANVAS_FONTS } from './uiTheme.ts';
 import {
@@ -17,6 +20,7 @@ import type {
   AtmMachineRecord,
   MatteragenRecord,
   PlantedTree,
+  TackleBoxRecord,
 } from './worldGen.ts';
 
 export interface PlayerAnnouncementItem {
@@ -120,15 +124,17 @@ export function drawBlockProgressCard(
   isReady: boolean,
   centerX: number,
   bottomY: number,
-  viewCssW: number
+  viewCssW: number,
+  progressRatio?: number
 ) {
   ctx.save();
   ctx.font = 'bold 11px "Pixelify Sans", monospace';
   const nameW = ctx.measureText(titleLabel).width;
   ctx.font = 'bold 10px "Pixelify Sans", monospace';
   const timerW = ctx.measureText(statusLabel).width;
-  const boxW = Math.ceil(Math.max(nameW, timerW) + 18);
-  const boxH = 30;
+  const hasBar = typeof progressRatio === 'number' && Number.isFinite(progressRatio);
+  const boxW = Math.ceil(Math.max(nameW, timerW, hasBar ? 112 : 0) + 20);
+  const boxH = hasBar ? 37 : 30;
   const bx = Math.round(Math.max(6, Math.min(viewCssW - boxW - 6, centerX - boxW * 0.5)));
   const by = Math.round(Math.max(6, bottomY - boxH));
 
@@ -161,7 +167,18 @@ export function drawBlockProgressCard(
 
   ctx.font = 'bold 10px "Pixelify Sans", monospace';
   ctx.fillStyle = isReady ? COSMIC_AETHER_CANVAS.emerald : COSMIC_AETHER_CANVAS.cyan;
-  ctx.fillText(statusLabel, bx + boxW * 0.5, by + 22);
+  ctx.fillText(statusLabel, bx + boxW * 0.5, by + 21);
+
+  if (hasBar) {
+    const clamped = Math.max(0, Math.min(1, progressRatio));
+    const barW = boxW - 18;
+    const barX = bx + 9;
+    const barY = by + 29;
+    ctx.fillStyle = 'rgba(2, 6, 18, 0.85)';
+    ctx.fillRect(barX, barY, barW, 4);
+    ctx.fillStyle = isReady ? COSMIC_AETHER_CANVAS.emerald : '#f59e0b';
+    ctx.fillRect(barX, barY, Math.max(2, Math.round(barW * clamped)), 4);
+  }
   ctx.restore();
 }
 
@@ -222,6 +239,40 @@ export function drawAtmProgressPopup(
   }
 
   drawBlockProgressCard(ctx, 'ATM Machine', statusLabel, status === 'ready', centerX, bottomY, viewCssW);
+}
+
+export function drawTackleBoxProgressPopup(
+  ctx: CanvasRenderingContext2D,
+  tb: TackleBoxRecord,
+  centerX: number,
+  bottomY: number,
+  viewCssW: number
+) {
+  const wallNowMs = Date.now();
+  const status = getProviderStatus(tb);
+  const intervalMs = Math.max(60_000, tb.intervalMs || 60 * 60 * 1000);
+  const startedAt = tb.cycleStartedAtMs || tb.lastHarvestMs || tb.placedAtMs || wallNowMs;
+  const elapsedMs = Math.max(0, wallNowMs - startedAt);
+  const remainingMs = Math.max(0, intervalMs - elapsedMs);
+  const progressRatio = status === 'ready' ? 1 : Math.min(0.99, elapsedMs / intervalMs);
+
+  const statusLabel =
+    status === 'ready'
+      ? 'READY! Punch to Collect Baits'
+      : remainingMs <= 0
+        ? 'Restocking Bait Tray...'
+        : `Cycle · ${formatRemainingCycleLabel(remainingMs)} left`;
+
+  drawBlockProgressCard(
+    ctx,
+    'Tackle Box',
+    statusLabel,
+    status === 'ready',
+    centerX,
+    bottomY,
+    viewCssW,
+    progressRatio
+  );
 }
 
 export function drawPlayerAnnouncements(
@@ -711,6 +762,66 @@ export function getSignBannerCanvas(
   return c;
 }
 
+const PORTAL_VORTEX_FRAME_COUNT = 24;
+const portalVortexFrameCache: HTMLCanvasElement[] = [];
+
+function getPortalVortexFrame(frameIndex: number): HTMLCanvasElement {
+  const idx = ((frameIndex % PORTAL_VORTEX_FRAME_COUNT) + PORTAL_VORTEX_FRAME_COUNT) % PORTAL_VORTEX_FRAME_COUNT;
+  const cached = portalVortexFrameCache[idx];
+  if (cached) return cached;
+
+  const c = document.createElement('canvas');
+  c.width = TILE_SIZE;
+  c.height = TILE_SIZE * 2;
+  const pctx = c.getContext('2d')!;
+  const phase = (idx / PORTAL_VORTEX_FRAME_COUNT) * Math.PI * 2;
+
+  // Clip strictly to the pixel-exact 30×60 hollow aperture spans
+  pctx.beginPath();
+  for (const row of ENTRANCE_PORTAL_APERTURE_ROWS) {
+    pctx.rect(row.gx0 * 2, row.gy * 2, (row.gx1 - row.gx0) * 2, 2);
+  }
+  pctx.clip();
+
+  // Deep dimensional cavity backdrop (keeps portal crisp even in bright daylight skies)
+  pctx.fillStyle = '#070e22';
+  pctx.fillRect(0, 0, c.width, c.height);
+
+  // Quantized 2px-texel helical vortex matching catalogArt30 (`case 100`) palette
+  for (const row of ENTRANCE_PORTAL_APERTURE_ROWS) {
+    for (let gx = row.gx0; gx < row.gx1; gx++) {
+      const dx = gx + 0.5 - 15;
+      const dy = (row.gy + 0.5 - 33.5) * 0.44;
+      const r = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
+      const spiralA = Math.sin(angle * 2 + r * 0.72 - phase);
+      const spiralB = Math.cos(angle * 3 - r * 0.48 + phase * 2);
+
+      let color: string;
+      if (r < 1.8) {
+        color = '#ffffff';
+      } else if (r < 3.1 && spiralA > -0.15) {
+        color = '#e0f2fe';
+      } else if (spiralA > 0.46) {
+        color = '#7dd3fc';
+      } else if (spiralA > 0.08) {
+        color = '#38bdf8';
+      } else if (spiralA > -0.35 || spiralB > 0.42) {
+        color = '#0284c7';
+      } else if (spiralB > -0.35) {
+        color = '#312e81';
+      } else {
+        color = '#17153b';
+      }
+      pctx.fillStyle = color;
+      pctx.fillRect(gx * 2, row.gy * 2, 2, 2);
+    }
+  }
+
+  portalVortexFrameCache[idx] = c;
+  return c;
+}
+
 export function drawEntrancePortalEntity(
   ctx: CanvasRenderingContext2D,
   anchorX: number,
@@ -721,12 +832,12 @@ export function drawEntrancePortalEntity(
   layer: 'back' | 'front',
   ptState: PortalTransitionViewState | null
 ) {
-  const px = anchorX * TILE_SIZE - cx;
-  const py = topY * TILE_SIZE - cy;
+  const px = Math.round(anchorX * TILE_SIZE - cx);
+  const py = Math.round(topY * TILE_SIZE - cy);
   const pw = TILE_SIZE;
   const ph = TILE_SIZE * 2;
   const centerX = px + pw * 0.5;
-  const centerY = py + ph * 0.54;
+  const centerY = py + 67;
 
   let surge = 0;
   if (ptState) {
@@ -738,62 +849,75 @@ export function drawEntrancePortalEntity(
   }
 
   if (layer === 'back') {
-    const openFactor = 0.68 + surge * 0.52;
-    const spin = nowMs * (ptState ? 0.012 : 0.0042);
+    const speedHz = ptState ? 28 : 11;
+    const frameIdx = Math.floor((nowMs * 0.001) * speedHz) % PORTAL_VORTEX_FRAME_COUNT;
+    const vortexFrame = getPortalVortexFrame(frameIdx);
+
     ctx.save();
-    // Clip swirling vortex strictly inside the sculpted hollow archway aperture (zero rectangular black fill box!)
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(vortexFrame, px, py, pw, ph);
+
+    // Rising pixel-stepped dimensional motes & core surge strictly clipped inside aperture
     ctx.beginPath();
-    ctx.moveTo(px + 11, py + ph - 10);
-    ctx.lineTo(px + 11, py + 34);
-    ctx.ellipse(centerX, py + 34, 19, 16, 0, Math.PI, 0, false);
-    ctx.lineTo(px + pw - 11, py + ph - 10);
-    ctx.closePath();
+    for (const row of ENTRANCE_PORTAL_APERTURE_ROWS) {
+      ctx.rect(px + row.gx0 * 2, py + row.gy * 2, (row.gx1 - row.gx0) * 2, 2);
+    }
     ctx.clip();
 
-    // Deep translucent cosmic portal energy veil inside aperture
-    const rx = 18 * Math.min(1.22, openFactor);
-    const ry = 42 * Math.min(1.18, openFactor);
-    const vGrad = ctx.createRadialGradient(centerX, centerY, 2, centerX, centerY, ry);
-    vGrad.addColorStop(0, surge > 0.3 ? 'rgba(240, 249, 255, 0.98)' : 'rgba(186, 230, 253, 0.90)');
-    vGrad.addColorStop(0.32, 'rgba(56, 189, 248, 0.80)');
-    vGrad.addColorStop(0.68, 'rgba(99, 102, 241, 0.58)');
-    vGrad.addColorStop(1, 'rgba(15, 23, 42, 0.18)');
-    ctx.fillStyle = vGrad;
-    ctx.beginPath();
-    ctx.ellipse(centerX, centerY, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Inner bright astral pulse on portal surge
+    if (surge > 0.04) {
+      ctx.fillStyle = `rgba(186, 230, 253, ${(surge * 0.42).toFixed(3)})`;
+      ctx.fillRect(px + 14, py + 24, 32, 86);
+    }
 
-    // Multi-layer counter-rotating helical vortex arcs + orbiting aether motes
-    for (let ring = 0; ring < 4; ring++) {
-      const arcR = (0.28 + ring * 0.22) * openFactor;
-      const startAng = spin * (ring % 2 === 0 ? 1.05 : -1.35) + ring * 1.65;
-      ctx.strokeStyle =
-        ring === 0
-          ? 'rgba(240, 249, 255, 0.92)'
-          : ring === 1
-            ? 'rgba(56, 232, 216, 0.82)'
-            : ring === 2
-              ? 'rgba(129, 140, 248, 0.76)'
-              : 'rgba(192, 132, 252, 0.68)';
-      ctx.lineWidth = ring === 0 ? 2.4 : 1.8;
-      ctx.beginPath();
-      ctx.ellipse(centerX, centerY, 15 * arcR, 34 * arcR, 0, startAng, startAng + Math.PI * 1.25);
-      ctx.stroke();
-
-      // Orbiting vortex spark mote along the ring tip
-      const mx = centerX + Math.cos(startAng) * 15 * arcR;
-      const my = centerY + Math.sin(startAng) * 34 * arcR;
-      ctx.fillStyle = '#f0f9ff';
-      ctx.fillRect(Math.round(mx - 1), Math.round(my - 1), 2, 2);
+    // 6 crisp 2x2 rising astral sparks inside the portal curtain
+    for (let i = 0; i < 6; i++) {
+      const cycle = ((nowMs * (ptState ? 0.0019 : 0.00095) + i * 0.173) % 1);
+      const gx = 9 + Math.round(6 + Math.sin(i * 2.3 + cycle * 5.2) * 5.5);
+      const gy = Math.round(53 - cycle * 38);
+      ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#bae6fd';
+      ctx.fillRect(px + gx * 2, py + gy * 2, 2, 2);
     }
     ctx.restore();
 
-    // Draw sculpted backgroundless stone-and-aether archway frame over the clipped vortex
+    // Sculpted 2.5D basalt & sunforged-brass 1×2 portal frame
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(getEntrancePortalFrameSprite(), px, py, pw, ph);
+
+    // Animated bottom-to-top energy wave travelling through the 4 left/right pillar rune sockets
+    const wavePos = ((nowMs * (ptState ? 0.0042 : 0.0016)) % 1) * 4;
+    const runeRows = [44, 36, 28, 20]; // bottom -> top along pillar shafts
+    for (let i = 0; i < runeRows.length; i++) {
+      const dist = Math.min(
+        Math.abs(wavePos - i),
+        Math.abs(wavePos - (i + 4))
+      );
+      const lit = Math.max(0, 1 - dist * 1.05);
+      if (lit <= 0.12 && surge <= 0.1) continue;
+      const ry = runeRows[i];
+      const glowAlpha = Math.min(1, lit * 0.92 + surge * 0.55);
+      ctx.fillStyle = `rgba(186, 230, 253, ${glowAlpha.toFixed(3)})`;
+      ctx.fillRect(px + 3 * 2, py + (ry + 1) * 2, 4, 4);
+      ctx.fillRect(px + 25 * 2, py + (ry + 1) * 2, 4, 4);
+      if (lit > 0.55 || surge > 0.35) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px + 3 * 2, py + (ry + 1) * 2, 2, 2);
+        ctx.fillRect(px + 26 * 2, py + (ry + 1) * 2, 2, 2);
+      }
+    }
+
+    // Crown keystone gem heartbeat & threshold energy shimmer
+    const crownGlow = 0.52 + Math.sin(nowMs * 0.0052) * 0.36 + surge * 0.4;
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, crownGlow).toFixed(3)})`;
+    ctx.fillRect(px + 14 * 2, py + 4 * 2, 4, 4);
+    ctx.fillStyle = `rgba(224, 242, 254, ${Math.min(0.95, 0.35 + crownGlow * 0.5).toFixed(3)})`;
+    ctx.fillRect(px + 11 * 2, py + 57 * 2, 16, 2);
+    ctx.restore();
     return;
   }
 
-  // Front layer: only envelop the player with the front archway rim & swirling tendrils during active enter/leave transition
+  // Front layer: envelop the player with the front archway rim & swirling pixel tendrils during enter/leave warp
   if (!ptState) return;
 
   const frontFrameAlpha =
@@ -802,25 +926,25 @@ export function drawEntrancePortalEntity(
       : Math.max(0, 1 - Math.max(0, (ptState.progress - 0.52) / 0.48));
   if (frontFrameAlpha > 0.02) {
     ctx.save();
+    ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = frontFrameAlpha;
     ctx.drawImage(getEntrancePortalFrameSprite(), px, py, pw, ph);
     ctx.restore();
   }
 
   if (surge > 0.08) {
-    const spin = nowMs * 0.013;
+    const spin = nowMs * 0.014;
     ctx.save();
     const envAlpha =
       ptState.kind === 'leave'
-        ? Math.min(0.88, ptState.progress * 0.95)
-        : Math.max(0, 0.65 * (1 - ptState.progress));
-    ctx.strokeStyle = `rgba(103, 232, 249, ${envAlpha})`;
-    ctx.lineWidth = 2.5;
-    for (let i = 0; i < 2; i++) {
-      const ang = spin + i * Math.PI;
-      ctx.beginPath();
-      ctx.ellipse(centerX, centerY, 15 * (0.75 + surge * 0.35), 34 * (0.75 + surge * 0.3), 0, ang, ang + 1.9);
-      ctx.stroke();
+        ? Math.min(0.9, ptState.progress * 0.95)
+        : Math.max(0, 0.72 * (1 - ptState.progress));
+    ctx.fillStyle = `rgba(125, 211, 252, ${envAlpha.toFixed(3)})`;
+    for (let i = 0; i < 8; i++) {
+      const ang = spin + (i * Math.PI) / 4;
+      const rx = Math.round((centerX + Math.cos(ang) * (11 + surge * 5)) / 2) * 2;
+      const ry = Math.round((centerY + Math.sin(ang) * (24 + surge * 10)) / 2) * 2;
+      ctx.fillRect(rx - 1, ry - 1, i % 2 === 0 ? 4 : 2, i % 2 === 0 ? 4 : 2);
     }
     ctx.restore();
   }

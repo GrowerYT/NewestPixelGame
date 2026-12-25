@@ -29,6 +29,13 @@ import { generateWorld } from './worldGen.ts';
 import { LocalVirtualServer } from './offline/localVirtualServer.ts';
 import { MemoryOfflineKvStore } from './offline/indexedDbStore.ts';
 import type { ServerMessage } from './network.ts';
+import {
+  buildTileRegistryContext,
+  detectRegistrySmartContext,
+  isRegistrySpecialBlock,
+  shouldInspectOnBlockedBreak,
+  shouldSmartInteractOnTap,
+} from './tileRegistry.ts';
 
 test('All 29 Pond & Fishing Core items (1300..1328) exist in CATALOG and are not retired', () => {
   const ids = Array.from(new Set(Object.values(POND_ITEM_IDS)));
@@ -237,22 +244,98 @@ test('LocalVirtualServer end-to-end Pond, Tackle Box, Watering Can, Fishing, Bio
   snap = await srv2.getSnapshot();
   assert.ok((snap.profile!.inventory.find((s) => s.itemId === POND_ITEM_IDS.BIO_CATALYST)?.qty ?? 0) >= 1);
 
-  // 6. Activate Tackle Box, verify power draw, overclock once, tick to ready, collect baits
-  await srv2.handleClientMessage({ type: 'tile_action', tx: 3, ty: 9, kind: 'tackle_box_activate', payload: {} });
+  // 6. Placed Tackle Box auto-starts immediately with 0 power draw, can be overclocked, ticks to ready, and drops physical baits on punch
   snap = await srv2.getSnapshot();
-  assert.equal(getHomeworldPowerSummary(snap.world!).allocatedMilliUnits, TACKLE_BOX_POWER_MILLI_UNITS);
+  assert.equal(TACKLE_BOX_POWER_MILLI_UNITS, 0);
+  assert.equal(snap.world!.tackleBoxes!['3,9'].status, 'active');
+  assert.equal(getHomeworldPowerSummary(snap.world!).allocatedMilliUnits, 0);
   const startBefore = snap.world!.tackleBoxes!['3,9'].cycleStartedAtMs!;
   await srv2.handleClientMessage({ type: 'tile_action', tx: 3, ty: 9, kind: 'overclock_provider', payload: {} });
   snap = await srv2.getSnapshot();
   assert.ok(snap.world!.tackleBoxes!['3,9'].cycleStartedAtMs! < startBefore);
 
-  // Advance clock past interval
+  // Advance clock past interval -> transitions to ready
   await srv2.tickActiveWorld(Date.now() + TACKLE_BOX_MAX_INTERVAL_MS + 1000);
   snap = await srv2.getSnapshot();
   assert.equal(snap.world!.tackleBoxes!['3,9'].status, 'ready');
   assert.equal(getHomeworldPowerSummary(snap.world!).allocatedMilliUnits, 0);
 
+  // Clear prior events and verify punching a ready Tackle Box emits physical WorldDrop(s) & restarts cycle immediately
+  events.length = 0;
   await srv2.handleClientMessage({ type: 'punch_tile', tx: 3, ty: 9 });
+  const tbDrops = events.filter((e) => e.type === 'drop_spawned');
+  assert.ok(tbDrops.length >= 1, 'Expected Tackle Box harvest to spawn physical bait drop(s)');
   snap = await srv2.getSnapshot();
-  assert.equal(snap.world!.tackleBoxes!['3,9'].status, 'idle');
+  assert.equal(snap.world!.tackleBoxes!['3,9'].status, 'active', 'Expected next cycle to auto-start immediately');
+
+  // Verify ATM Machine & Matteragen also spawn physical drops/gems on punch/harvest
+  await srv2.setDeveloperMode(true);
+  await srv2.handleClientMessage({
+    type: 'admin_action',
+    action: 'grant_item',
+    itemId: ITEM_IDS.ATM_MACHINE,
+    qty: 1,
+  });
+  await srv2.handleClientMessage({ type: 'place_tile', tx: 5, ty: 9, itemId: ITEM_IDS.ATM_MACHINE });
+  await srv2.handleClientMessage({ type: 'admin_action', action: 'charge_all_providers' });
+  events.length = 0;
+  await srv2.handleClientMessage({ type: 'punch_tile', tx: 5, ty: 9 });
+  const atmDrop = events.find((e) => e.type === 'drop_spawned');
+  assert.ok(atmDrop && atmDrop.type === 'drop_spawned' && atmDrop.drop.isGem === true, 'Expected ATM harvest to spawn physical gem drop');
 });
+
+test('Tackle Box has no interactive inspect modal while Bio-Infuser, Fishing Station, and Aquarium Tank remain registered', () => {
+  const world = generateWorld('TEST_REGISTRY', false, { isPersonalWorld: true });
+
+  // Place Tackle Box at 10,10 (active)
+  world.fg[10 * world.width + 10] = ITEM_IDS.TACKLE_BOX;
+  world.tackleBoxes = {
+    '10,10': {
+      x: 10,
+      y: 10,
+      ownerId: 'player_1',
+      placedAtMs: Date.now(),
+      lastHarvestMs: Date.now(),
+      intervalMs: 3600000,
+      status: 'active',
+      isReady: false,
+    },
+  };
+  const tbCtx = buildTileRegistryContext(world, 10, 10, ITEM_IDS.FIST);
+  assert.equal(isRegistrySpecialBlock(tbCtx), false);
+  assert.equal(shouldSmartInteractOnTap(tbCtx), false);
+  assert.equal(shouldInspectOnBlockedBreak(tbCtx), false);
+  assert.equal(detectRegistrySmartContext(tbCtx), null);
+
+  // Ready status exposes Harvest action without opening an interactive modal
+  world.tackleBoxes['10,10'].status = 'ready';
+  world.tackleBoxes['10,10'].isReady = true;
+  const tbReadyAction = detectRegistrySmartContext(tbCtx);
+  assert.ok(tbReadyAction);
+  assert.equal(tbReadyAction.verb, 'Harvest');
+  assert.equal(tbReadyAction.actionKind, 'harvest');
+  assert.equal(tbReadyAction.tone, 'emerald');
+
+  // Place Bio-Infuser at 11,10
+  world.fg[10 * world.width + 11] = ITEM_IDS.BIO_INFUSER;
+  const biCtx = buildTileRegistryContext(world, 11, 10, ITEM_IDS.FIST);
+  assert.equal(isRegistrySpecialBlock(biCtx), true);
+  assert.equal(shouldSmartInteractOnTap(biCtx), true);
+  const biAction = detectRegistrySmartContext(biCtx);
+  assert.ok(biAction);
+  assert.equal(biAction.label, 'Bio-Infuser');
+  assert.equal(biAction.verb, 'Infuse');
+
+  // Place Fishing Station at 12,10
+  world.fg[10 * world.width + 12] = ITEM_IDS.FISHING_STATION;
+  const fsCtx = buildTileRegistryContext(world, 12, 10, ITEM_IDS.FIST);
+  assert.equal(isRegistrySpecialBlock(fsCtx), true);
+  assert.equal(shouldSmartInteractOnTap(fsCtx), true);
+
+  // Place Aquarium Tank at 13,10
+  world.fg[10 * world.width + 13] = ITEM_IDS.AQUARIUM_TANK;
+  const atCtx = buildTileRegistryContext(world, 13, 10, ITEM_IDS.FIST);
+  assert.equal(isRegistrySpecialBlock(atCtx), true);
+  assert.equal(shouldSmartInteractOnTap(atCtx), true);
+});
+

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   getItemDef,
   ITEM_IDS,
@@ -51,17 +51,30 @@ import { DigiBitsIcon } from './DigiBitsIcon.tsx';
 import { PixobyteIcon } from './PixobyteIcon.tsx';
 import { AnimatedCurrencyValue } from './AnimatedCurrencyValue.tsx';
 import { WindowCloseButton } from './WindowCloseButton.tsx';
-import { InventoryDrawerModal } from './hud/InventoryDrawerModal.tsx';
-import { ProfileDrawerModal } from './hud/ProfileDrawerModal.tsx';
-import { PauseMenuModal } from './hud/PauseMenuModal.tsx';
-import { CompactLevelProgressRail } from './hud/profileHudTextures.tsx';
+import { HudLazyFallback } from './hud/HudLazyFallback.tsx';
+import {
+  PixelBackpackBannerButton,
+  PixelPlayerCardBanner,
+} from './hud/hudBannerTextures.tsx';
+
+const InventoryDrawerModal = lazy(() =>
+  import('./hud/InventoryDrawerModal.tsx').then((m) => ({ default: m.InventoryDrawerModal }))
+);
+const ProfileDrawerModal = lazy(() =>
+  import('./hud/ProfileDrawerModal.tsx').then((m) => ({ default: m.ProfileDrawerModal }))
+);
+const PauseMenuModal = lazy(() =>
+  import('./hud/PauseMenuModal.tsx').then((m) => ({ default: m.PauseMenuModal }))
+);
+const TileInspectModal = lazy(() =>
+  import('./hud/TileInspectModal.tsx').then((m) => ({ default: m.TileInspectModal }))
+);
 import {
   PixelJumpActionTexture,
   PixelMoveArrowTexture,
   PixelPunchJoystickHousing,
 } from './hud/movementControlTextures.tsx';
 import { PixelWaterDropIcon, PixelZoomIcon } from './hud/hudPixelIcons.tsx';
-import { PixelCornerRivets } from './ui/PixelUiTextures.tsx';
 import { HudValueIndicatorsOverlay } from './hud/HudValueIndicatorsOverlay.tsx';
 import type { MasteryCoinDisciplineKind } from './hud/masteryCoinIcons.tsx';
 import {
@@ -72,7 +85,6 @@ import {
 } from './hud/topHudReactiveValues.ts';
 import { RoleBadgeIcon } from './hud/RoleBadgeIcon.tsx';
 
-import { TileInspectModal } from './hud/TileInspectModal.tsx';
 import { FishingCatchCard } from './hud/FishingCatchCard.tsx';
 import {
   FishingMinigameHud,
@@ -988,90 +1000,20 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Top Perimeter Bar (Cleared during live-fish macro encounter: REELING / DAZE_REELER / LAND_READY) */}
       {!isMacroFishing ? (
       <div className={`flex items-start justify-between ${isPortrait ? 'gap-1.5' : 'gap-2'}`}>
-        {/* Top-left Column: Player Profile Plate (Custom 16-bit pixel-art plate & inner containers, tap to open Profile drawer) */}
+        {/* Top-left Column: Customized 2.5D Graphical Player Card Banner */}
         <div className="flex flex-col items-start gap-1 min-w-0 shrink">
           {showPanelView && (
-            <button
-              type="button"
-              ref={topLeftTriggerRef}
-              data-testid="hud-player-profile-trigger"
-              aria-label={`Open profile for ${playerName}`}
-              title={`Profile: ${playerName} (Tap to open)`}
+            <PixelPlayerCardBanner
+              triggerRef={topLeftTriggerRef}
+              playerName={playerName}
+              level={level}
+              levelXpPct={levelXpPct}
+              isAdmin={role === 'admin'}
+              isPortrait={isPortrait}
+              xpPulseActive={xpPulseActive}
+              playerLevelUpActive={playerLevelUpActive}
               onClick={() => togglePanel('profile')}
-              className={`pointer-events-auto group cursor-pointer animate-hud-slide-down relative inline-flex items-center hud-glass-plate select-none ${
-                role === 'admin' ? 'hud-glass-plate--admin' : ''
-              } ${
-                isPortrait
-                  ? 'min-h-[46px] min-w-[168px] px-2.5 py-1.5'
-                  : 'min-h-[52px] min-w-[214px] px-3 py-2'
-              }`}
-            >
-              <PixelCornerRivets accent={role === 'admin' ? 'gold' : 'cyan'} />
-
-              {/* Inner Container Stack */}
-              <div className="relative z-10 flex flex-col w-full gap-1">
-                <div className={`flex items-center w-full ${isPortrait ? 'gap-1.5' : 'gap-2'}`}>
-                  {/* Inner Crest Box Container */}
-                  <span
-                    className={`hud-glass-surface ${
-                      role === 'admin' ? 'hud-glass-surface--gold' : 'hud-glass-surface--cyan'
-                    } relative flex items-center justify-center shrink-0 ${
-                      isPortrait ? 'w-7 h-7' : 'w-8 h-8'
-                    }`}
-                  >
-                    <img
-                      src="/assets/ui/hud/profile-crest-emblem.png"
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                      className={`hud-pixel-art select-none ${
-                        isPortrait ? 'w-5 h-5' : 'w-6 h-6'
-                      }`}
-                    />
-                  </span>
-
-                  {/* Inner Name Plate Container */}
-                  <span
-                    className={`hud-glass-surface ${
-                      role === 'admin' ? 'hud-glass-surface--gold' : 'hud-glass-surface--cyan'
-                    } flex-1 min-w-0 inline-flex items-center ${
-                      isPortrait ? 'h-7 px-1.5' : 'h-8 px-2'
-                    }`}
-                  >
-                    <span
-                      className={`font-display font-bold tracking-wide truncate max-w-[105px] sm:max-w-[145px] hud-pixel-text-shadow leading-none ${
-                        role === 'admin' ? 'text-[#fef08a]' : 'text-[#f8fafc]'
-                      } ${isPortrait ? 'text-[11.5px]' : 'text-[13px]'}`}
-                    >
-                      {playerName || 'Explorer'}
-                    </span>
-                  </span>
-
-                  {/* Inner Level Badge Container */}
-                  <span
-                    className={`hud-glass-surface hud-glass-surface--gold inline-flex items-center justify-center shrink-0 ${
-                      isPortrait ? 'h-7 px-1.5' : 'h-8 px-2'
-                    }`}
-                  >
-                    <span
-                      className={`font-mono-num font-black text-[#fde68a] tabular-nums leading-none hud-pixel-text-shadow ${
-                        isPortrait ? 'text-[10px]' : 'text-[11px]'
-                      }`}
-                    >
-                      Lv.{formatHudNumber(level)}
-                    </span>
-                  </span>
-                </div>
-
-                {/* Hard-edged Segmented Pixel XP Progress Rail */}
-                <CompactLevelProgressRail
-                  pct={levelXpPct}
-                  isAdmin={role === 'admin'}
-                  xpPulseActive={xpPulseActive}
-                  playerLevelUpActive={playerLevelUpActive}
-                />
-              </div>
-            </button>
+            />
           )}
         </div>
 
@@ -1288,30 +1230,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             {toastMessage}
           </div>
         )}
-        <TileInspectModal
-          inspectInfo={inspectInfo}
-          playerId={playerId}
-          role={role}
-          adminWorldEdit={adminWorldEdit}
-          worldName={worldName}
-          worldOwnerId={worldOwnerId}
-          worldXp={worldXp}
-          worldLevel={worldLevel}
-          worldCoreTokens={worldCoreTokens}
-          worldHasVaultboxExpansion={worldHasVaultboxExpansion}
-          playerCount={playerCount}
-          coords={coords}
-          alterbits={alterbits}
-          pixobytes={pixobytes}
-          nowMs={nowMs}
-          gameConfig={gameConfig}
-          inventory={inventory}
-          onDismissInspect={onDismissInspect}
-          currentWorld={currentWorld}
-          onStartWorldCoreVaultboxPlacement={onStartWorldCoreVaultboxPlacement}
-          onInspectTileCoords={onInspectTileCoords}
-          onStartMatteragenRelocatePick={onStartMatteragenRelocatePick}
-        />
       </div>
 
       {/* Bottom Perimeter: Temporarily hidden during active fishing (WAITING -> LAND_READY) to clear space for fishing controls.
@@ -1602,41 +1520,13 @@ export const GameHud: React.FC<GameHudProps> = ({
               );
             })}
             <div className="h-7 w-[2px] rounded-[2px] bg-[#38bdf8]/25 mx-0.5 shrink-0" />
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="hud-backpack-button"
-              aria-label="Backpack Inventory Toggle"
-              aria-expanded={activePanel === 'backpack'}
+            <PixelBackpackBannerButton
+              active={activePanel === 'backpack'}
               onClick={(e) => {
                 e.currentTarget.blur();
                 setActivePanel((cur) => (cur === 'backpack' ? 'none' : 'backpack'));
               }}
-              className={`hud-glass-btn relative w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] shrink-0 flex flex-col items-center justify-center gap-0.5 touch-none select-none cursor-pointer ${
-                activePanel === 'backpack'
-                  ? 'hud-glass-btn--gold is-active'
-                  : 'hud-glass-btn--cyan'
-              }`}
-            >
-              <img
-                src={
-                  activePanel === 'backpack'
-                    ? '/assets/ui/hud/hud-icon-bag-open.png'
-                    : '/assets/ui/hud/hud-icon-bag.png'
-                }
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                className="hud-pixel-art w-6 h-6 sm:w-7 sm:h-7 shrink-0 select-none"
-              />
-              <span
-                className={`text-[8px] font-display font-bold uppercase tracking-wide leading-none hud-pixel-text-shadow ${
-                  activePanel === 'backpack' ? 'text-[#fde68a]' : 'text-[#ecf6ff]'
-                }`}
-              >
-                Bag
-              </span>
-            </button>
+            />
           </div>
         </div>
 
@@ -1769,59 +1659,95 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Connected Inventory UI: Backpack Layer <-> Player Wardrobe Panel */}
       {activePanel === 'backpack' && (
-        <InventoryDrawerModal
-          isPortrait={isPortrait}
-          touchEnabled={touchEnabled}
-          role={role}
-          gems={gems}
-          gameConfig={gameConfig}
-          inventory={inventory}
-          equipped={equipped}
-          hotbarItemIds={hotbarItemIds}
-          selectedItemId={selectedItemId}
-          assignSlot={assignSlot}
-          maxInventorySlots={maxInventorySlots}
-          onSelectItem={onSelectItem}
-          onAssignHotbar={onAssignHotbar}
-          onChangeAssignSlot={setAssignSlot}
-          onEquipWearable={onEquipWearable}
-          onUseConsumable={onUseConsumable}
-          onDropInventoryItem={onDropInventoryItem}
-          onUpgradeInventorySlots={onUpgradeInventorySlots}
-          onAdminAction={onAdminAction}
-          onClose={() => setActivePanel('none')}
-        />
+        <Suspense fallback={<div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#040814]/50"><HudLazyFallback label="Loading Inventory..." /></div>}>
+          <InventoryDrawerModal
+            isPortrait={isPortrait}
+            touchEnabled={touchEnabled}
+            role={role}
+            gems={gems}
+            gameConfig={gameConfig}
+            inventory={inventory}
+            equipped={equipped}
+            hotbarItemIds={hotbarItemIds}
+            selectedItemId={selectedItemId}
+            assignSlot={assignSlot}
+            maxInventorySlots={maxInventorySlots}
+            onSelectItem={onSelectItem}
+            onAssignHotbar={onAssignHotbar}
+            onChangeAssignSlot={setAssignSlot}
+            onEquipWearable={onEquipWearable}
+            onUseConsumable={onUseConsumable}
+            onDropInventoryItem={onDropInventoryItem}
+            onUpgradeInventorySlots={onUpgradeInventorySlots}
+            onAdminAction={onAdminAction}
+            onClose={() => setActivePanel('none')}
+          />
+        </Suspense>
       )}
 
       {/* Player Profile Drawer Modal (opened via Top-Left Player Profile Plate) */}
       {activePanel === 'profile' && (
-        <ProfileDrawerModal
-          expanded={true}
-          onToggleExpand={() => setActivePanel('none')}
-          isPortrait={isPortrait}
-          playerId={playerId}
-          playerName={playerName}
-          role={role}
-          worldOwner={worldOwner}
-          level={level}
-          xp={xp}
-          nextXp={nextXp}
-          gems={gems}
-          alterbits={alterbits ?? 0}
-          pixobytes={pixobytes ?? 0}
-          cropMasteryXp={cropMasteryXp ?? 0}
-          cropMasteryLevel={cropMasteryLevel ?? 1}
-          farmablockMasteryXp={farmablockMasteryXp ?? 0}
-          farmablockMasteryLevel={farmablockMasteryLevel ?? 1}
-          gameConfig={gameConfig}
-          inventory={inventory}
-          equipped={equipped}
-          stats={stats}
-          claimedAchievements={claimedAchievements}
-          onClaimAchievement={onClaimAchievement}
-          onEquipWearable={onEquipWearable}
-          onClose={() => setActivePanel('none')}
-        />
+        <Suspense fallback={<div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#040814]/50"><HudLazyFallback label="Loading Profile..." /></div>}>
+          <ProfileDrawerModal
+            expanded={true}
+            onToggleExpand={() => setActivePanel('none')}
+            isPortrait={isPortrait}
+            playerId={playerId}
+            playerName={playerName}
+            role={role}
+            worldOwner={worldOwner}
+            level={level}
+            xp={xp}
+            nextXp={nextXp}
+            gems={gems}
+            alterbits={alterbits ?? 0}
+            pixobytes={pixobytes ?? 0}
+            cropMasteryXp={cropMasteryXp ?? 0}
+            cropMasteryLevel={cropMasteryLevel ?? 1}
+            farmablockMasteryXp={farmablockMasteryXp ?? 0}
+            farmablockMasteryLevel={farmablockMasteryLevel ?? 1}
+            gameConfig={gameConfig}
+            inventory={inventory}
+            equipped={equipped}
+            stats={stats}
+            claimedAchievements={claimedAchievements}
+            onClaimAchievement={onClaimAchievement}
+            onEquipWearable={onEquipWearable}
+            onClose={() => setActivePanel('none')}
+          />
+        </Suspense>
+      )}
+
+      {/* Tile & Station Inspector Layer (hoisted outside pointer-events-none obstacle container) */}
+      {inspectInfo && (
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-start justify-center pt-14 sm:pt-16">
+          <Suspense fallback={null}>
+            <TileInspectModal
+              inspectInfo={inspectInfo}
+              playerId={playerId}
+              role={role}
+              adminWorldEdit={adminWorldEdit}
+              worldName={worldName}
+              worldOwnerId={worldOwnerId}
+              worldXp={worldXp}
+              worldLevel={worldLevel}
+              worldCoreTokens={worldCoreTokens}
+              worldHasVaultboxExpansion={worldHasVaultboxExpansion}
+              playerCount={playerCount}
+              coords={coords}
+              alterbits={alterbits}
+              pixobytes={pixobytes}
+              nowMs={nowMs}
+              gameConfig={gameConfig}
+              inventory={inventory}
+              onDismissInspect={onDismissInspect}
+              currentWorld={currentWorld}
+              onStartWorldCoreVaultboxPlacement={onStartWorldCoreVaultboxPlacement}
+              onInspectTileCoords={onInspectTileCoords}
+              onStartMatteragenRelocatePick={onStartMatteragenRelocatePick}
+            />
+          </Suspense>
+        </div>
       )}
 
       {/* Public Player Profile Modal (opened via Wrench click on nearby player) */}
@@ -1940,7 +1866,8 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Redesigned In-Game Menu Modal (Memoized Sub-Panel) */}
       {mode === 'paused' && (
-        <PauseMenuModal
+        <Suspense fallback={<div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#040814]/50"><HudLazyFallback label="Loading Menu..." /></div>}>
+          <PauseMenuModal
           worldName={worldName}
           ownedWorldName={ownedWorldName}
           playerId={playerId}
@@ -2000,7 +1927,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           onOpenLeaderboard={onOpenLeaderboard}
           onReturnToHub={onReturnToHub}
           onLeaveWorld={onLeaveWorld}
-        />
+          />
+        </Suspense>
       )}
 
       {/* WorldCore Lv.7 Vaultbox Interactive Placement Prompt */}

@@ -1004,36 +1004,89 @@ export function drawAnimatedSciFiHelmAndFaceFX(
   const bx = -18;
   const by = -31;
 
+  // Periodic curved-visor specular sheen sweep shared across all 4 Sci-Fi helmets
+  const sheen = (t * 0.4 + ((headItemId ?? 0) % 4) * 0.21) % 1;
+  if (sheen < 0.24) {
+    const u = sheen / 0.24;
+    const sa = Math.sin(u * Math.PI) * 0.42;
+    const sx = bx + 10 + Math.round(u * 15);
+    ctx.globalAlpha = sa;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx, by + 10, 2, 3);
+    ctx.fillRect(sx - 2, by + 13, 2, 4);
+    ctx.fillRect(sx - 4, by + 17, 1, 2);
+  }
+
   if (headItemId === ITEM_IDS.WEAR_BIOHAZARD_HOOD) {
-    const pulse = 0.45 + 0.5 * Math.sin(t * 4.0);
+    const pulse = 0.48 + 0.5 * Math.sin(t * 4.0);
+    // Twin toxic respirator canister gauges
+    ctx.globalAlpha = pulse * 0.45;
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(bx + 8, by + 22, 4, 4);
+    ctx.fillRect(bx + 28, by + 22, 4, 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#bef264';
     ctx.fillRect(bx + 9, by + 23, 2, 2);
     ctx.fillRect(bx + 29, by + 23, 2, 2);
+    // Subtle top visor bio-strip glow
+    ctx.globalAlpha = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2.6 + 1));
+    ctx.fillStyle = '#a3e635';
+    ctx.fillRect(bx + 12, by + 13, 14, 1);
   } else if (headItemId === ITEM_IDS.WEAR_CYBER_OP_HELM) {
-    // Sweeping illuminated cyan scanner dot across razor visor
-    const scanOffset = Math.round(((Math.sin(t * 4.5) + 1) * 0.5) * 18);
-    ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = 0.92;
-    ctx.fillRect(bx + 11 + scanOffset, by + 14, 3, 2);
+    // Sweeping illuminated cyan scanner beam with fading phosphor trail
+    const sNorm = (Math.sin(t * 4.4) + 1) * 0.5;
+    const scanDir = Math.cos(t * 4.4) >= 0 ? 1 : -1;
+    const scanOffset = Math.round(sNorm * 16);
+    ctx.fillStyle = '#0ea5e9';
+    ctx.globalAlpha = 0.32;
+    ctx.fillRect(bx + 11 + scanOffset - scanDir * 5, by + 14, 5, 2);
     ctx.fillStyle = '#38bdf8';
-    ctx.globalAlpha = 0.5 + 0.4 * Math.sin(t * 6.0);
+    ctx.globalAlpha = 0.62;
+    ctx.fillRect(bx + 11 + scanOffset - scanDir * 2, by + 14, 3, 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.96;
+    ctx.fillRect(bx + 11 + scanOffset, by + 14, 3, 2);
+    // Antenna comm-beacon pulse
+    const beacon = 0.45 + 0.5 * Math.sin(t * 6.2);
+    ctx.fillStyle = '#22d3ee';
+    ctx.globalAlpha = beacon * 0.45;
+    ctx.fillRect(bx + 3, by - 5, 4, 4);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.globalAlpha = beacon;
     ctx.fillRect(bx + 4, by - 4, 2, 2);
   } else if (headItemId === ITEM_IDS.WEAR_TITAN_DOME_HELM) {
-    const flicker = 0.5 + 0.45 * Math.sin(t * 5.2);
+    const flicker = 0.55 + 0.42 * Math.sin(t * 5.0);
+    // Soft warm amber optic band wash + hot core
+    ctx.globalAlpha = flicker * 0.38;
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(bx + 11, by + 13, 17, 3);
     ctx.globalAlpha = flicker;
     ctx.fillStyle = '#fef08a';
     ctx.fillRect(bx + 12, by + 14, 15, 1);
+    // Traveling optic core glint
+    const cx = bx + 13 + Math.round(((Math.sin(t * 2.8) + 1) * 0.5) * 11);
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx, by + 14, 2, 1);
   } else if (headItemId === ITEM_IDS.WEAR_MARINE_HELMET) {
-    const glint = (t * 0.7) % 1;
+    const glint = (t * 0.68) % 1;
     if (glint < 0.32) {
       const a = Math.sin((glint / 0.32) * Math.PI);
-      ctx.globalAlpha = a * 0.85;
+      const gx = bx + 12 + Math.round(glint * 28);
+      ctx.globalAlpha = a * 0.55;
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(gx - 1, by + 12, 5, 3);
+      ctx.globalAlpha = a * 0.92;
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(bx + 13 + Math.round(glint * 28), by + 12, 3, 2);
+      ctx.fillRect(gx, by + 12, 3, 2);
     }
-    ctx.globalAlpha = 0.65 + 0.3 * Math.sin(t * 4.2);
-    ctx.fillStyle = '#38bdf8';
+    // Side HUD ear-pod beacon
+    const pod = 0.55 + 0.4 * Math.sin(t * 4.2);
+    ctx.globalAlpha = pod * 0.4;
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(bx + 3, by + 16, 4, 4);
+    ctx.globalAlpha = pod;
+    ctx.fillStyle = '#e0f2fe';
     ctx.fillRect(bx + 4, by + 17, 2, 2);
   }
 
@@ -1064,59 +1117,147 @@ export function drawAnimatedSciFiTorsoAndBackFX(
 
   // Torso-attached back items use (-32, -34) (or y = -38 for 463 Relay Rig); Torso uses (-16, -36)
   if (backId === ITEM_IDS.WEAR_BIOHAZARD_TANK) {
-    const blink = 0.4 + 0.55 * (0.5 + 0.5 * Math.sin(t * 3.6));
+    const blink = 0.42 + 0.54 * (0.5 + 0.5 * Math.sin(t * 3.6));
+    // Soft toxic tank aura & bubbling fluid highlight
+    ctx.globalAlpha = blink * 0.35;
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(-32 + 4, -34 + 10, 4, 9);
+    ctx.fillRect(-32 + 11, -34 + 12, 4, 7);
     ctx.globalAlpha = blink;
     ctx.fillStyle = '#bef264';
     ctx.fillRect(-32 + 5, -34 + 12, 2, 4);
     ctx.fillRect(-32 + 12, -34 + 14, 2, 3);
+    if (!staticPose) {
+      const bubbleY = -34 + 18 - Math.floor((t * 6) % 7);
+      ctx.fillStyle = '#ecfccb';
+      ctx.fillRect(-32 + 6, bubbleY, 1, 1);
+    }
   } else if (backId === ITEM_IDS.WEAR_CYBER_OP_RELAY_RIG) {
     const pulse = 0.5 + 0.48 * Math.sin(t * 5.0);
+    // Cyan uplink beacon tips + soft halo
+    ctx.globalAlpha = pulse * 0.42;
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(-32 + 3, -38 + 2, 4, 4);
+    ctx.fillRect(-32 + 12, -38 + 5, 4, 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#e0f2fe';
     ctx.fillRect(-32 + 4, -38 + 3, 2, 2);
     ctx.fillRect(-32 + 13, -38 + 6, 2, 2);
-    ctx.fillStyle = '#c026d3';
+    // Magenta lower relay node
+    const mag = 0.48 + 0.48 * Math.sin(t * 4.1 + 1.4);
+    ctx.globalAlpha = mag * 0.4;
+    ctx.fillStyle = '#e879f9';
+    ctx.fillRect(-32 + 8, -38 + 26, 4, 4);
+    ctx.globalAlpha = mag;
+    ctx.fillStyle = '#f5d0fe';
     ctx.fillRect(-32 + 9, -38 + 27, 2, 2);
   } else if (backId === ITEM_IDS.WEAR_TITAN_FUSION_CORE) {
-    const surge = 0.45 + 0.52 * (0.5 + 0.5 * Math.sin(t * 6.2));
+    const surge = 0.48 + 0.5 * (0.5 + 0.5 * Math.sin(t * 6.0));
+    // Glowing amber reactor exhaust haze + twin heat slits
+    ctx.globalAlpha = surge * 0.38;
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-32 + 5, -34 + 12, 10, 10);
     ctx.globalAlpha = surge;
     ctx.fillStyle = '#fef08a';
     ctx.fillRect(-32 + 7, -34 + 14, 6, 2);
     ctx.fillRect(-32 + 7, -34 + 18, 6, 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = surge * 0.85;
+    ctx.fillRect(-32 + 9, -34 + 14, 2, 1);
+    ctx.fillRect(-32 + 9, -34 + 18, 2, 1);
   } else if (backId === ITEM_IDS.WEAR_MARINE_PROPULSION_PACK) {
-    // Compact Propulsion Pack twin animated ion thruster plumes!
-    const thrustBoost = !staticPose && (!grounded || Math.abs(vx) > 25 || vy < -20) ? 1.55 : 0.72;
-    const flickerA = staticPose ? 0 : Math.floor((nowMs / 65) % 3) * 2;
-    const flickerB = staticPose ? 0 : Math.floor(((nowMs + 35) / 65) % 3) * 2;
+    // Dual-stage animated ion thruster plumes + exhaust sparks + subtle thrust halo
+    const activeFlight = !staticPose && (!grounded || Math.abs(vx) > 25 || vy < -20);
+    const thrustBoost = activeFlight ? 1.85 : 0.78;
+    const flickerA = staticPose ? 0 : Math.floor((nowMs / 55) % 3) * 2;
+    const flickerB = staticPose ? 0 : Math.floor(((nowMs + 28) / 55) % 3) * 2;
     const lenA = Math.round(5 * thrustBoost) + flickerA;
     const lenB = Math.round(4 * thrustBoost) + flickerB;
-    for (const [nx, len] of [
-      [-32 + 5, lenA],
-      [-32 + 13, lenB],
-    ]) {
-      ctx.globalAlpha = 0.92;
-      ctx.fillStyle = '#38bdf8';
+    for (let idx = 0; idx < 2; idx++) {
+      const nx = idx === 0 ? -32 + 5 : -32 + 13;
+      const len = idx === 0 ? lenA : lenB;
+      // Soft outer ion wash
+      ctx.globalAlpha = activeFlight ? 0.28 : 0.16;
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(nx - 1, -34 + 29, 5, len + 2);
+      // Mid plasma cone (tapered tip)
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = '#0284c7';
       ctx.fillRect(nx, -34 + 29, 3, len);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(nx, -34 + 29, 3, Math.max(2, len - 2));
+      // White-hot core spear
       ctx.fillStyle = '#e0f2fe';
-      ctx.fillRect(nx + 1, -34 + 29, 1, Math.max(2, len - 2));
+      ctx.fillRect(nx + 1, -34 + 29, 1, Math.max(2, len - 3));
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(nx + 1, -34 + 29, 1, Math.max(1, Math.floor(len * 0.45)));
+      // Floating trailing ion exhaust sparks during flight
+      if (activeFlight) {
+        const sparkOff = ((nowMs * 0.06 + idx * 5) % 10) + 1;
+        const sx = nx + 1 + (Math.round(Math.sin(t * 14 + idx * 3)) > 0 ? 1 : -1);
+        ctx.globalAlpha = Math.max(0.15, 0.85 - sparkOff / 11);
+        ctx.fillStyle = sparkOff < 4 ? '#ffffff' : '#67e8f9';
+        ctx.fillRect(sx, -34 + 29 + len + Math.round(sparkOff * 0.4), 1, 1);
+      }
+    }
+  }
+
+  if (hasTorsoFx) {
+    // Diagonal brushed-alloy specular catchlight across armored chest plates
+    const tSweep = (t * 0.36 + ((torsoId ?? 0) % 4) * 0.23) % 1;
+    if (tSweep < 0.25) {
+      const u = tSweep / 0.25;
+      ctx.globalAlpha = Math.sin(u * Math.PI) * 0.34;
+      ctx.fillStyle = '#ffffff';
+      const sx = -10 + Math.round(u * 20);
+      ctx.fillRect(sx, -30, 2, 4);
+      ctx.fillRect(sx - 2, -26, 2, 4);
+      ctx.fillRect(sx - 4, -22, 1, 3);
     }
   }
 
   if (torsoId === ITEM_IDS.WEAR_CYBER_OP_ARMOR) {
-    const pulse = 0.45 + 0.5 * Math.sin(t * 4.8);
+    const pulse = 0.48 + 0.48 * Math.sin(t * 4.8);
+    // Chest core + pulsing plasma side conduits
+    ctx.globalAlpha = pulse * 0.4;
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(-16 + 13, -36 + 8, 6, 6);
+    ctx.fillRect(-16 + 9, -36 + 13, 2, 6);
+    ctx.fillRect(-16 + 21, -36 + 13, 2, 6);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-16 + 15, -36 + 10, 2, 2);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillRect(-16 + 9, -36 + 14, 1, 3);
+    ctx.fillRect(-16 + 22, -36 + 14, 1, 3);
   } else if (torsoId === ITEM_IDS.WEAR_TITAN_EXO_CHASSIS) {
-    const pulse = 0.4 + 0.5 * Math.sin(t * 5.6);
+    const pulse = 0.42 + 0.52 * Math.sin(t * 5.6);
+    ctx.globalAlpha = pulse * 0.38;
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-16 + 12, -36 + 10, 8, 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#fef08a';
     ctx.fillRect(-16 + 13, -36 + 11, 6, 1);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-16 + 15, -36 + 11, 2, 1);
+    // Side shoulder vent glow
+    ctx.globalAlpha = 0.35 + 0.35 * Math.sin(t * 3.8 + 1.1);
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(-16 + 7, -36 + 10, 2, 2);
+    ctx.fillRect(-16 + 23, -36 + 10, 2, 2);
   } else if (torsoId === ITEM_IDS.WEAR_BIOHAZARD_SUIT) {
     const pulse = 0.45 + 0.5 * Math.sin(t * 3.4);
+    ctx.globalAlpha = pulse * 0.42;
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(-16 + 9, -36 + 8, 5, 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#bef264';
     ctx.fillRect(-16 + 10, -36 + 9, 3, 2);
+  } else if (torsoId === ITEM_IDS.WEAR_MARINE_CHESTPLATE) {
+    const pulse = 0.4 + 0.45 * Math.sin(t * 3.2);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-16 + 15, -36 + 11, 2, 2);
   }
 
   ctx.restore();

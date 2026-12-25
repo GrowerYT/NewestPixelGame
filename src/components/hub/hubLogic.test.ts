@@ -21,6 +21,7 @@ import {
   resolveListingMarketplaceStore,
   resolveSlideDirection,
 } from './hubLogic.ts';
+import { computePixelWordLayout, PIXEL_BANNER_GLYPHS } from './hubProfileBanners.tsx';
 
 test('HUB_PAGE_ORDER exposes Overview, Marketplace, and Profile in exact spatial order', () => {
   assert.deepEqual(HUB_PAGE_ORDER, ['overview', 'marketplace', 'profile']);
@@ -181,5 +182,21 @@ test('isSoloDisplayableItem blocks retired items and allows active items', () =>
   assert.equal(isSoloDisplayableItem(ITEM_IDS.GP_DIRT), true);
   for (const id of RETIRED_ITEM_IDS) {
     assert.equal(isSoloDisplayableItem(id), false);
+  }
+});
+
+test('Overview Market and Profile pixel signboard labels fit cleanly within the 82x26 plaque well', () => {
+  for (const word of ['Market', 'Profile']) {
+    for (const ch of word.toUpperCase()) {
+      assert.ok(PIXEL_BANNER_GLYPHS[ch], `Missing pixel glyph for ${ch}`);
+    }
+    const layout = computePixelWordLayout(word, 2, 2);
+    assert.ok(layout.cells.length > 40, `Expected dense pixel cells for ${word}`);
+    assert.ok(layout.width <= 76, `Expected ${word} width (${layout.width}) to fit inside 82px plaque with margins`);
+    assert.equal(layout.height, 14, `Expected 7-row scale-2 glyph height for ${word}`);
+    for (const cell of layout.cells) {
+      assert.ok(cell.x >= 0 && cell.x + 2 <= layout.width);
+      assert.ok(cell.y >= 0 && cell.y + 2 <= layout.height);
+    }
   }
 });

@@ -1,6 +1,6 @@
 # Verified Project Architecture (`/.agent/memory/architecture.md`)
 
-> `Last-Verified: 2026-12-24` | Reconstructed strictly from live repository inspection.
+> `Last-Verified: 2026-12-25` | Reconstructed strictly from live repository inspection.
 
 ---
 
@@ -10,18 +10,20 @@
 - **Build Pipeline (`vite.config.ts`):** Custom `alteria-sprite-asset-pipeline` plugin adds ETag/304 headers in dev/preview, prunes unreferenced `public/assets/aistudio/` dumps from `dist/`, losslessly re-compresses PNGs (cached in `node_modules/.vite/sprite-opt-cache`), minifies SVGs, and emits `dist/assets/sprite-manifest.json`.
 - **Persistence:**
   - **IndexedDB (`alteria_offline_local_v1`) via `src/game/offline/indexedDbStore.ts` & `localVirtualServer.ts`:** Stores solo profile (`solo_profile_v1`), world state (`solo_world_v1`), and game config (`game_config_v1`) with fallback to `localStorage` / memory, legacy multi-account save migration, retired-item sanitization, and portable JSON backup/restore.
+  - **Visual Settings (`localStorage` key `alterbit_visual_settings`):** Persists `VisualSettings` (`quality`, `retroCrt`, `reducedMotion`) via `src/game/postfx/qualityConfig.ts`.
 
 ---
 
 ## 2. Client Architecture (`src/`)
-- **Game Engine & Logic (`src/game/` — 56 files):**
-  - Core Loop & Canvas: `engine.ts`, `engineBackdrops.ts`, `engineChunkCache.ts`, `engineDecor.ts`, `engineOverlay.ts`, `enginePool.ts`, `openingFrameTick.ts`.
-  - Catalogs & Rules: `catalogIds.ts`, `catalog.ts`, `catalogIndex.ts`, `catalogRecipes.ts`, `catalogStore.ts`, `tileRegistry.ts`, `config.ts`, `constants.ts`, `rules.ts`, `network.ts`.
+- **Game Engine & Logic (`src/game/` — 78 files):**
+  - Core Loop & Canvas: `engine.ts`, `engineBackdrops.ts`, `engineChunkCache.ts`, `engineDecor.ts`, `engineOverlay.ts`, `enginePool.ts`, `openingFrameTick.ts`, `motionSmoothing.ts`.
+  - Lighting, Atmosphere & Post-FX: `lighting/lightCatalog.ts`, `lighting/lightingEngine.ts`, `postfx/qualityConfig.ts`, `postfx/shaders.ts`, `postfx/webglPostFx.ts`, `atmosphere/atmosphereEngine.ts`, `atmosphere/atmosphereProfiles.ts`, `atmosphere/atmosphereRenderer.ts`, `depthShadowPolish.ts`, `crackTextures.ts`.
+  - Catalogs & Rules: `catalogIds.ts`, `catalog.ts`, `catalogIndex.ts`, `catalogRecipes.ts`, `catalogStore.ts`, `pondCatalog.ts`, `tileRegistry.ts`, `config.ts`, `constants.ts`, `rules.ts`, `network.ts`, `version.ts`.
   - Gameplay Subsystems: `physics.ts`, `fluids.ts`, `worldGen.ts`, `homeworld.ts`, `gems.ts`, `offline/localVirtualServer.ts`, `offline/indexedDbStore.ts`.
-  - Art & Avatars: `playerSpriteHD.ts`, `pixelArt.ts`, `tileAtlas.ts`, `wearableHandItemArt.ts`, `wearableKnightAuraArt.ts`, `wearableSciFiArmorArt.ts`, `cropArt.ts`, `farmableArt.ts`, `generatorSprites.ts`, `catalogArt30.ts`, `modernStructuralArt30.ts`, `sceneryThemeRenderers.ts`, `sceneryThemeRenderersPart2.ts`, `textureOverrides.ts`, `artTheme.ts`, `uiTheme.ts`.
+  - Art & Avatars: `playerSpriteHD.ts`, `pixelArt.ts`, `tileAtlas.ts`, `wearableHandItemArt.ts`, `wearableKnightAuraArt.ts`, `wearableSciFiArmorArt.ts`, `cropArt.ts`, `pondArt.ts`, `farmableArt.ts`, `generatorSprites.ts`, `catalogArt30.ts`, `modernStructuralArt30.ts`, `sceneryThemeRenderers.ts`, `sceneryThemeRenderersPart2.ts`, `textureOverrides.ts`, `artTheme.ts`, `uiTheme.ts`, `uiTextureTheme.ts`.
   - UX / Device Helpers: `audio.ts`, `haptics.ts`, `orientation.ts`, `format.ts`, `authTransitionController.ts`, `worldTransitionController.ts`.
 - **UI & Contexts (`src/components/`, `src/contexts/`):**
   - `src/contexts/GameActionsContext.tsx` — Centralized HUD action router.
-  - `src/components/hub/` — `HubPlayPage`, `HubWorldsPage`, `HubProfilePage`, `HubMarketplacePage.tsx`, `HubAvatarStage`, `hubLogic`.
-  - `src/components/hud/` (32 files) — Inventory/Wardrobe drawers, Hotbar dock, Profile, Chat, DisplayBlock, Mannequin, HomeworldOverviewModal, ProviderManagementModal, ScenicModulator, TileInspect, GemStore, PauseMenu, reactive top HUD values.
-  - Top-Level Modals/Screens: `TitleScreen`, `ModeSelection`, `LoadingScreen`, `GameHud`, `HomeworldOverviewModal`, `AlteriaWindow`.
+  - `src/components/hub/` — `HubWorldsPage`, `HubProfilePage`, `HubMarketplacePage`, `HubAvatarStage`, `hubLogic`, `hubProfileBanners`, `useHubViewport`.
+  - `src/components/hud/` (41 files) — Inventory/Wardrobe drawers, Hotbar dock, Profile, DisplayBlock, Mannequin, HomeworldOverviewModal, HomeworldPondTab, AquariumTankModal, BioInfuserModal, FishingCatchCard, ProviderManagementModal, ScenicModulator, TileInspect, VisualFxSettingsPanel, PauseMenu, DeveloperToolPanelModal, `hudPixelIcons.tsx`, reactive top HUD values (paired with 11 crisp pixel-art HUD PNG assets in `public/assets/ui/hud/`).
+  - Top-Level Modals/Screens: `TitleScreen`, `ModeSelection`, `LoadingScreen`, `GameHud`, `AlteriaWindow`, `MachinePanels`, `PlayExploreBackdrop`.

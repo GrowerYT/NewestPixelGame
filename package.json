@@ -10,9 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts src/game/offline/localVirtualServer.test.ts src/components/hub/hubLogic.test.ts src/components/hud/profileWindowLogic.test.ts src/game/homeworld.test.ts",
+    "test": "tsx --test tests/*.test.ts src/components/hub/hubLogic.test.ts src/components/hud/hotbarAssign.test.ts src/components/hud/hotbarPrimaryHold.test.ts src/components/hud/inventoryCompartments.test.ts src/components/hud/inventoryItemMeta.test.ts src/components/hud/profileWindowLogic.test.ts src/components/hud/topHudReactiveValues.test.ts src/game/atmosphere/atmosphere.test.ts src/game/authTransitionController.test.ts src/game/blockOverhang25D.test.ts src/game/crackTextures.test.ts src/game/cropArt.test.ts src/game/crops.test.ts src/game/depthShadowPolish.test.ts src/game/gameplayImprovements.test.ts src/game/haptics.test.ts src/game/homeworld.test.ts src/game/itemTexture25D.test.ts src/game/lighting/lightingEngine.test.ts src/game/offline/localVirtualServer.test.ts src/game/orientation.test.ts src/game/pond.test.ts src/game/tileRegistry.test.ts src/game/uiTextureTheme.test.ts src/game/wearableHandItemArt.test.ts src/game/worldTransitionController.test.ts",
     "test:fast": "tsx --test tests/catalogArt30.test.ts tests/farmableBlocksArt.test.ts tests/tree-growth.test.ts src/components/hub/hubLogic.test.ts src/components/hud/profileWindowLogic.test.ts",
-    "test:integration": "tsx --test src/game/offline/localVirtualServer.test.ts src/game/homeworld.test.ts"
+    "test:integration": "tsx --test src/game/offline/localVirtualServer.test.ts src/game/homeworld.test.ts src/game/pond.test.ts"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",

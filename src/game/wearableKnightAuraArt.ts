@@ -1430,13 +1430,13 @@ export function drawAnimatedKnightHelmShimmer(
 
     // Subtle floating halo glow bar & traveling sacred starlight spark along the halo ring
     const haloY = 3 - 48 + 3; // -42
-    ctx.globalAlpha = 0.32 + 0.24 * (0.5 + 0.5 * Math.sin(t * 3.6));
+    ctx.globalAlpha = 0.34 + 0.24 * (0.5 + 0.5 * Math.sin(t * 3.6));
     ctx.fillStyle = '#fef08a';
     ctx.fillRect(-8, haloY - 1, 18, 3);
 
     const haloTravel = Math.sin(t * 2.8) * 8;
     const sx = Math.round(1 + haloTravel);
-    ctx.globalAlpha = 0.92;
+    ctx.globalAlpha = 0.94;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(sx, haloY - 2, 1, 5);
     ctx.fillRect(sx - 2, haloY, 5, 1);
@@ -1452,6 +1452,83 @@ export function drawAnimatedKnightHelmShimmer(
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(gemX, gemY, 1, 1);
     }
+  }
+
+  // Polished 2.5D curved-greathelm specular light sweep passing periodically across crown & cheek
+  const sweepPeriod = (t * 0.38 + ((headItemId ?? 0) % 5) * 0.2) % 1;
+  if (sweepPeriod < 0.24) {
+    const u = sweepPeriod / 0.24;
+    const sx = Math.round(-12 + u * 24);
+    ctx.globalAlpha = Math.sin(u * Math.PI) * 0.42;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx, -27, 2, 4);
+    ctx.fillRect(sx - 1, -23, 2, 5);
+    ctx.fillRect(sx - 2, -18, 1, 5);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Animated 2.5D Armor Specular Sheen & Chest Emblem Glow for Knight/Paladin Breastplates.
+ * Keeps metallic cuirass plates reading sculpted & luminous without overpowering pixel detail.
+ */
+export function drawAnimatedKnightTorsoFX(
+  ctx: CanvasRenderingContext2D,
+  rig: KnightCapeRigInput,
+  torsoItemId: number | undefined,
+  nowMs: number
+): void {
+  if (!isKnightArmorTorso(torsoItemId)) return;
+  const t = Math.max(0, nowMs) * 0.001;
+
+  ctx.save();
+  ctx.translate(rig.torso.x, rig.torso.y);
+  if (Math.abs(rig.torso.angleRad) > 0.002) {
+    ctx.rotate(rig.torso.angleRad);
+  }
+
+  // Periodic diagonal brushed-metal catchlight gliding across chest plate
+  const sweep = (t * 0.34 + ((torsoItemId ?? 0) % 5) * 0.17) % 1;
+  if (sweep < 0.26) {
+    const u = sweep / 0.26;
+    const alpha = Math.sin(u * Math.PI) * (torsoItemId === 441 ? 0.5 : 0.36);
+    const sx = Math.round(-11 + u * 22);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx, -30, 2, 4);
+    ctx.fillRect(sx - 2, -26, 2, 5);
+    ctx.fillRect(sx - 4, -21, 2, 4);
+  }
+
+  // Tier-specific living chest crest pulse
+  if (torsoItemId === 425) {
+    // Platinum sapphire center gleam
+    const p = 0.25 + 0.5 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.1), 2);
+    ctx.globalAlpha = p;
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillRect(-2, -27, 4, 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-1, -27, 2, 1);
+  } else if (torsoItemId === 436) {
+    // Cosmonite astral star-diamond reactor pulse
+    const p = 0.45 + 0.5 * (0.5 + 0.5 * Math.sin(t * 4.4));
+    ctx.globalAlpha = p * 0.45;
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(-4, -29, 8, 6);
+    ctx.globalAlpha = p;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-1, -27, 2, 2);
+  } else if (torsoItemId === 441) {
+    // Divine seraphim sunlit cross radiance
+    const p = 0.4 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.6));
+    ctx.globalAlpha = p * 0.4;
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(-3, -30, 6, 11);
+    ctx.fillRect(-7, -27, 14, 3);
+    ctx.globalAlpha = p;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-1, -27, 2, 3);
   }
 
   ctx.restore();
@@ -1480,10 +1557,10 @@ export function drawAnimatedKnightCape(
   const isDivine = capeItemId === 444;
   const pal = METAL_TIERS[tierKeyFromKnightItemId(capeItemId)];
 
-  const speedFactor = Math.min(1, Math.abs(vx) / 210);
-  const airborneLift = !grounded ? (vy < 0 ? 4.5 : 8.5) : 0;
-  const flutterA = Math.sin(nowMs * (0.0045 + speedFactor * 0.008));
-  const flutterB = Math.cos(nowMs * (0.0065 + speedFactor * 0.011));
+  const speedFactor = Math.min(1, Math.abs(vx) / 200);
+  const airborneLift = !grounded ? (vy < 0 ? 5.5 : 10.5) : 0;
+  const flutterA = Math.sin(nowMs * (0.0046 + speedFactor * 0.0085));
+  const flutterB = Math.cos(nowMs * (0.0072 + speedFactor * 0.0115));
 
   ctx.save();
   ctx.translate(rig.torso.x, rig.torso.y);
@@ -1492,31 +1569,50 @@ export function drawAnimatedKnightCape(
   }
 
   const collarY = -32;
-  const capeLen = isCopper ? 35 : isIron ? 40 : isPlatinum ? 42 : isCosmonite ? 44 : 46;
-  const segCount = 5;
+  const capeLen = isCopper ? 36 : isIron ? 41 : isPlatinum ? 43 : isCosmonite ? 45 : 47;
+  const segCount = 7;
   const segH = capeLen / segCount;
 
+  // Compute segment geometry first so outer outline wraps seamlessly beneath layered cloth fills
+  const segs: Array<{ xLeft: number; yTop: number; w: number; h: number; t0: number }> = [];
   for (let i = 0; i < segCount; i++) {
-    const t0 = i / segCount;
+    const t0 = i / (segCount - 1);
+    const wave =
+      Math.sin(nowMs * (0.0055 + speedFactor * 0.009) - i * 0.85) * (1.8 + speedFactor * 2.2) * t0;
     const sway =
-      (speedFactor * 8.5 + airborneLift) * (t0 * t0) +
-      (flutterA * 2.2 + flutterB * 1.4 * speedFactor) * t0;
+      (speedFactor * 9.5 + airborneLift) * (t0 * t0) +
+      (flutterA * 1.8 + flutterB * 1.1 * speedFactor) * t0 +
+      wave;
     const widthPx = Math.round(
-      (isCopper ? 14 : 15) + t0 * (isPlatinum || isCosmonite || isDivine ? 11 : 8)
+      (isCopper ? 14 : 15) + t0 * (isPlatinum || isCosmonite || isDivine ? 13 : 9)
     );
-    const xLeft = Math.round((-15 - sway - t0 * 6) / 2) * 2;
-    const yTop = Math.round((collarY + i * (segH - 1)) / 2) * 2;
-    const hPx = Math.round((segH + 2) / 2) * 2;
+    const xLeft = Math.round((-15 - sway - t0 * 6.5) / 2) * 2;
+    const yTop = Math.round((collarY + i * (segH - 0.8)) / 2) * 2;
+    const hPx = Math.round((segH + 2.4) / 2) * 2;
+    segs.push({ xLeft, yTop, w: widthPx, h: hPx, t0 });
+  }
 
-    ctx.fillStyle = INK;
-    ctx.fillRect(xLeft - 2, yTop - 2, widthPx + 4, hPx + 4);
+  // Pass 1: Continuous dark hue-shifted outer silhouette behind the whole flowing mantle
+  ctx.fillStyle = INK;
+  for (const s of segs) {
+    ctx.fillRect(s.xLeft - 2, s.yTop - 1, s.w + 4, s.h + 3);
+  }
+
+  // Pass 2: Layered 2.5D cloth folds, specular top-left rim, and tier embroidery
+  for (let i = 0; i < segs.length; i++) {
+    const { xLeft, yTop, w: widthPx, h: hPx } = segs[i];
+    const foldWave = Math.sin(nowMs * 0.004 - i * 0.9) > 0;
 
     if (isDivine) {
-      // Divine Paladin Seraphim Mantle: luminous ivory base, crimson center banner, double gold hem
+      // Divine Seraphim Mantle: luminous ivory base, crimson royal center banner, double gold trim & sunlit fold
       ctx.fillStyle = '#fffbeb';
       ctx.fillRect(xLeft, yTop, widthPx, hPx);
+      ctx.fillStyle = '#f5e7c1';
+      ctx.fillRect(xLeft, yTop, Math.max(4, Math.round(widthPx * 0.28)), hPx);
       ctx.fillStyle = pal.cloth;
-      ctx.fillRect(xLeft + 4, yTop, Math.max(4, Math.round(widthPx * 0.4)), hPx);
+      ctx.fillRect(xLeft + Math.round(widthPx * 0.34), yTop, Math.max(5, Math.round(widthPx * 0.34)), hPx);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(xLeft + Math.round(widthPx * 0.42), yTop, Math.max(2, Math.round(widthPx * 0.14)), hPx);
       ctx.fillStyle = pal.trimLit;
       ctx.fillRect(xLeft, yTop, 2, hPx);
       ctx.fillRect(xLeft + widthPx - 2, yTop, 2, hPx);
@@ -1527,25 +1623,36 @@ export function drawAnimatedKnightCape(
       if (i === segCount - 1) {
         ctx.fillStyle = pal.trim;
         ctx.fillRect(xLeft, yTop + hPx - 5, widthPx, 5);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(xLeft + 2, yTop + hPx - 3, widthPx - 4, 2);
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(xLeft + 2, yTop + hPx - 3, widthPx - 4, 1);
+        ctx.fillRect(xLeft + 4, yTop + hPx - 3, Math.max(2, widthPx - 8), 1);
       }
     } else if (isCosmonite) {
-      // Cosmonite Paladin Starlight Mantle: midnight indigo nebula cloak with cyan-violet border & twinkling stars
+      // Cosmonite Starlight Mantle: midnight indigo nebula drape, cyan-violet trims & animated constellations
       ctx.fillStyle = pal.cloth;
       ctx.fillRect(xLeft, yTop, widthPx, hPx);
       ctx.fillStyle = pal.clothShade;
-      ctx.fillRect(xLeft, yTop, Math.max(2, Math.round(widthPx * 0.35)), hPx);
-      ctx.fillStyle = pal.trimLit;
+      ctx.fillRect(xLeft, yTop, Math.max(3, Math.round(widthPx * 0.38)), hPx);
+      // Dynamic fold crease highlight
+      ctx.fillStyle = foldWave ? '#4338ca' : '#3730a3';
+      ctx.fillRect(xLeft + Math.round(widthPx * 0.56), yTop, 3, hPx);
+      ctx.fillStyle = '#67e8f9';
       ctx.fillRect(xLeft, yTop, 2, hPx);
-      if (i >= 1) {
-        const starFlash = Math.sin(nowMs * 0.005 + i * 1.9) > 0;
-        ctx.fillStyle = starFlash ? '#67e8f9' : '#e879f9';
-        ctx.fillRect(xLeft + Math.round(widthPx * 0.55), yTop + 2, 2, 2);
+      ctx.fillStyle = '#a855f7';
+      ctx.fillRect(xLeft + widthPx - 2, yTop, 2, hPx);
+      if (i >= 1 && i < segCount - 1) {
+        const starFlash = Math.sin(nowMs * 0.006 + i * 1.9) > 0;
+        ctx.fillStyle = starFlash ? '#67e8f9' : '#f0abfc';
+        ctx.fillRect(xLeft + Math.round(widthPx * (0.42 + (i % 2) * 0.2)), yTop + 2, 2, 2);
+        if (starFlash) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(xLeft + Math.round(widthPx * (0.42 + (i % 2) * 0.2)), yTop + 2, 1, 1);
+        }
       }
       if (i === segCount - 1) {
-        ctx.fillStyle = '#a855f7';
-        ctx.fillRect(xLeft, yTop + hPx - 4, widthPx, 4);
+        ctx.fillStyle = '#7e22ce';
+        ctx.fillRect(xLeft, yTop + hPx - 5, widthPx, 5);
         ctx.fillStyle = '#22d3ee';
         ctx.fillRect(xLeft + 2, yTop + hPx - 2, widthPx - 4, 2);
       }
@@ -1553,7 +1660,10 @@ export function drawAnimatedKnightCape(
       ctx.fillStyle = pal.cloth;
       ctx.fillRect(xLeft, yTop, widthPx, hPx);
       ctx.fillStyle = pal.clothShade;
-      ctx.fillRect(xLeft, yTop, Math.max(2, Math.round(widthPx * 0.35)), hPx);
+      ctx.fillRect(xLeft, yTop, Math.max(3, Math.round(widthPx * 0.34)), hPx);
+      // Subtle 2.5D vertical pleat highlight along moving cape fold
+      ctx.fillStyle = isPlatinum ? '#3b82f6' : isIron ? '#dc2626' : '#92400e';
+      ctx.fillRect(xLeft + Math.round(widthPx * (foldWave ? 0.56 : 0.62)), yTop, 2, hPx);
 
       if (isPlatinum) {
         if (i === 0) {
@@ -1562,16 +1672,21 @@ export function drawAnimatedKnightCape(
         }
         ctx.fillStyle = pal.trimLit;
         ctx.fillRect(xLeft, yTop, 2, hPx);
+        ctx.fillRect(xLeft + widthPx - 2, yTop, 2, hPx);
         if (i === segCount - 1) {
+          ctx.fillStyle = pal.trim;
+          ctx.fillRect(xLeft, yTop + hPx - 5, widthPx, 5);
           ctx.fillStyle = pal.trimLit;
-          ctx.fillRect(xLeft, yTop + hPx - 4, widthPx, 4);
+          ctx.fillRect(xLeft + 2, yTop + hPx - 3, widthPx - 4, 2);
         }
       } else if (isIron) {
         ctx.fillStyle = '#e2e8f0';
         ctx.fillRect(xLeft, yTop, 2, hPx);
         if (i === segCount - 1) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(xLeft, yTop + hPx - 4, widthPx, 4);
           ctx.fillStyle = '#e2e8f0';
-          ctx.fillRect(xLeft, yTop + hPx - 3, widthPx, 3);
+          ctx.fillRect(xLeft + 2, yTop + hPx - 2, widthPx - 4, 1);
         }
       } else {
         // Copper Paladin Squire Cape: bronze trim edge & notched Paladin pennant tail
@@ -1589,11 +1704,15 @@ export function drawAnimatedKnightCape(
     }
   }
 
-  // Paladin shoulder clasp brooch attaching cape at back collar (-9, -32)
+  // Sculpted 2.5D shoulder clasp brooch attaching cape at back collar (-9, -32)
   ctx.fillStyle = INK;
   ctx.fillRect(-10, -34, 8, 6);
+  ctx.fillStyle = isPlatinum || isCosmonite || isDivine ? pal.trim : pal.shade;
+  ctx.fillRect(-8, -32, 4, 3);
   ctx.fillStyle = isPlatinum || isCosmonite || isDivine ? pal.trimLit : pal.lit;
   ctx.fillRect(-8, -32, 4, 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(-7, -32, 1, 1);
 
   ctx.restore();
 }
@@ -1896,22 +2015,115 @@ export function drawEquippedAuraEffect(
     }
   };
 
-  // Helper: Crisp 4-point pixel star flare
-  const drawPixelStar4 = (x: number, y: number, coreCol: string, armCol: string) => {
-    px2(x - 2, y, 6, 2, armCol);
-    px2(x, y - 2, 2, 6, armCol);
-    px2(x, y, 2, 2, coreCol);
+  const hexToRgba = (hex: string, alpha: number): string => {
+    const clean = hex.replace('#', '');
+    if (clean.length === 6) {
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+    }
+    return hex;
+  };
+
+  // Helper: Perspective-foreshortened 2.5D glowing ground aura disc / double-ring base
+  const drawGroundSeal25D = (
+    rx: number,
+    ry: number,
+    innerCol: string,
+    outerCol: string,
+    rimHighlight: string,
+    phase: number,
+    pulseStrength = 0.22
+  ) => {
+    const pulse = 1 + Math.sin(t * 3.8) * 0.04;
+    const grx = rx * pulse;
+    const gry = ry * pulse;
+    ctx.save();
+    if (typeof ctx.createRadialGradient === 'function') {
+      ctx.translate(0, -2);
+      ctx.scale(1, Math.max(0.18, gry / Math.max(1, grx)));
+      const grad = ctx.createRadialGradient(0, 0, grx * 0.05, 0, 0, grx * 1.25);
+      grad.addColorStop(0, hexToRgba(innerCol, pulseStrength * 1.3));
+      grad.addColorStop(0.45, hexToRgba(outerCol, pulseStrength * 0.72));
+      grad.addColorStop(0.8, hexToRgba(outerCol, pulseStrength * 0.22));
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, grx * 1.25, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.globalAlpha = pulseStrength * 0.65;
+      ctx.fillStyle = outerCol;
+      ctx.beginPath();
+      ctx.ellipse(0, -2, grx, gry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = pulseStrength * 0.85;
+      ctx.fillStyle = innerCol;
+      ctx.beginPath();
+      ctx.ellipse(0, -2, grx * 0.56, gry * 0.56, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    drawPixelRing(0, -2, grx, gry, 18, phase, outerCol, rimHighlight, 0, 'all', 4, 2);
+    drawPixelRing(0, -2, rx * 0.68, ry * 0.68, 12, -phase * 1.35, innerCol, '#ffffff', 0, 'all', 2, 2);
+  };
+
+  // Helper: Soft feathered volumetric back-halo (zero hard oval edge, zero lens glare)
+  const drawSoftAuraHalo = (cy: number, rx: number, ry: number, col: string, alpha = 0.14) => {
+    const a = Math.max(0.05, alpha + Math.sin(t * 3.1) * 0.025);
+    ctx.save();
+    if (typeof ctx.createRadialGradient === 'function') {
+      ctx.translate(0, cy);
+      ctx.scale(1, Math.max(0.25, ry / Math.max(1, rx)));
+      const grad = ctx.createRadialGradient(0, 0, rx * 0.04, 0, 0, rx * 1.32);
+      grad.addColorStop(0, hexToRgba(col, a * 1.1));
+      grad.addColorStop(0.38, hexToRgba(col, a * 0.62));
+      grad.addColorStop(0.72, hexToRgba(col, a * 0.18));
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx * 1.32, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.globalAlpha = a * 0.3;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.ellipse(0, cy, rx * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = a * 0.45;
+      ctx.beginPath();
+      ctx.ellipse(0, cy, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  // Helper: Crisp 4-point pixel star flare with soft outer cross glint
+  const drawPixelStar4 = (x: number, y: number, coreCol: string, armCol: string, big = false) => {
+    if (big) {
+      px2(x - 4, y, 10, 2, armCol);
+      px2(x, y - 4, 2, 10, armCol);
+      px2(x - 2, y - 2, 6, 6, armCol);
+      px2(x, y, 2, 2, coreCol);
+    } else {
+      px2(x - 2, y, 6, 2, armCol);
+      px2(x, y - 2, 2, 6, armCol);
+      px2(x, y, 2, 2, coreCol);
+    }
   };
 
   // Helper: Velocity-coupled streaming pixel wake
-  const drawMotionTrail = (colA: string, colB: string, count = 8) => {
+  const drawMotionTrail = (colA: string, colB: string, count = 10) => {
     if (trailStrength < 0.08) return;
     for (let i = 0; i < count; i++) {
       const frac = (i + 1) / count;
-      const dist = 12 + frac * (16 + 24 * trailStrength);
+      const dist = 12 + frac * (18 + 28 * trailStrength);
       const jitterY = Math.sin(t * 13 + i * 2.1) * 5;
       const tx = -dist;
-      const ty = centerY - 14 + (i % 4) * 9 + trailDirY * frac + jitterY;
+      const ty = centerY - 16 + (i % 4) * 10 + trailDirY * frac + jitterY;
       ctx.globalAlpha = (1 - frac * 0.78) * Math.min(0.95, 0.36 + trailStrength * 0.64);
       px2(tx, ty, i % 2 === 0 ? 4 : 2, 2, i % 2 === 0 ? colA : colB);
     }
@@ -1921,72 +2133,74 @@ export function drawEquippedAuraEffect(
 
   switch (auraItemId) {
     case 429: {
-      // Ember Spark — Rising sinusoidal pixel flame tongues + glowing foot coal ring / Orbiting white-gold embers
+      // Ember Spark — Volumetric ember hearth halo, dual-ring glowing coal seal, tall tapering 2.5D flame plumes & crackling sparks
       if (pass === 'behind') {
-        drawMotionTrail('#fb923c', '#fef08a', 8);
-        // Animated foot coal ring
-        const pulse = 0.68 + Math.sin(t * 6.0) * 0.16;
-        ctx.globalAlpha = pulse;
-        drawPixelRing(0, -3, 22, 5, 14, t * 2.2, '#ea580c', '#fef08a', 0, 'all', 4, 2);
-        // Rising sinusoidal pixel flame tongues behind flanks & back
-        for (let i = 0; i < 9; i++) {
-          const cycle = (t * 0.95 + i * 0.111) % 1;
-          const x = Math.sin(i * 2.1 + t * 4.2) * (12 + (i % 3) * 5);
-          const y = -4 - cycle * 66;
-          const flameH = cycle < 0.45 ? 6 : 4;
-          ctx.globalAlpha = 0.92 * (1 - cycle * 0.78);
-          px2(x, y, 4, flameH, i % 3 === 0 ? '#c2410c' : i % 2 === 0 ? '#f97316' : '#fb923c');
-          if (cycle < 0.6) px2(x, y + 2, 2, 2, '#fef08a');
+        drawMotionTrail('#fb923c', '#fef08a', 10);
+        drawSoftAuraHalo(centerY, 22, 34, '#ea580c', 0.16);
+        ctx.globalAlpha = 0.76 + Math.sin(t * 6.0) * 0.14;
+        drawGroundSeal25D(24, 6, '#f97316', '#c2410c', '#fef08a', t * 2.2, 0.24);
+        // Sculpted rising flame ribbons flanking left, right & back
+        for (let i = 0; i < 12; i++) {
+          const cycle = (t * 0.92 + i * 0.083) % 1;
+          const x = Math.sin(i * 2.1 + t * 4.4) * (13 + (i % 3) * 5.5);
+          const y = -4 - cycle * 70;
+          const flameW = cycle < 0.35 ? 6 : cycle < 0.7 ? 4 : 2;
+          const flameH = cycle < 0.45 ? 8 : 4;
+          ctx.globalAlpha = 0.92 * (1 - cycle * 0.74);
+          px2(x, y, flameW, flameH, i % 3 === 0 ? '#c2410c' : i % 2 === 0 ? '#f97316' : '#fb923c');
+          if (cycle < 0.58) px2(x + 1, y + 2, 2, 4, '#fef08a');
         }
       } else {
-        for (let i = 0; i < 10; i++) {
-          const ang = t * 3.1 + (i * Math.PI * 2) / 10;
+        for (let i = 0; i < 12; i++) {
+          const ang = t * 3.1 + (i * Math.PI * 2) / 12;
           const depth = Math.sin(ang);
           if (depth < -0.15) continue;
-          const cycle = (t * 1.15 + i * 0.1) % 1;
-          const x = Math.cos(ang) * (14 + (i % 3) * 4);
-          const y = -4 - cycle * 64 + Math.sin(t * 5 + i) * 3;
-          ctx.globalAlpha = Math.min(1, (1 - cycle) * 1.25);
-          px2(x, y, 2, 2, i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#fef08a' : '#fb923c');
+          const cycle = (t * 1.15 + i * 0.083) % 1;
+          const x = Math.cos(ang) * (15 + (i % 3) * 4);
+          const y = -4 - cycle * 68 + Math.sin(t * 5.2 + i) * 3;
+          ctx.globalAlpha = Math.min(1, (1 - cycle) * 1.3);
+          px2(x, y, i % 4 === 0 ? 4 : 2, 2, i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#fef08a' : '#fb923c');
         }
       }
       break;
     }
 
     case 430: {
-      // Verdant Blossom — Twin weaving emerald pixel vine helices / Drifting cherry-pink petals & gold pollen motes
+      // Verdant Blossom — Soft spring canopy glow, twin braided emerald vine helices, lotus base seal & drifting sakura petals
       if (pass === 'behind') {
-        drawMotionTrail('#4ade80', '#f9a8d4', 8);
-        ctx.globalAlpha = 0.7 + Math.sin(t * 3.4) * 0.14;
-        drawPixelRing(0, -3, 22, 5, 14, -t * 1.6, '#15803d', '#4ade80', 0, 'all', 4, 2);
+        drawMotionTrail('#4ade80', '#f9a8d4', 10);
+        drawSoftAuraHalo(centerY, 24, 34, '#22c55e', 0.13);
+        ctx.globalAlpha = 0.76 + Math.sin(t * 3.4) * 0.14;
+        drawGroundSeal25D(24, 6, '#4ade80', '#15803d', '#bbf7d0', -t * 1.6, 0.2);
         // Twin weaving pixel vine helices climbing behind torso
         for (let strand = 0; strand < 2; strand++) {
           const offsetPhase = strand * Math.PI;
-          for (let step = 0; step < 14; step++) {
-            const frac = step / 13;
-            const a = t * 2.6 + frac * Math.PI * 2.4 + offsetPhase;
-            if (Math.sin(a) >= 0.25) continue;
-            const vxPos = Math.cos(a) * (20 - frac * 4);
-            const vyPos = -4 - frac * 62;
-            ctx.globalAlpha = 0.85;
+          for (let step = 0; step < 16; step++) {
+            const frac = step / 15;
+            const a = t * 2.6 + frac * Math.PI * 2.6 + offsetPhase;
+            if (Math.sin(a) >= 0.3) continue;
+            const vxPos = Math.cos(a) * (22 - frac * 4);
+            const vyPos = -4 - frac * 66;
+            ctx.globalAlpha = 0.9;
             px2(vxPos, vyPos, 4, 2, step % 3 === 0 ? '#22c55e' : '#16a34a');
             if (step % 4 === 0) px2(vxPos - 2, vyPos - 2, 2, 2, '#bbf7d0');
+            if (step % 5 === 0) px2(vxPos + 2, vyPos - 2, 2, 2, '#f9a8d4');
           }
         }
       } else {
-        // Drifting cherry-pink blossom petals & gold pollen motes on front helix pass
-        for (let i = 0; i < 12; i++) {
-          const angle = t * 2.2 + i * ((Math.PI * 2) / 12);
+        // Front-orbiting cherry-pink blossom petals & shimmering golden pollen motes
+        for (let i = 0; i < 14; i++) {
+          const angle = t * 2.3 + i * ((Math.PI * 2) / 14);
           if (Math.sin(angle) < -0.1) continue;
-          const x = Math.cos(angle) * 23;
-          const y = centerY + Math.sin(t * 2.8 + i * 1.3) * 24;
+          const x = Math.cos(angle) * 24;
+          const y = centerY + Math.sin(t * 2.8 + i * 1.3) * 26;
           ctx.globalAlpha = 0.96;
           if (i % 3 === 0) {
             px2(x, y, 2, 2, '#fef08a');
             px2(x + 2, y + 2, 2, 2, '#ffffff');
           } else {
-            px2(x, y, 3, 2, '#f9a8d4');
-            px2(x + 2, y - 2, 2, 2, '#fbcfe8');
+            px2(x, y, 4, 2, '#f9a8d4');
+            px2(x + 2, y - 2, 2, 2, '#fce7f3');
           }
         }
       }
@@ -1994,66 +2208,61 @@ export function drawEquippedAuraEffect(
     }
 
     case 431: {
-      // Frostbite Mist — Spinning stepped cryo-pixel frost rings + swirling mist puffs (NO static boxes) / Descending 5px cross snowflakes
+      // Frostbite Mist — Glacial aura haze, triple tilted 2.5D cryo frost rings, crystalline shards & falling 4-point snowflakes
       if (pass === 'behind') {
-        drawMotionTrail('#7dd3fc', '#ffffff', 8);
-        // Spinning stepped cryo-pixel frost rings at ankles & mid-torso
-        ctx.globalAlpha = 0.78;
-        drawPixelRing(0, -3, 24, 5, 16, t * 2.4, '#0284c7', '#bae6fd', 0, 'all', 4, 2);
-        ctx.globalAlpha = 0.65;
-        drawPixelRing(0, centerY - 2, 25, 7, 14, -t * 1.9, '#38bdf8', '#e0f2fe', -0.18, 'back', 4, 2);
-        // Swirling pixel-cluster mist puffs orbiting waist (organic 4-dot clusters, zero rectangles)
-        for (let i = 0; i < 6; i++) {
-          const a = t * 2.1 + (i * Math.PI * 2) / 6;
-          const mx = Math.cos(a) * 22;
-          const my = centerY + Math.sin(a * 1.5 + t) * 14;
-          ctx.globalAlpha = 0.52 + Math.sin(t * 4 + i) * 0.16;
+        drawMotionTrail('#7dd3fc', '#ffffff', 10);
+        drawSoftAuraHalo(centerY, 24, 34, '#0284c7', 0.16);
+        ctx.globalAlpha = 0.82;
+        drawGroundSeal25D(26, 6.5, '#38bdf8', '#0369a1', '#e0f2fe', t * 2.4, 0.24);
+        ctx.globalAlpha = 0.7;
+        drawPixelRing(0, centerY - 2, 26, 7.5, 16, -t * 2.0, '#38bdf8', '#e0f2fe', -0.22, 'back', 4, 2);
+        // Swirling cryo mist wisps orbiting flanks
+        for (let i = 0; i < 8; i++) {
+          const a = t * 2.2 + (i * Math.PI * 2) / 8;
+          const mx = Math.cos(a) * 23;
+          const my = centerY + Math.sin(a * 1.5 + t) * 16;
+          ctx.globalAlpha = 0.56 + Math.sin(t * 4 + i) * 0.18;
           px2(mx, my, 4, 2, '#7dd3fc');
-          px2(mx + 2, my - 2, 4, 2, '#bae6fd');
+          px2(mx + 2, my - 2, 4, 2, '#e0f2fe');
         }
       } else {
-        ctx.globalAlpha = 0.72;
-        drawPixelRing(0, centerY - 2, 25, 7, 14, -t * 1.9, '#7dd3fc', '#ffffff', -0.18, 'front', 3, 2);
-        for (let i = 0; i < 8; i++) {
-          const cycle = (t * 0.75 + i * 0.125) % 1;
-          const x = Math.sin(t * 2.4 + i * 2.1) * 23;
-          const y = -68 + cycle * 66;
+        ctx.globalAlpha = 0.78;
+        drawPixelRing(0, centerY - 2, 26, 7.5, 16, -t * 2.0, '#7dd3fc', '#ffffff', -0.22, 'front', 4, 2);
+        for (let i = 0; i < 9; i++) {
+          const cycle = (t * 0.72 + i * 0.111) % 1;
+          const x = Math.sin(t * 2.4 + i * 2.1) * 24;
+          const y = -70 + cycle * 68;
           ctx.globalAlpha = Math.min(1, Math.sin(cycle * Math.PI) * 1.15);
-          drawPixelStar4(x, y, '#ffffff', '#7dd3fc');
+          drawPixelStar4(x, y, '#ffffff', '#7dd3fc', i % 4 === 0);
         }
       }
       break;
     }
 
     case 432: {
-      // Arcane Rune Halo — Rotating stepped-pixel arcane circle + corner glyphs / 4 orbiting 2-tone cyan/magenta pixel diamonds
+      // Arcane Rune Halo — Mystical violet halo, counter-rotating dual concentric rune mandalas & glowing orbital crystals
       if (pass === 'behind') {
-        drawMotionTrail('#22d3ee', '#c084fc', 8);
-        ctx.globalAlpha = 0.78 + Math.sin(t * 4.2) * 0.14;
-        drawPixelRing(0, -3, 23, 5, 14, t * 1.8, '#7e22ce', '#22d3ee', 0, 'all', 4, 2);
-        // Rotating stepped-pixel arcane mandala circle behind torso
-        for (let i = 0; i < 20; i++) {
-          const a = t * 1.35 + (i * Math.PI * 2) / 20;
-          const rx = Math.cos(a) * 26;
-          const ry = centerY - 2 + Math.sin(a) * 26;
-          ctx.globalAlpha = i % 5 === 0 ? 0.96 : 0.65;
-          px2(
-            rx - 1,
-            ry - 1,
-            i % 5 === 0 ? 4 : 2,
-            i % 5 === 0 ? 4 : 2,
-            i % 5 === 0 ? '#22d3ee' : '#c084fc'
-          );
+        drawMotionTrail('#22d3ee', '#c084fc', 10);
+        drawSoftAuraHalo(centerY - 2, 27, 29, '#7e22ce', 0.16);
+        ctx.globalAlpha = 0.8 + Math.sin(t * 4.2) * 0.12;
+        drawGroundSeal25D(25, 6, '#a855f7', '#581c87', '#22d3ee', t * 1.8, 0.22);
+        // Counter-rotating concentric arcane pixel circles behind torso
+        for (let i = 0; i < 24; i++) {
+          const a = t * 1.35 + (i * Math.PI * 2) / 24;
+          const rx = Math.cos(a) * 28;
+          const ry = centerY - 2 + Math.sin(a) * 28;
+          ctx.globalAlpha = i % 6 === 0 ? 0.98 : 0.68;
+          px2(rx - 1, ry - 1, i % 6 === 0 ? 4 : 2, i % 6 === 0 ? 4 : 2, i % 6 === 0 ? '#67e8f9' : '#c084fc');
         }
+        drawPixelRing(0, centerY - 2, 20, 20, 12, -t * 1.9, '#c084fc', '#22d3ee', 0, 'all', 2, 2);
       }
       for (let i = 0; i < 4; i++) {
         const a = t * 2.5 + (i * Math.PI) / 2;
         const depth = Math.sin(a);
         if ((pass === 'front' && depth < 0) || (pass === 'behind' && depth >= 0)) continue;
-        const x = Math.cos(a) * 28;
-        const y = centerY + depth * 8 + Math.sin(t * 3.4 + i) * 3;
+        const x = Math.cos(a) * 30;
+        const y = centerY + depth * 9 + Math.sin(t * 3.4 + i) * 3;
         ctx.globalAlpha = pass === 'front' ? 1 : 0.65;
-        // 2-tone cyan/magenta pixel diamond
         const outer = i % 2 === 0 ? '#c084fc' : '#22d3ee';
         px2(x - 2, y, 6, 2, outer);
         px2(x, y - 2, 2, 6, outer);
@@ -2063,10 +2272,10 @@ export function drawEquippedAuraEffect(
     }
 
     case 433: {
-      // Void Rift Distortion — Oscillating jagged purple/crimson pixel rift tears flanking torso (NO box) / Orbiting dark-core/magenta shards
+      // Void Rift Distortion — Deep abyssal vortex halo, pulsing dark-matter ground seal, crackling crimson/magenta rift fissures & void shards
       if (pass === 'behind') {
-        // Glitch-stepped pixel afterimage flecks streaming behind movement
-        drawMotionTrail('#a855f7', '#f43f5e', 10);
+        drawMotionTrail('#a855f7', '#f43f5e', 12);
+        drawSoftAuraHalo(centerY, 24, 34, '#3b0764', 0.22);
         if (trailStrength > 0.12) {
           ctx.globalAlpha = 0.45 * trailStrength;
           const ghostOff = -8 - trailStrength * 10;
@@ -2074,16 +2283,15 @@ export function drawEquippedAuraEffect(
           px2(ghostOff + 2, centerY - 12, 4, 12, '#581c87');
           px2(ghostOff - 2, centerY + 4, 4, 8, '#a855f7');
         }
-        ctx.globalAlpha = 0.8 + Math.sin(t * 6.0) * 0.14;
-        drawPixelRing(0, -3, 24, 5, 14, -t * 2.5, '#312e81', '#d946ef', 0, 'all', 4, 2);
-        // Jagged stepped pixel rift tears flanking waist & shoulders
-        for (let side of [-1, 1]) {
-          for (let seg = 0; seg < 4; seg++) {
-            const ry = centerY - 22 + seg * 12 + Math.sin(t * 7 + seg) * 2;
+        ctx.globalAlpha = 0.84 + Math.sin(t * 6.0) * 0.14;
+        drawGroundSeal25D(26, 6, '#9333ea', '#1e1b4b', '#f43f5e', -t * 2.5, 0.26);
+        for (const side of [-1, 1]) {
+          for (let seg = 0; seg < 5; seg++) {
+            const ry = centerY - 26 + seg * 12 + Math.sin(t * 7 + seg) * 2;
             const zig = (Math.floor(t * 10 + seg + (side > 0 ? 1 : 0)) % 3) - 1;
             const rx = side * (22 + zig * 2);
-            ctx.globalAlpha = 0.92;
-            px2(rx, ry, 4, 4, '#1e1b4b');
+            ctx.globalAlpha = 0.94;
+            px2(rx, ry, 4, 4, '#0f0a24');
             px2(rx + side * 2, ry - 2, 4, 2, side < 0 ? '#d946ef' : '#f43f5e');
             px2(rx - side * 2, ry + 2, 2, 4, '#a855f7');
           }
@@ -2092,8 +2300,8 @@ export function drawEquippedAuraEffect(
         for (let i = 0; i < 6; i++) {
           const a = t * 3.4 + i * ((Math.PI * 2) / 6);
           if (Math.sin(a) < 0) continue;
-          const x = Math.cos(a) * 25;
-          const y = centerY + Math.sin(t * 5.6 + i * 1.7) * 20;
+          const x = Math.cos(a) * 26;
+          const y = centerY + Math.sin(t * 5.6 + i * 1.7) * 22;
           ctx.globalAlpha = 0.98;
           px2(x - 2, y - 2, 4, 4, '#1e1b4b');
           px2(x, y, 2, 2, i % 2 === 0 ? '#f43f5e' : '#f0abfc');
@@ -2104,99 +2312,106 @@ export function drawEquippedAuraEffect(
     }
 
     case 434: {
-      // Celestial Starlight — Expanding/breathing stepped golden pixel halo behind head & torso ring / Orbiting 4-point pixel star flares
+      // Celestial Starlight — Warm golden radiant aura halo, double breathing astral rings, crown halo & orbiting starlight flares
       if (pass === 'behind') {
-        drawMotionTrail('#fde047', '#ffffff', 8);
-        const breathR = 25 + Math.round(Math.sin(t * 3.4) * 2);
-        ctx.globalAlpha = 0.8 + Math.sin(t * 4.0) * 0.14;
-        drawPixelRing(0, -3, 24, 5, 14, t * 1.4, '#eab308', '#fef08a', 0, 'all', 4, 2);
-        // Stepped golden astral ring & crown halo behind head
-        drawPixelRing(0, centerY - 4, breathR, breathR, 18, t * 0.9, '#facc15', '#fef08a', 0, 'all', 2, 2);
-        drawPixelRing(0, rig.torso.y - 46, 15, 4, 10, -t * 1.6, '#fde047', '#ffffff', 0, 'all', 3, 2);
+        drawMotionTrail('#fde047', '#ffffff', 10);
+        drawSoftAuraHalo(centerY - 4, 26, 30, '#facc15', 0.16);
+        const breathR = 26 + Math.round(Math.sin(t * 3.4) * 2);
+        ctx.globalAlpha = 0.84 + Math.sin(t * 4.0) * 0.12;
+        drawGroundSeal25D(26, 6, '#facc15', '#b45309', '#fef9c3', t * 1.4, 0.2);
+        drawPixelRing(0, centerY - 4, breathR, breathR, 20, t * 0.9, '#facc15', '#fef08a', 0, 'all', 2, 2);
+        drawPixelRing(0, centerY - 4, breathR - 7, breathR - 7, 12, -t * 1.2, '#fde047', '#ffffff', 0, 'all', 2, 2);
+        drawPixelRing(0, rig.torso.y - 48, 16, 4.5, 12, -t * 1.6, '#fde047', '#ffffff', 0, 'all', 4, 2);
       } else {
-        for (let i = 0; i < 4; i++) {
-          const a = t * 2.2 + (i * Math.PI) / 2;
+        for (let i = 0; i < 6; i++) {
+          const a = t * 2.2 + (i * Math.PI * 2) / 6;
           const depth = Math.sin(a);
           if (depth < -0.1) continue;
-          const x = Math.cos(a) * 27;
-          const y = centerY - 6 + depth * 8 - Math.cos(a) * 6;
+          const x = Math.cos(a) * 28;
+          const y = centerY - 6 + depth * 9 - Math.cos(a) * 6;
           ctx.globalAlpha = 0.98;
-          drawPixelStar4(x, y, '#ffffff', i % 2 === 0 ? '#fef08a' : '#fde047');
+          drawPixelStar4(x, y, '#ffffff', i % 2 === 0 ? '#fef08a' : '#fde047', i % 3 === 0);
         }
       }
       break;
     }
 
     case 445: {
-      // Thunderstorm Overcharge — Snapping stepped-pixel lightning zigzags down flanks / Flashing yellow-white plasma arc sparks
-      const boltStep = Math.floor(t * 14);
+      // Thunderstorm Overcharge — Charged storm haze, crackling high-voltage dual ground seal, branching lightning bolts & plasma arc sparks
+      const boltStep = Math.floor(t * 15);
       if (pass === 'behind') {
-        drawMotionTrail('#38bdf8', '#fef08a', 10);
-        ctx.globalAlpha = 0.82 + Math.sin(t * 14) * 0.16;
-        drawPixelRing(0, -3, 25, 5, 14, t * 3.5, '#1d4ed8', '#38bdf8', 0, 'all', 4, 2);
-        // Crisp stepped-pixel vertical lightning zigzags down left & right flanks
+        drawMotionTrail('#38bdf8', '#fef08a', 12);
+        drawSoftAuraHalo(centerY, 24, 34, '#0284c7', 0.17);
+        ctx.globalAlpha = 0.85 + Math.sin(t * 14) * 0.14;
+        drawGroundSeal25D(26, 6.5, '#38bdf8', '#1d4ed8', '#fef08a', t * 3.5, 0.24);
         for (const side of [-1, 1]) {
           let lx = side * 20;
-          let ly = centerY - 34;
-          for (let seg = 1; seg <= 4; seg++) {
+          let ly = centerY - 36;
+          for (let seg = 1; seg <= 5; seg++) {
             const zig = (((boltStep + seg * 7 + (side > 0 ? 3 : 0)) % 3) - 1) * 4;
             const nx = side * (20 + (seg % 2) * 4) + zig;
-            const ny = centerY - 34 + seg * 14;
+            const ny = centerY - 36 + seg * 13;
             drawPixelSegment(lx, ly, nx, ny, seg % 2 === 0 ? '#fef08a' : '#38bdf8', 2);
+            // Secondary fork spark
+            if (seg === 2 || seg === 4) {
+              drawPixelSegment(nx, ny, nx + side * 6, ny + 4, '#e0f2fe', 2);
+            }
             lx = nx;
             ly = ny;
           }
         }
       } else {
-        const arcY = centerY - 20 + ((boltStep * 13) % 34);
+        const arcY = centerY - 22 + ((boltStep * 13) % 38);
         const arcSide = boltStep % 2 === 0 ? 1 : -1;
         ctx.globalAlpha = 0.98;
         drawPixelSegment(arcSide * 10, arcY, arcSide * 18, arcY - 4, '#fef08a', 2);
-        drawPixelSegment(arcSide * 18, arcY - 4, arcSide * 25, arcY + 2, '#ffffff', 2);
-        px2(arcSide * 24, arcY + 2, 4, 2, '#38bdf8');
-        // Foot charge sparks
-        px2(arcSide * 14, -4, 4, 2, '#fef08a');
+        drawPixelSegment(arcSide * 18, arcY - 4, arcSide * 27, arcY + 2, '#ffffff', 2);
+        px2(arcSide * 25, arcY + 2, 4, 2, '#38bdf8');
+        px2(-arcSide * 14, -4, 4, 2, '#fef08a');
       }
       break;
     }
 
     case 446: {
-      // Pixobyte Cyber-Matrix — Stepped pixel octagon barrier perimeter + pulsing brackets / Sweeping 2px cyan scanline + binary bits
+      // Pixobyte Cyber-Matrix — Holographic octagonal grid aura, pulsing magenta/cyan targeting brackets, scanbeam & falling matrix code
       if (pass === 'behind') {
-        drawMotionTrail('#22d3ee', '#e879f9', 9);
+        drawMotionTrail('#22d3ee', '#e879f9', 10);
+        drawSoftAuraHalo(centerY, 26, 36, '#0891b2', 0.14);
+        drawGroundSeal25D(26, 6, '#22d3ee', '#0e7490', '#e879f9', t * 2.2, 0.2);
         const verts: Array<[number, number]> = [
-          [-12, centerY - 36],
-          [12, centerY - 36],
-          [26, centerY - 18],
-          [26, centerY + 16],
-          [12, centerY + 30],
-          [-12, centerY + 30],
-          [-26, centerY + 16],
-          [-26, centerY - 18],
+          [-14, centerY - 38],
+          [14, centerY - 38],
+          [28, centerY - 18],
+          [28, centerY + 18],
+          [14, centerY + 32],
+          [-14, centerY + 32],
+          [-28, centerY + 18],
+          [-28, centerY - 18],
         ];
-        ctx.globalAlpha = 0.72 + Math.sin(t * 4.5) * 0.16;
+        ctx.globalAlpha = 0.78 + Math.sin(t * 4.5) * 0.16;
         for (let i = 0; i < verts.length; i++) {
           const [ax, ay] = verts[i];
           const [bx, by] = verts[(i + 1) % verts.length];
-          drawPixelSegment(ax, ay, bx, by, i % 2 === 0 ? '#06b6d4' : '#22d3ee', 2);
+          drawPixelSegment(ax, ay, bx, by, i % 2 === 0 ? '#06b6d4' : '#67e8f9', 2);
         }
-        // Pulsing corner pixel brackets
         const brPulse = Math.round(Math.sin(t * 6) * 2);
-        ctx.globalAlpha = 0.94;
-        px2(-26 - brPulse, centerY - 36, 6, 2, '#e879f9');
-        px2(-26 - brPulse, centerY - 36, 2, 6, '#e879f9');
-        px2(20 + brPulse, centerY + 28, 6, 2, '#e879f9');
-        px2(24 + brPulse, centerY + 24, 2, 6, '#e879f9');
+        ctx.globalAlpha = 0.96;
+        px2(-28 - brPulse, centerY - 38, 8, 2, '#e879f9');
+        px2(-28 - brPulse, centerY - 38, 2, 8, '#e879f9');
+        px2(22 + brPulse, centerY + 30, 8, 2, '#e879f9');
+        px2(28 + brPulse, centerY + 24, 2, 8, '#e879f9');
       } else {
-        const scanFrac = (t * 0.7) % 1;
-        const scanY = centerY - 34 + scanFrac * 62;
-        ctx.globalAlpha = 0.68;
-        px2(-24, scanY, 48, 2, '#a5f3fc');
-        for (let i = 0; i < 8; i++) {
-          const dp = (t * 1.15 + i * 0.125) % 1;
-          const x = -22 + ((i * 11) % 44);
+        const scanFrac = (t * 0.72) % 1;
+        const scanY = centerY - 34 + scanFrac * 64;
+        ctx.globalAlpha = 0.65;
+        px2(-26, scanY, 52, 2, '#a5f3fc');
+        ctx.globalAlpha = 0.25;
+        px2(-24, scanY - 4, 48, 4, '#22d3ee');
+        for (let i = 0; i < 10; i++) {
+          const dp = (t * 1.18 + i * 0.1) % 1;
+          const x = -24 + ((i * 11) % 48);
           const y = centerY - 34 + dp * 64;
-          ctx.globalAlpha = Math.sin(dp * Math.PI) * 0.95;
+          ctx.globalAlpha = Math.sin(dp * Math.PI) * 0.96;
           px2(x, y, 2, i % 2 === 0 ? 4 : 2, i % 3 === 0 ? '#e879f9' : '#67e8f9');
         }
       }
@@ -2204,33 +2419,33 @@ export function drawEquippedAuraEffect(
     }
 
     case 447: {
-      // Cosmonite Supernova — Stepped-pixel tilted twin planetary ring rear/front halves + twinkling nebula pixels + comet shards
+      // Cosmonite Supernova — Deep nebula glow, dual tilted 3D-perspective planetary rings, orbiting pulsar comets & star field
       if (pass === 'behind') {
-        drawMotionTrail('#67e8f9', '#a855f7', 9);
-        // Twinkling cosmic nebula pixel field (no smooth gradient)
-        for (let i = 0; i < 10; i++) {
-          const a = t * 0.8 + (i * Math.PI * 2) / 10;
-          const r = 16 + (i % 3) * 6;
-          const tw = 0.45 + 0.45 * Math.sin(t * 5 + i * 1.7);
+        drawMotionTrail('#67e8f9', '#a855f7', 12);
+        drawSoftAuraHalo(centerY, 28, 32, '#4f46e5', 0.18);
+        drawGroundSeal25D(28, 6.5, '#67e8f9', '#312e81', '#e879f9', t * 1.8, 0.22);
+        for (let i = 0; i < 12; i++) {
+          const a = t * 0.8 + (i * Math.PI * 2) / 12;
+          const r = 17 + (i % 3) * 6;
+          const tw = 0.45 + 0.5 * Math.sin(t * 5 + i * 1.7);
           ctx.globalAlpha = tw;
-          px2(Math.cos(a) * r, centerY + Math.sin(a) * r, 2, 2, i % 2 === 0 ? '#818cf8' : '#a855f7');
+          px2(Math.cos(a) * r, centerY + Math.sin(a) * r, 2, 2, i % 2 === 0 ? '#818cf8' : '#e879f9');
         }
-        ctx.globalAlpha = 0.9;
-        drawPixelRing(0, centerY, 29, 9, 22, t * 1.4, '#67e8f9', '#22d3ee', -0.36, 'back', 2, 2);
-        drawPixelRing(0, centerY, 29, 9, 22, -t * 1.2, '#c084fc', '#a855f7', 0.36, 'back', 2, 2);
+        ctx.globalAlpha = 0.92;
+        drawPixelRing(0, centerY, 31, 10, 26, t * 1.4, '#67e8f9', '#22d3ee', -0.38, 'back', 2, 2);
+        drawPixelRing(0, centerY, 31, 10, 26, -t * 1.2, '#c084fc', '#a855f7', 0.38, 'back', 2, 2);
       } else {
-        ctx.globalAlpha = 0.94;
-        drawPixelRing(0, centerY, 29, 9, 22, t * 1.4, '#67e8f9', '#e0f2fe', -0.36, 'front', 2, 2);
-        drawPixelRing(0, centerY, 29, 9, 22, -t * 1.2, '#e879f9', '#c084fc', 0.36, 'front', 2, 2);
-        for (const tilt of [-0.36, 0.36]) {
+        ctx.globalAlpha = 0.96;
+        drawPixelRing(0, centerY, 31, 10, 26, t * 1.4, '#67e8f9', '#e0f2fe', -0.38, 'front', 2, 2);
+        drawPixelRing(0, centerY, 31, 10, 26, -t * 1.2, '#e879f9', '#c084fc', 0.38, 'front', 2, 2);
+        for (const tilt of [-0.38, 0.38]) {
           const orbitAng = (t * (tilt < 0 ? 2.4 : -2.1) + (tilt < 0 ? 0 : 2.2)) % (Math.PI * 2);
           if (Math.sin(orbitAng) >= -0.1) {
-            const lx = Math.cos(orbitAng) * 29;
-            const ly = Math.sin(orbitAng) * 9;
+            const lx = Math.cos(orbitAng) * 31;
+            const ly = Math.sin(orbitAng) * 10;
             const ox = lx * Math.cos(tilt) - ly * Math.sin(tilt);
             const oy = centerY + lx * Math.sin(tilt) + ly * Math.cos(tilt);
-            px2(ox - 2, oy - 2, 4, 4, tilt < 0 ? '#22d3ee' : '#e879f9');
-            px2(ox, oy, 2, 2, '#ffffff');
+            drawPixelStar4(ox, oy, '#ffffff', tilt < 0 ? '#22d3ee' : '#e879f9', false);
           }
         }
       }
@@ -2238,32 +2453,31 @@ export function drawEquippedAuraEffect(
     }
 
     case 448: {
-      // Divinium Seraphim — Animated shimmering pixel sun-rays + rotating crown halo / Ascending golden cross-sparkles
+      // Divinium Seraphim — Consecrated cathedral sun-pillar haze, golden double ground seal, rotating crown halo & ascending cross-sparkles
       if (pass === 'behind') {
-        drawMotionTrail('#fef08a', '#ffffff', 9);
-        // Shimmering pixel sun-ray columns pulsing cleanly behind character
+        drawMotionTrail('#fef08a', '#ffffff', 12);
+        drawSoftAuraHalo(centerY - 4, 26, 38, '#facc15', 0.17);
         ctx.globalAlpha = 0.34 + Math.sin(t * 3.5) * 0.1;
         for (const [rx, rw, rh, col] of [
-          [-16, 4, 70, '#facc15'],
-          [-4, 8, 78, '#fef08a'],
-          [12, 4, 68, '#facc15'],
+          [-18, 4, 72, '#facc15'],
+          [-5, 10, 82, '#fef08a'],
+          [14, 4, 70, '#facc15'],
         ] as const) {
           for (let py = -6; py >= -rh; py -= 4) {
             px2(rx, py, rw, 2, py % 8 === 0 ? '#ffffff' : col);
           }
         }
-        // Consecrated ground seal ring + rotating crown halo pixels behind head
-        ctx.globalAlpha = 0.88;
-        drawPixelRing(0, -3, 25, 5, 14, t * 1.5, '#b45309', '#fef08a', 0, 'all', 4, 2);
-        drawPixelRing(0, rig.torso.y - 44, 18, 18, 14, -t * 1.4, '#fef08a', '#ffffff', 0, 'all', 2, 2);
+        ctx.globalAlpha = 0.9;
+        drawGroundSeal25D(28, 6.5, '#fef08a', '#b45309', '#ffffff', t * 1.5, 0.24);
+        drawPixelRing(0, rig.torso.y - 46, 20, 20, 16, -t * 1.4, '#fef08a', '#ffffff', 0, 'all', 2, 2);
       } else {
-        for (let i = 0; i < 8; i++) {
-          const cycle = (t * 0.85 + i * 0.125) % 1;
-          const ang = t * 1.8 + i * ((Math.PI * 2) / 8);
-          const x = Math.cos(ang) * 23;
-          const y = -4 - cycle * 68;
+        for (let i = 0; i < 9; i++) {
+          const cycle = (t * 0.85 + i * 0.111) % 1;
+          const ang = t * 1.8 + i * ((Math.PI * 2) / 9);
+          const x = Math.cos(ang) * 25;
+          const y = -4 - cycle * 72;
           ctx.globalAlpha = Math.sin(cycle * Math.PI);
-          drawPixelStar4(x, y, '#ffffff', '#fef08a');
+          drawPixelStar4(x, y, '#ffffff', '#fef08a', i % 3 === 0);
         }
       }
       break;
@@ -2529,51 +2743,69 @@ export function drawKnightAuraCatalogIcon30(
       bevel30(ctx, 7, 19, 16, 7, '#ea580c', '#fb923c', '#7c2d12', out);
       bevel30(ctx, 10, 14, 10, 9, '#f97316', '#fef08a', '#c2410c', out);
       bevel30(ctx, 12, 8, 6, 8, '#fef08a', '#ffffff', '#f97316', out);
+      rect30(ctx, 14, 5, 2, 4, '#fef08a');
+      px30(ctx, 14, 6, '#ffffff');
       for (const [sx, sy] of [
         [6, 11],
         [22, 10],
         [9, 5],
         [20, 6],
+        [15, 2],
       ]) {
-        rect30(ctx, sx, sy, 3, 3, '#fef08a');
-        px30(ctx, sx + 1, sy + 1, '#ffffff');
+        rect30(ctx, sx, sy, 3, 3, '#fb923c');
+        px30(ctx, sx + 1, sy + 1, '#fef08a');
       }
+      px30(ctx, 14, 16, '#ffffff');
       return true;
     }
     case 430: {
       bevel30(ctx, 6, 17, 18, 8, '#16a34a', '#4ade80', '#14532d', out);
+      rect30(ctx, 9, 18, 12, 1, '#86efac');
       bevel30(ctx, 10, 7, 10, 10, '#22c55e', '#86efac', '#15803d', out);
-      for (const [lx, ly, col] of [
-        [6, 9, '#4ade80'],
-        [21, 10, '#4ade80'],
-        [14, 4, '#f9a8d4'],
-        [8, 15, '#fde047'],
-        [20, 16, '#f9a8d4'],
+      rect30(ctx, 13, 9, 4, 4, '#bbf7d0');
+      px30(ctx, 14, 10, '#ffffff');
+      for (const [lx, ly, col, hi] of [
+        [5, 9, '#4ade80', '#bbf7d0'],
+        [22, 10, '#4ade80', '#bbf7d0'],
+        [13, 3, '#f472b6', '#fbcfe8'],
+        [7, 15, '#facc15', '#fef08a'],
+        [20, 16, '#f472b6', '#fbcfe8'],
       ] as const) {
         rect30(ctx, lx, ly, 3, 3, out);
         rect30(ctx, lx + 1, ly + 1, 2, 2, col);
+        px30(ctx, lx + 1, ly + 1, hi);
       }
       return true;
     }
     case 431: {
       bevel30(ctx, 5, 19, 20, 7, '#0284c7', '#bae6fd', '#0c4a6e', out);
-      rect30(ctx, 13, 4, 4, 16, out);
-      rect30(ctx, 7, 10, 16, 4, out);
-      rect30(ctx, 14, 5, 2, 14, '#e0f2fe');
-      rect30(ctx, 8, 11, 14, 2, '#e0f2fe');
+      rect30(ctx, 8, 20, 14, 1, '#e0f2fe');
+      rect30(ctx, 13, 3, 4, 17, out);
+      rect30(ctx, 6, 10, 18, 4, out);
+      rect30(ctx, 14, 4, 2, 15, '#e0f2fe');
+      rect30(ctx, 7, 11, 16, 2, '#e0f2fe');
       rect30(ctx, 12, 9, 6, 6, '#38bdf8');
       rect30(ctx, 14, 11, 2, 2, '#ffffff');
+      px30(ctx, 9, 6, '#bae6fd');
+      px30(ctx, 20, 6, '#bae6fd');
+      px30(ctx, 9, 17, '#7dd3fc');
+      px30(ctx, 20, 17, '#7dd3fc');
       return true;
     }
     case 432: {
       bevel30(ctx, 5, 5, 20, 20, '#3b0764', '#a855f7', '#1e1b4b', out);
       rect30(ctx, 8, 8, 14, 14, '#1e1b4b');
+      rect30(ctx, 10, 10, 10, 10, '#4c1d95');
       rect30(ctx, 13, 3, 4, 4, '#22d3ee');
       rect30(ctx, 13, 23, 4, 4, '#22d3ee');
       rect30(ctx, 3, 13, 4, 4, '#c084fc');
       rect30(ctx, 23, 13, 4, 4, '#c084fc');
       rect30(ctx, 12, 12, 6, 6, '#22d3ee');
       rect30(ctx, 14, 14, 2, 2, '#ffffff');
+      px30(ctx, 14, 4, '#e0f2fe');
+      px30(ctx, 14, 24, '#e0f2fe');
+      px30(ctx, 4, 14, '#f5d0fe');
+      px30(ctx, 24, 14, '#f5d0fe');
       return true;
     }
     case 433: {
@@ -2581,32 +2813,43 @@ export function drawKnightAuraCatalogIcon30(
       rect30(ctx, 10, 8, 10, 14, '#090d16');
       rect30(ctx, 12, 10, 6, 10, '#f43f5e');
       rect30(ctx, 13, 12, 4, 6, '#1e1b4b');
-      rect30(ctx, 4, 9, 4, 3, '#e879f9');
+      rect30(ctx, 14, 13, 2, 4, '#090d16');
+      rect30(ctx, 4, 8, 4, 3, '#e879f9');
+      px30(ctx, 5, 9, '#ffffff');
       rect30(ctx, 22, 18, 4, 3, '#e879f9');
+      px30(ctx, 23, 19, '#ffffff');
+      px30(ctx, 13, 9, '#fda4af');
+      px30(ctx, 16, 19, '#f0abfc');
       return true;
     }
     case 434: {
       bevel30(ctx, 6, 19, 18, 7, '#eab308', '#fef08a', '#a16207', out);
+      rect30(ctx, 9, 20, 12, 1, '#ffffff');
       rect30(ctx, 13, 3, 4, 18, out);
       rect30(ctx, 6, 10, 18, 4, out);
       rect30(ctx, 14, 4, 2, 16, '#fef08a');
       rect30(ctx, 7, 11, 16, 2, '#fef08a');
       rect30(ctx, 11, 8, 8, 8, '#facc15');
       rect30(ctx, 13, 10, 4, 4, '#ffffff');
-      px30(ctx, 7, 6, '#e0f2fe');
-      px30(ctx, 22, 6, '#e0f2fe');
+      px30(ctx, 7, 5, '#e0f2fe');
+      px30(ctx, 22, 5, '#e0f2fe');
+      px30(ctx, 6, 17, '#fef08a');
+      px30(ctx, 23, 17, '#fef08a');
       return true;
     }
     case 445: {
       // Thunderstorm Overcharge Aura — Lightning Bolt & Electric Plasma Seal
       bevel30(ctx, 6, 20, 18, 6, '#1d4ed8', '#38bdf8', '#0f172a', out);
+      rect30(ctx, 9, 21, 12, 1, '#bae6fd');
       rect30(ctx, 13, 3, 7, 10, out);
       rect30(ctx, 10, 11, 9, 11, out);
       rect30(ctx, 14, 4, 5, 8, '#38bdf8');
       rect30(ctx, 12, 11, 5, 9, '#fef08a');
       rect30(ctx, 14, 6, 3, 6, '#ffffff');
-      px30(ctx, 7, 8, '#fef08a');
-      px30(ctx, 22, 15, '#38bdf8');
+      rect30(ctx, 6, 7, 2, 2, '#fef08a');
+      px30(ctx, 7, 8, '#ffffff');
+      rect30(ctx, 21, 14, 2, 2, '#38bdf8');
+      px30(ctx, 22, 15, '#e0f2fe');
       return true;
     }
     case 446: {
@@ -2614,11 +2857,14 @@ export function drawKnightAuraCatalogIcon30(
       bevel30(ctx, 5, 5, 20, 20, '#083344', '#22d3ee', '#020617', out);
       rect30(ctx, 8, 8, 14, 14, '#042f2e');
       rect30(ctx, 6, 14, 18, 2, '#67e8f9');
+      rect30(ctx, 11, 14, 8, 1, '#ffffff');
       rect30(ctx, 10, 9, 2, 5, '#e879f9');
       rect30(ctx, 18, 11, 2, 6, '#22d3ee');
       rect30(ctx, 14, 17, 2, 4, '#22d3ee');
       rect30(ctx, 5, 5, 4, 2, '#e879f9');
       rect30(ctx, 21, 23, 4, 2, '#e879f9');
+      px30(ctx, 19, 9, '#cffafe');
+      px30(ctx, 9, 19, '#f5d0fe');
       return true;
     }
     case 447: {
@@ -2628,19 +2874,25 @@ export function drawKnightAuraCatalogIcon30(
       rect30(ctx, 12, 12, 6, 6, '#22d3ee');
       rect30(ctx, 14, 14, 2, 2, '#ffffff');
       rect30(ctx, 4, 14, 22, 2, '#67e8f9');
-      px30(ctx, 6, 8, '#e879f9');
-      px30(ctx, 23, 21, '#67e8f9');
+      rect30(ctx, 8, 14, 14, 1, '#e0f2fe');
+      rect30(ctx, 5, 7, 2, 2, '#e879f9');
+      px30(ctx, 6, 8, '#ffffff');
+      rect30(ctx, 22, 20, 2, 2, '#67e8f9');
+      px30(ctx, 23, 21, '#ffffff');
       return true;
     }
     case 448: {
       // Divinium Seraphim Aura — Sacred Golden Barrier Seal & Light Pillar
       bevel30(ctx, 5, 20, 20, 6, '#b45309', '#fef08a', '#78350f', out);
+      rect30(ctx, 8, 21, 14, 1, '#ffffff');
       rect30(ctx, 11, 3, 8, 19, out);
       rect30(ctx, 12, 4, 6, 17, '#facc15');
       rect30(ctx, 14, 4, 2, 17, '#ffffff');
       rect30(ctx, 6, 9, 18, 3, '#fef08a');
       rect30(ctx, 10, 6, 10, 8, '#fde047');
       rect30(ctx, 13, 8, 4, 4, '#ffffff');
+      px30(ctx, 7, 10, '#ffffff');
+      px30(ctx, 22, 10, '#ffffff');
       return true;
     }
 

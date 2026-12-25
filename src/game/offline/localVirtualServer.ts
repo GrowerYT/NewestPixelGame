@@ -449,6 +449,19 @@ function hydrateAndSanitizeWorld(world: WorldState, profile: SoloProfileRecord):
   }
 
   world.tackleBoxes = world.tackleBoxes ?? {};
+  for (const tb of Object.values(world.tackleBoxes)) {
+    if (getProviderStatus(tb) === 'idle') {
+      const now = Date.now();
+      tb.status = 'active';
+      tb.active = true;
+      tb.isReady = false;
+      tb.reservedPowerMilliUnits = 0;
+      tb.cycleStartedAtMs = now;
+      tb.intervalMs = tb.intervalMs || rollTackleBoxIntervalMs();
+    } else if (getProviderStatus(tb) === 'active') {
+      tb.reservedPowerMilliUnits = 0;
+    }
+  }
   world.bioInfusers = world.bioInfusers ?? {};
   world.aquariumTanks = world.aquariumTanks ?? {};
   world.hydratedSoil = world.hydratedSoil ?? {};
@@ -1192,6 +1205,7 @@ export class LocalVirtualServer {
           : null,
       matteragenEngine: world.matteragenEngines?.[key] ?? null,
       atmMachine: world.atmMachines?.[key] ?? null,
+      tackleBox: world.tackleBoxes?.[key] ?? null,
       vaultbox: world.vaultboxes?.[key] ?? null,
       displayBlock: world.displayBlocks?.[key] ?? null,
       mannequin: world.mannequinBlocks?.[key] ?? null,
@@ -1199,6 +1213,43 @@ export class LocalVirtualServer {
       doorLink: world.doorLinks?.[key] ?? null,
       revision: world.revision,
     });
+  }
+
+  private spawnHarvestDrops(
+    world: WorldState,
+    profileId: string,
+    tx: number,
+    ty: number,
+    entries: ReadonlyArray<{ itemId: number; qty: number; isGem?: boolean }>
+  ): WorldDrop[] {
+    const now = Date.now();
+    const valid = entries.filter((e) => Number.isFinite(e.qty) && e.qty > 0);
+    const centerX = tx * TILE_SIZE + TILE_SIZE * 0.5;
+    const centerY = ty * TILE_SIZE + TILE_SIZE * 0.48;
+    const spawned: WorldDrop[] = [];
+    for (let i = 0; i < valid.length; i++) {
+      const e = valid[i];
+      const spreadX =
+        valid.length <= 1 ? 0 : Math.round((i - (valid.length - 1) * 0.5) * 14);
+      const dropX = Math.max(
+        TILE_SIZE * 0.4,
+        Math.min((world.width - 0.4) * TILE_SIZE, centerX + spreadX)
+      );
+      const drop: WorldDrop = {
+        id: randomId('drop'),
+        itemId: e.isGem ? 0 : e.itemId,
+        qty: Math.max(1, Math.floor(e.qty)),
+        x: dropX,
+        y: centerY,
+        ...(e.isGem ? { isGem: true } : {}),
+        droppedByPlayerId: profileId,
+        pickupUnlockAt: now + 260,
+      };
+      this.worldDrops.set(drop.id, drop);
+      this.emit({ type: 'drop_spawned', drop });
+      spawned.push(drop);
+    }
+    return spawned;
   }
 
   private startTickLoop(): void {
@@ -1224,6 +1275,7 @@ export class LocalVirtualServer {
     if (!this.inWorld || !this.world) return;
     const world = this.world;
     let changed = false;
+    const updatedCoords: Array<{ tx: number; ty: number }> = [];
 
     if (world.matteragenEngines) {
       for (const eng of Object.values(world.matteragenEngines)) {
@@ -1239,6 +1291,7 @@ export class LocalVirtualServer {
           eng.reservedPowerMilliUnits = 0;
           eng.storedDrops = rollMatteragenYieldV2(eng.typeId, yieldLv);
           changed = true;
+          updatedCoords.push({ tx: eng.x, ty: eng.y });
         }
       }
     }
@@ -1255,6 +1308,7 @@ export class LocalVirtualServer {
           atm.reservedPowerMilliUnits = 0;
           atm.storedGems = rollAtmGems();
           changed = true;
+          updatedCoords.push({ tx: atm.x, ty: atm.y });
         }
       }
     }
@@ -1271,6 +1325,7 @@ export class LocalVirtualServer {
           tb.reservedPowerMilliUnits = 0;
           tb.storedBaits = rollTackleBoxBaits();
           changed = true;
+          updatedCoords.push({ tx: tb.x, ty: tb.y });
         }
       }
     }
@@ -1278,6 +1333,9 @@ export class LocalVirtualServer {
     if (changed) {
       world.revision += 1;
       await this.persistWorld();
+      for (const c of updatedCoords) {
+        this.emitTileUpdate(world, c.tx, c.ty);
+      }
       this.emitHomeworldState(world);
     }
   }
@@ -2155,10 +2213,11 @@ export class LocalVirtualServer {
             ownerId: profile.id,
             placedAtMs: now,
             lastHarvestMs: now,
+            cycleStartedAtMs: now,
             intervalMs: rollTackleBoxIntervalMs(),
-            status: 'idle',
+            status: 'active',
             isReady: false,
-            active: false,
+            active: true,
             reservedPowerMilliUnits: 0,
             storedBaits: [],
           };
@@ -2229,21 +2288,26 @@ export class LocalVirtualServer {
       const atm = world.atmMachines?.[key];
       if (fg === ITEM_IDS.ATM_MACHINE && atm && getProviderStatus(atm) === 'ready') {
         const gems = atm.storedGems || rollAtmGems();
-        profile.gems += gems;
+        this.spawnHarvestDrops(world, profile.id, tx, ty, [{ itemId: 0, qty: gems, isGem: true }]);
         atm.storedGems = 0;
         atm.status = 'idle';
         atm.isReady = false;
         atm.active = false;
         atm.reservedPowerMilliUnits = 0;
         atm.cycleStartedAtMs = undefined;
+        atm.lastHarvestMs = Date.now();
         atm.intervalMs = rollAtmIntervalMs();
         world.revision += 1;
         await this.persistWorld();
-        await this.persistProfile();
         this.emitTileUpdate(world, tx, ty);
-        this.emitHomeworldState(world);
-        this.emitProfile(`Collected ${gems} Gems from ATM Machine!`);
+        this.emitHomeworldState(world, `Dropped ${gems} Gems from ATM Machine!`);
         this.sendAck(msg, true);
+        return;
+      }
+
+      const matteragen = world.matteragenEngines?.[key];
+      if (isMatteragenItemId(fg) && matteragen && getProviderStatus(matteragen) === 'ready') {
+        await this.handleClaimMatteragen(profile, world, tx, ty, msg);
         return;
       }
 
@@ -2252,26 +2316,32 @@ export class LocalVirtualServer {
         const baits = tackleBox.storedBaits?.length ? tackleBox.storedBaits : rollTackleBoxBaits();
         const labels: string[] = [];
         for (const b of baits) {
-          this.addInventory(profile, b.itemId, b.count);
           const spec = getPondBaitSpec(b.itemId);
           labels.push(`${b.count}× ${spec?.name ?? 'Bait'}`);
         }
+        this.spawnHarvestDrops(
+          world,
+          profile.id,
+          tx,
+          ty,
+          baits.map((b) => ({ itemId: b.itemId, qty: b.count }))
+        );
+        const now = Date.now();
         tackleBox.storedBaits = [];
-        tackleBox.status = 'idle';
+        tackleBox.status = 'active';
         tackleBox.isReady = false;
-        tackleBox.active = false;
+        tackleBox.active = true;
         tackleBox.reservedPowerMilliUnits = 0;
-        tackleBox.cycleStartedAtMs = undefined;
+        tackleBox.cycleStartedAtMs = now;
         tackleBox.overclockedCycleStartedAtMs = undefined;
         tackleBox.overclockedAtMs = undefined;
-        tackleBox.lastHarvestMs = Date.now();
+        tackleBox.lastHarvestMs = now;
         tackleBox.intervalMs = rollTackleBoxIntervalMs();
         world.revision += 1;
         await this.persistWorld();
-        await this.persistProfile();
         this.emitTileUpdate(world, tx, ty);
         this.emitHomeworldState(world);
-        this.emitProfile(`Collected ${labels.join(', ')} from Tackle Box!`);
+        this.emitProfile(`Dropped ${labels.join(', ')}! Tackle Box started its next cycle.`);
         this.sendAck(msg, true);
         return;
       }
@@ -3218,31 +3288,68 @@ export class LocalVirtualServer {
           this.sendAck(msg, false, 'Tackle Box not found.');
           return;
         }
-        if (getProviderStatus(tb) !== 'idle') {
-          this.sendAck(msg, false, 'Tackle Box is not idle.');
+        if (getProviderStatus(tb) === 'ready') {
+          this.sendAck(msg, false, 'Tackle Box is ready to harvest.');
           return;
         }
-        const power = getHomeworldPowerSummary(world);
-        if (power.availableMilliUnits < TACKLE_BOX_POWER_MILLI_UNITS) {
-          this.sendAck(msg, false, 'Insufficient Homeworld Power (needs 1.25 U).');
+        if (getProviderStatus(tb) === 'idle') {
+          const now = Date.now();
+          tb.status = 'active';
+          tb.active = true;
+          tb.isReady = false;
+          tb.cycleStartedAtMs = now;
+          tb.reservedPowerMilliUnits = TACKLE_BOX_POWER_MILLI_UNITS;
+          tb.intervalMs = rollTackleBoxIntervalMs();
+          tb.overclockedCycleStartedAtMs = undefined;
+          tb.overclockedAtMs = undefined;
+          world.revision += 1;
+          await this.persistWorld();
+          this.emitTileUpdate(world, tx, ty);
+          this.emitHomeworldState(world);
+        }
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'tackle_box_collect') {
+        const tb = world.tackleBoxes?.[key];
+        if (!tb || world.fg[tileIndexIn(world, tx, ty)] !== ITEM_IDS.TACKLE_BOX) {
+          this.sendAck(msg, false, 'Tackle Box not found.');
           return;
         }
+        if (getProviderStatus(tb) !== 'ready') {
+          this.sendAck(msg, false, 'Tackle Box is not ready to collect.');
+          return;
+        }
+        const baits = tb.storedBaits?.length ? tb.storedBaits : rollTackleBoxBaits();
+        const labels: string[] = [];
+        for (const b of baits) {
+          const spec = getPondBaitSpec(b.itemId);
+          labels.push(`${b.count}× ${spec?.name ?? 'Bait'}`);
+        }
+        this.spawnHarvestDrops(
+          world,
+          profile.id,
+          tx,
+          ty,
+          baits.map((b) => ({ itemId: b.itemId, qty: b.count }))
+        );
         const now = Date.now();
+        tb.storedBaits = [];
         tb.status = 'active';
-        tb.active = true;
         tb.isReady = false;
+        tb.active = true;
+        tb.reservedPowerMilliUnits = 0;
         tb.cycleStartedAtMs = now;
-        tb.reservedPowerMilliUnits = TACKLE_BOX_POWER_MILLI_UNITS;
-        tb.intervalMs = rollTackleBoxIntervalMs();
         tb.overclockedCycleStartedAtMs = undefined;
         tb.overclockedAtMs = undefined;
+        tb.lastHarvestMs = now;
+        tb.intervalMs = rollTackleBoxIntervalMs();
         world.revision += 1;
         await this.persistWorld();
         this.emitTileUpdate(world, tx, ty);
         this.emitHomeworldState(world);
-        this.emitProfile(
-          `Tackle Box activated! Ready in ${Math.round(tb.intervalMs / 60000)}m (1.25 U).`
-        );
+        this.emitProfile(`Dropped ${labels.join(', ') || 'Bait'} from Tackle Box! Next cycle started.`);
         this.sendAck(msg, true);
         return;
       }
@@ -3678,9 +3785,13 @@ export class LocalVirtualServer {
       return;
     }
     const drops = raw.storedDrops ?? [];
-    for (const d of drops) {
-      this.addInventory(profile, d.itemId, d.count);
-    }
+    this.spawnHarvestDrops(
+      world,
+      profile.id,
+      tx,
+      ty,
+      drops.map((d) => ({ itemId: d.itemId, qty: d.count }))
+    );
     raw.storedDrops = [];
     raw.status = 'idle';
     raw.isReady = false;
@@ -3690,10 +3801,8 @@ export class LocalVirtualServer {
     raw.lastHarvestMs = Date.now();
     world.revision += 1;
     await this.persistWorld();
-    await this.persistProfile();
     this.emitTileUpdate(world, tx, ty);
-    this.emitHomeworldState(world, 'Claimed Matteragen drops! Engine returned to IDLE.');
-    this.emitProfile();
+    this.emitHomeworldState(world, 'Dropped Matteragen synthesis yield! Engine returned to IDLE.');
     this.sendAck(msg, true);
   }
 
@@ -3893,6 +4002,20 @@ export class LocalVirtualServer {
             world.atmMachines[key] = atm;
             charged += 1;
             updatedCoords.push({ tx: atm.x, ty: atm.y });
+          }
+        }
+      }
+      if (world.tackleBoxes) {
+        for (const [key, tb] of Object.entries(world.tackleBoxes)) {
+          if (getProviderStatus(tb) !== 'ready') {
+            tb.storedBaits = tb.storedBaits?.length ? tb.storedBaits : rollTackleBoxBaits();
+            tb.status = 'ready';
+            tb.isReady = true;
+            tb.active = false;
+            tb.reservedPowerMilliUnits = 0;
+            world.tackleBoxes[key] = tb;
+            charged += 1;
+            updatedCoords.push({ tx: tb.x, ty: tb.y });
           }
         }
       }

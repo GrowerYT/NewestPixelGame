@@ -54,7 +54,7 @@ export const WATERING_CAN_MAX_CHARGES = 5;
 export const HYDRATED_GROWTH_SPEED_MULT = 0.75; // -25% crop growth time
 export const HYDRATED_HARVEST_BAIT_DROP_CHANCE = 0.2;
 export const OVERCLOCK_REMAINING_REDUCTION = 0.2; // -20% remaining cycle time
-export const TACKLE_BOX_POWER_MILLI_UNITS = 125; // 1.25 U
+export const TACKLE_BOX_POWER_MILLI_UNITS = 0; // 0 U (Zero-power automatic provider)
 export const TACKLE_BOX_MAX_PER_WORLD = 5;
 export const TACKLE_BOX_MIN_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 export const TACKLE_BOX_MAX_INTERVAL_MS = 3 * 60 * 60 * 1000; // 3 hours
@@ -1257,7 +1257,7 @@ export const POND_CATALOG_ENTRIES: Readonly<Record<number, ItemDefinition>> = {
     id: POND_ITEM_IDS.TACKLE_BOX,
     key: 'tackle_box',
     name: 'Tackle Box',
-    description: 'Walk-through provider (1.25 U). Cycles every 1–3h to yield 1–2 weighted Fishing Baits.',
+    description: 'Walk-through zero-power provider. Auto-cycles every 1–3h to drop 1–2 weighted Fishing Baits; punch when ready!',
     category: 'interactive',
     rarity: 'uncommon',
     stackLimit: 10,

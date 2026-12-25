@@ -55,9 +55,13 @@ export const FishingStationModal: React.FC<FishingStationModalProps> = ({
       data-testid="fishing-station-modal"
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#030a17]/78 p-4"
+      onClick={onClose}
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#030a17]/78 p-4"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-amber-400/35 bg-[#081728]/95 p-4 text-sky-50 shadow-2xl">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-2xl border border-amber-400/35 bg-[#081728]/95 p-4 text-sky-50 shadow-2xl"
+      >
         <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">
           <div className="flex items-center gap-2">
             <Hammer className="h-5 w-5 text-amber-300" />

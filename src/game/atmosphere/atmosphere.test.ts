@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorldSceneryTheme } from '../catalogIds.ts';
+import { getBiomeLightingTint } from '../lighting/lightCatalog.ts';
 import {
   AtmosphereEngine,
   MAX_ATMO_SPLASHES,
@@ -12,6 +13,11 @@ import {
   lerpAtmosphereGrade,
   resolveAtmosphereKey,
 } from './atmosphereProfiles.ts';
+import {
+  renderForegroundAtmosphere,
+  renderMidgroundAtmosphere,
+  renderScenicPreviewAtmosphere,
+} from './atmosphereRenderer.ts';
 
 const ALL_SCENERY_THEMES: Exclude<WorldSceneryTheme, 'baseline'>[] = [
   'aurora_horizon',
@@ -31,13 +37,52 @@ const ALL_SCENERY_THEMES: Exclude<WorldSceneryTheme, 'baseline'>[] = [
   'celestial_divinium_sanctuary',
 ];
 
+function createMockCtx() {
+  let fillOps = 0;
+  let radialGrads = 0;
+  const mockGrad = { addColorStop: () => {} };
+  const ctx = {
+    fillStyle: '',
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    imageSmoothingEnabled: false,
+    save: () => {},
+    restore: () => {},
+    scale: () => {},
+    translate: () => {},
+    rotate: () => {},
+    createLinearGradient: () => mockGrad,
+    createRadialGradient: () => {
+      radialGrads++;
+      return mockGrad;
+    },
+    fillRect: () => {
+      fillOps++;
+    },
+  };
+  return {
+    ctx: ctx as unknown as CanvasRenderingContext2D,
+    getFillOps: () => fillOps,
+    getRadialGrads: () => radialGrads,
+  };
+}
+
 describe('AtmosphereProfiles', () => {
-  it('defines bespoke profiles for all 15 scenery themes, 4 baseline biomes, nexus, and title', () => {
+  it('defines calm, lens-light-free profiles for all 15 custom scenery themes, 4 baseline biomes, nexus, and title', () => {
     for (const theme of ALL_SCENERY_THEMES) {
       const key = resolveAtmosphereKey('TEST', theme, 'temperate', 'standard');
       assert.equal(key, theme);
+      const profile = getAtmosphereProfile(key);
       assert.ok(ATMOSPHERE_PROFILES[key]);
-      assert.equal(getAtmosphereProfile(key).key, theme);
+      assert.equal(profile.key, theme);
+      assert.notEqual(profile.volumetric.kind, 'none', `Expected volumetric FX for ${theme}`);
+      assert.ok(
+        profile.volumetric.alpha > 0 && profile.volumetric.alpha <= 0.08,
+        `Expected restrained volumetric alpha <= 0.08 for ${theme}, got ${profile.volumetric.alpha}`
+      );
+      assert.equal(profile.grade.ambientAlpha, 0, `Expected zero colored ambient tint wash for ${theme}`);
+      assert.equal(profile.signatureEvent.gradePulseAlpha, 0, `Expected zero colored radial pulse for ${theme}`);
+      assert.equal(profile.lightShafts.enabled, false, `Expected disabled light shafts for ${theme}`);
     }
     assert.equal(resolveAtmosphereKey('NEXUS', 'baseline', 'temperate', 'standard'), 'nexus');
     assert.equal(resolveAtmosphereKey('MINE', 'baseline', 'temperate', 'mine_shaft'), 'cave');
@@ -45,6 +90,33 @@ describe('AtmosphereProfiles', () => {
     assert.equal(resolveAtmosphereKey('SAND', 'baseline', 'desert', 'standard'), 'desert');
     assert.equal(resolveAtmosphereKey('HOME', 'baseline', 'temperate', 'standard'), 'temperate');
     assert.equal(ATMOSPHERE_PROFILES.title.key, 'title');
+    assert.equal(ATMOSPHERE_PROFILES.temperate.volumetric.kind, 'sun_haze');
+    assert.equal(ATMOSPHERE_PROFILES.temperate.grade.ambientAlpha, 0);
+  });
+
+  it('aligns Crystal Geode, Crimson Blood-Moon Eclipse, and Spirit Blossom FX with their actual in-game themes', () => {
+    const geode = getAtmosphereProfile('abyssal_bioluminescent_trench');
+    assert.equal(geode.particles.species, 'crystal_wisp');
+    assert.equal(geode.volumetric.kind, 'crystal_caustics');
+
+    const eclipse = getAtmosphereProfile('cyber_synth_grid');
+    assert.equal(eclipse.particles.species, 'ember');
+    assert.equal(eclipse.volumetric.kind, 'crimson_eclipse');
+    const eclipseTint = getBiomeLightingTint('TEST', 'cyber_synth_grid', 'temperate');
+    assert.ok(eclipseTint.sunRgb[0] > eclipseTint.sunRgb[2], 'Blood-Moon Eclipse sunlight should lean warm crimson');
+
+    const spirit = getAtmosphereProfile('celestial_divinium_sanctuary');
+    assert.equal(spirit.particles.species, 'lantern_mote');
+    assert.equal(spirit.volumetric.kind, 'sakura_mist');
+  });
+
+  it('provides distinct lighting tints across all 16 scenery themes', () => {
+    const baselineTint = getBiomeLightingTint('TEST', 'baseline', 'temperate');
+    for (const theme of ALL_SCENERY_THEMES) {
+      const tint = getBiomeLightingTint('TEST', theme, 'temperate');
+      assert.notDeepEqual(tint, baselineTint, `Expected custom lighting tint for ${theme}`);
+      assert.ok(tint.vignetteStrength >= 0.2 && tint.vignetteStrength <= 0.4);
+    }
   });
 
   it('interpolates grades cleanly', () => {
@@ -119,5 +191,42 @@ describe('AtmosphereEngine', () => {
     }
     assert.equal(engine.splashes.length, MAX_ATMO_SPLASHES);
     assert.ok(engine.splashes.some((s) => s.active));
+  });
+
+  it('renders midground, foreground, and scenic preview FX cleanly for all 16 scenery themes', () => {
+    const all16: WorldSceneryTheme[] = ['baseline', ...ALL_SCENERY_THEMES];
+    for (const theme of all16) {
+      const engine = new AtmosphereEngine();
+      const key = resolveAtmosphereKey('TEST', theme, 'temperate', 'standard');
+      engine.update({
+        dtSec: 0.016,
+        nowMs: 4200,
+        key,
+        camX: 60,
+        camY: 20,
+        viewW: 640,
+        viewH: 360,
+        playerX: 200,
+        playerY: 160,
+        playerVx: 24,
+        playerVy: 0,
+        playerTileY: 12,
+        surfaceTileY: 20,
+        isEnclosedUnderRoof: false,
+      });
+
+      const mid = createMockCtx();
+      renderMidgroundAtmosphere(mid.ctx, 640, 360, engine, 60, 20, 4200);
+      assert.ok(mid.getFillOps() > 0, `Expected midground FX ops for ${theme}`);
+      assert.equal(mid.getRadialGrads(), 0, `Expected zero radial colored lens flares in midground for ${theme}`);
+
+      const fg = createMockCtx();
+      renderForegroundAtmosphere(fg.ctx, 640, 360, engine, 60, 20, 1, 4200);
+      assert.ok(fg.getFillOps() > 10, `Expected foreground FX ops for ${theme}`);
+
+      const prev = createMockCtx();
+      renderScenicPreviewAtmosphere(prev.ctx, 320, 112, theme, 4200);
+      assert.ok(prev.getFillOps() > 10, `Expected scenic preview FX ops for ${theme}`);
+    }
   });
 });

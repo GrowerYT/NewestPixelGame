@@ -154,6 +154,8 @@ export class WebGLPostFxPipeline {
   private lightTex: WebGLTexture | null = null;
   private lightTexW = 0;
   private lightTexH = 0;
+  private readonly zeroPixel = new Uint8Array(4);
+  private emissiveCleared = false;
 
   private litFbo: FboTarget | null = null;
   private bloomMips: FboTarget[] = [];
@@ -382,8 +384,10 @@ export class WebGLPostFxPipeline {
     gl.bindTexture(gl.TEXTURE_2D, this.emissiveTex);
     if (params.emissiveCanvas) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, params.emissiveCanvas);
-    } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      this.emissiveCleared = false;
+    } else if (!this.emissiveCleared) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.zeroPixel);
+      this.emissiveCleared = true;
     }
 
     // Pass 2: Bloom extract -> bloomMips[0]

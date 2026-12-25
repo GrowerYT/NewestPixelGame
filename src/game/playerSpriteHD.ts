@@ -13,6 +13,7 @@ import {
   composeKnightLegFootCanvas,
   drawAnimatedKnightCape,
   drawAnimatedKnightHelmShimmer,
+  drawAnimatedKnightTorsoFX,
   drawEquippedAuraEffect,
   getKnightArmCanvas,
   isKnightArmorLegOrFoot,
@@ -20,6 +21,10 @@ import {
   isKnightCapeWearable,
   KNIGHT_WEARABLE_LOCALIZATION,
 } from './wearableKnightAuraArt.ts';
+import {
+  drawArticulatedWings25D,
+  isRedesignedWingItem,
+} from './wearableWings25D.ts';
 import {
   type ComputedWornHandToolPose,
   computeEquippedHandItemTipWorldPos,
@@ -272,7 +277,7 @@ export function onWingSpriteSheetReady(listener: (itemId: number) => void): void
  * Flood-fills any exterior pure-white background matte around a wing sprite slice
  * while keeping all interior white feathers, bone highlights, or star nodes inside the dark outline 100% opaque.
  */
-function scrubWingSliceExteriorWhiteMatte(canvas: HTMLCanvasElement): void {
+export function scrubWingSliceExteriorWhiteMatte(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const width = canvas.width;
@@ -2789,7 +2794,8 @@ export function drawModularWearableSubLayer(
   grounded = true,
   vy = 0,
   landing = false,
-  staticPose = false
+  staticPose = false,
+  vx = 0
 ): void {
   if (!equipped) return;
 
@@ -2826,119 +2832,19 @@ export function drawModularWearableSubLayer(
       ctx.rotate(parentTransform.angleRad);
     }
 
-    if (itemId === 410 || itemId === 411 || itemId === 412 || itemId === 413) {
-      // Draw Left & Right Wing halves independently behind left & right torso shoulders,
-      // dynamically selecting frames from the multi-stage extension sequence during jump/flight!
-      const sheetCfg = WING_SPRITE_SHEET_CONFIG[itemId] ?? WING_SPRITE_SHEET_CONFIG[410];
-      const frames = sheetCfg.frames;
-      const frameIdx = staticPose ? 1 : getDragonBoneWingFrameIndex(nowMs, grounded, vy, landing, frames.length);
-      const frame = frames[Math.min(frameIdx, frames.length - 1)];
-      const scale = 38 / sheetCfg.refHeight;
-      const shoulderOffsetX = 15;
-      const shoulderOffsetY = spec.offsetY;
-      const imgAsset = getWingSpriteSheetImage(itemId);
-      const useAsset = Boolean(imgAsset && imgAsset.complete && imgAsset.naturalWidth > 0);
-
-      // Flapping rotation lifts the outer wing tips upward & outward (never pointing downwards)
-      const upAngleRad = staticPose
-        ? 0.02
-        : grounded
-          ? 0.02 + Math.max(0, Math.sin(nowMs * 0.0035)) * 0.05
-          : 0.04 + Math.max(0, frameIdx - 1) * 0.045;
-      const scaleX = staticPose || grounded ? 1.0 : (1 + (frameIdx >= frames.length - 2 ? 0.04 : 0.02));
-      const scaleY = 1.0;
-
-      // Left wing (pivoted around left shoulder socket; +upAngleRad lifts outer wing UP & LEFT)
-      const lW = Math.round(frame.left.sw * scale);
-      const lH = Math.round(frame.left.sh * scale);
-      const lBallX = Math.round(frame.left.ballX * scale);
-      const lBallY = Math.round(frame.left.ballY * scale);
-
-      ctx.save();
-      ctx.translate(-shoulderOffsetX, shoulderOffsetY);
-      ctx.rotate(upAngleRad);
-      ctx.scale(scaleX, scaleY);
-      if (useAsset && imgAsset) {
-        const bakedLeft = getCachedDragonWingHalfCanvas(
-          itemId,
-          imgAsset,
-          frameIdx,
-          'left',
-          frame.left.sx,
-          frame.left.sy,
-          frame.left.sw,
-          frame.left.sh,
-          lW,
-          lH
-        );
-        if (bakedLeft) {
-          ctx.drawImage(bakedLeft, -lBallX, -lBallY);
-        } else {
-          ctx.drawImage(imgAsset, frame.left.sx, frame.left.sy, frame.left.sw, frame.left.sh, -lBallX, -lBallY, lW, lH);
-        }
-      } else {
-        const halfW = Math.floor(img.width / 2);
-        ctx.drawImage(img, 0, 0, halfW, img.height, -lBallX, -lBallY, lW, lH);
-      }
-      ctx.restore();
-
-      // Right wing (pivoted around right shoulder socket; -upAngleRad lifts outer wing UP & RIGHT)
-      const rW = Math.round(frame.right.sw * scale);
-      const rH = Math.round(frame.right.sh * scale);
-      const rBallX = Math.round(frame.right.ballX * scale);
-      const rBallY = Math.round(frame.right.ballY * scale);
-
-      ctx.save();
-      ctx.translate(shoulderOffsetX, shoulderOffsetY);
-      ctx.rotate(-upAngleRad);
-      ctx.scale(scaleX, scaleY);
-      if (useAsset && imgAsset) {
-        const bakedRight = getCachedDragonWingHalfCanvas(
-          itemId,
-          imgAsset,
-          frameIdx,
-          'right',
-          frame.right.sx,
-          frame.right.sy,
-          frame.right.sw,
-          frame.right.sh,
-          rW,
-          rH
-        );
-        if (bakedRight) {
-          ctx.drawImage(bakedRight, -rBallX, -rBallY);
-        } else {
-          ctx.drawImage(imgAsset, frame.right.sx, frame.right.sy, frame.right.sw, frame.right.sh, -rBallX, -rBallY, rW, rH);
-        }
-      } else {
-        const halfW = Math.floor(img.width / 2);
-        ctx.drawImage(img, halfW, 0, img.width - halfW, img.height, -rBallX, -rBallY, rW, rH);
-      }
-      ctx.restore();
-    } else if (itemId === 404) {
-      // Draw Left & Right Aether Feather Wing halves independently behind left & right torso shoulders
-      const wingFlap = staticPose ? 0 : grounded ? Math.sin(nowMs * 0.003) * 0.04 : Math.sin(nowMs * 0.022) * 0.16;
-      const shoulderOffsetX = 9;
-      const shoulderOffsetY = spec.offsetY;
-
-      // Left wing half (linked behind left torso shoulder, oriented outward to the left)
-      ctx.save();
-      ctx.translate(-shoulderOffsetX, shoulderOffsetY);
-      if (Math.abs(wingFlap) > 0.002) {
-        ctx.rotate(wingFlap);
-      }
-      ctx.drawImage(img, Math.round(-spec.pivotX), Math.round(-spec.pivotY));
-      ctx.restore();
-
-      // Right wing half (linked behind right torso shoulder, mirrored cleanly outward to the right)
-      ctx.save();
-      ctx.translate(shoulderOffsetX, shoulderOffsetY);
-      ctx.scale(-1, 1);
-      if (Math.abs(wingFlap) > 0.002) {
-        ctx.rotate(wingFlap);
-      }
-      ctx.drawImage(img, Math.round(-spec.pivotX), Math.round(-spec.pivotY));
-      ctx.restore();
+    if (isRedesignedWingItem(itemId)) {
+      drawArticulatedWings25D(ctx, {
+        itemId,
+        nowMs,
+        grounded,
+        vx,
+        vy,
+        landing,
+        staticPose,
+        pass: 'behind',
+        shoulderOffsetX: itemId === 404 ? 11 : 12,
+        shoulderOffsetY: itemId === 410 ? -37 : -36,
+      });
     } else if (spec.layer === 'on_face') {
       ctx.drawImage(img, Math.round(spec.offsetX), Math.round(spec.offsetY));
     } else {
@@ -3114,7 +3020,6 @@ export function drawModularCharacter(
 
   const prevSmoothing = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
-  ctx.save();
 
   // Dynamic Neutral Ground Contact Shadow (reserves colored glow for auras/magic/sci-fi gear)
   drawNeutralContactShadow(
@@ -3164,7 +3069,8 @@ export function drawModularCharacter(
     params.grounded,
     params.vy,
     params.landing,
-    isStaticPose
+    isStaticPose,
+    params.vx
   );
 
   // 1. Back Hand Sub-Layer (bare or linked Astro Suit / Knight / Sci-Fi sleeve & gauntlet connected to back shoulder socket)
@@ -3187,7 +3093,8 @@ export function drawModularCharacter(
     params.grounded,
     params.vy,
     params.landing,
-    isStaticPose
+    isStaticPose,
+    params.vx
   );
 
   // 3. Feet & Legs Sub-Layer (Back then Front leg/foot composed cleanly with Astro Pants & Astro Boots)
@@ -3281,6 +3188,7 @@ export function drawModularCharacter(
     drawAnimatedKnightHelmShimmer(ctx, rig.head, equipped.head, effectiveNowMs);
     drawAnimatedSciFiHelmAndFaceFX(ctx, rig.head, equipped.head, effectiveNowMs);
   }
+  drawAnimatedKnightTorsoFX(ctx, rig, equipped?.torso, effectiveNowMs);
   drawAnimatedSciFiTorsoAndBackFX(
     ctx,
     rig,
@@ -3329,7 +3237,27 @@ export function drawModularCharacter(
   }
   ctx.restore();
 
-  // 9. Front-Pass Wearable Aura Effects (sparks, runes, snowflakes, blossoms, starlight flares)
+  // 9. Front-Pass Wearable Aura & Ambient Wing FX (sparks, runes, snowflakes, blossoms, starlight flares, drifting feathers/embers)
+  if (equipped?.back && isRedesignedWingItem(equipped.back)) {
+    ctx.save();
+    ctx.translate(rig.torso.x, rig.torso.y);
+    if (Math.abs(rig.torso.angleRad) > 0.002) {
+      ctx.rotate(rig.torso.angleRad);
+    }
+    drawArticulatedWings25D(ctx, {
+      itemId: equipped.back,
+      nowMs: effectiveNowMs,
+      grounded: params.grounded,
+      vx: params.vx,
+      vy: params.vy,
+      landing: params.landing,
+      staticPose: isStaticPose,
+      pass: 'front_fx',
+      shoulderOffsetX: equipped.back === 404 ? 11 : 12,
+      shoulderOffsetY: equipped.back === 410 ? -37 : -36,
+    });
+    ctx.restore();
+  }
   if (equipped?.aura) {
     drawEquippedAuraEffect(
       ctx,
