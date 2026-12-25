@@ -213,6 +213,7 @@ interface GameHudProps {
   onFishingReelerDragBegin?: (sample: { dx: number; dy: number; radius: number }) => void;
   onFishingReelerPointer?: (sample: ReelerPointerSample) => void;
   onFishingReelerDragEnd?: () => void;
+  onFishingReelerHoldKeyChange?: (held: boolean) => void;
   onFishingActionPress?: () => void;
   onFishingCancelWaiting?: () => void;
   onSubscribeFishingFrame?: (listener: (snap: FishingMinigameSnapshot) => void) => () => void;
@@ -609,6 +610,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onFishingReelerDragBegin,
   onFishingReelerPointer,
   onFishingReelerDragEnd,
+  onFishingReelerHoldKeyChange,
   onFishingActionPress,
   onFishingCancelWaiting,
   onSubscribeFishingFrame,
@@ -2031,6 +2033,61 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
+      {/* Pond Rod Bait Selector Pill */}
+      {isPondRodItemId(selectedItemId) &&
+        mode === 'playing' &&
+        (!fishingSnapshot || fishingSnapshot.phase === 'IDLE_READY') &&
+        !caughtFishSummary && (
+          <div
+            data-testid="rod-bait-pill"
+            className="pointer-events-auto fixed bottom-24 left-1/2 -translate-x-1/2 z-30 hud-glass-surface hud-glass-surface--cyan flex items-center gap-1.5 px-2.5 py-1.5 max-w-[94vw] overflow-x-auto text-[11px] font-bold text-[#e0f2fe]"
+          >
+            <span className="text-[10px] uppercase tracking-wider text-cyan-200/80 pr-1 shrink-0">
+              Bait:
+            </span>
+            <button
+              type="button"
+              data-testid="rod-bait-none"
+              onClick={() => onSelectPondBait?.(null)}
+              className={`px-2 py-0.5 rounded border text-[10px] font-bold shrink-0 cursor-pointer transition-colors ${
+                !(selectedBaitItemId ?? selectedBaitId)
+                  ? 'border-cyan-300 bg-cyan-500/30 text-white'
+                  : 'border-white/15 bg-black/30 text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              No Bait
+            </button>
+            {POND_BAIT_SPECS.map((bait) => {
+              const slot = inventory.find((s) => s.itemId === bait.itemId);
+              const qty = slot?.qty ?? 0;
+              if (qty <= 0) return null;
+              const isSelected = (selectedBaitItemId ?? selectedBaitId) === bait.itemId;
+              return (
+                <button
+                  key={bait.itemId}
+                  type="button"
+                  data-testid={`rod-bait-${bait.itemId}`}
+                  onClick={() => onSelectPondBait?.(bait.itemId)}
+                  className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold shrink-0 cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'border-emerald-300 bg-emerald-500/30 text-white'
+                      : 'border-white/15 bg-black/30 text-cyan-100 hover:bg-white/10'
+                  }`}
+                  title={bait.name}
+                >
+                  <img
+                    src={getItemIconUrl(bait.itemId)}
+                    alt={bait.name}
+                    className="w-3.5 h-3.5 object-contain"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                  <span className="font-mono-num tabular-nums">×{qty}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
       {/* Full Fishing Minigame HUD (Stamina Drain Slide Lever + Daze Rotary Reeler + Strike/Land) */}
       {fishingSnapshot && (
         <FishingMinigameHud
@@ -2054,6 +2111,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           onReelerDragBegin={onFishingReelerDragBegin}
           onReelerPointerSample={onFishingReelerPointer}
           onReelerDragEnd={onFishingReelerDragEnd}
+          onReelerHoldKeyChange={onFishingReelerHoldKeyChange}
           onActionPress={onFishingActionPress ?? (() => {})}
           onCancelWaiting={onFishingCancelWaiting ?? (() => {})}
           onSubscribeFrame={onSubscribeFishingFrame}
@@ -2062,8 +2120,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* Compact Leap-Apex Catch Card */}
-      {pondCatchCard && onDismissPondCatchCard && (
+      {/* Compact Leap-Apex Catch Card (fallback only when rich showcase modal is not active) */}
+      {!caughtFishSummary && pondCatchCard && onDismissPondCatchCard && (
         <FishingCatchCard data={pondCatchCard} onDismiss={onDismissPondCatchCard} />
       )}
     </div>

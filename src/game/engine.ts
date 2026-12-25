@@ -55,7 +55,7 @@ const FISHING_CAST_MAX_RANGE_TILES = 2;
 function computeAutoFloaterDepth(_a: number, _b: number, _c: number): number { return 1; }
 function getFishVisualScale(_tier?: FishSizeTier | null): number { return 1; }
 import { isBaitOrLureItem } from './rules.ts';
-import { getPondRodSpec, isPondFishItemId } from './pondCatalog.ts';
+import { getPondRodSpec, isPondFishItemId, isPondRodItemId } from './pondCatalog.ts';
 import { measurePondInfo } from './fluids.ts';
 
 function getRodProfile(itemId: number, _sys?: unknown): { name: string; maxDepth: number; castRangeTiles: number } | null {
@@ -386,7 +386,7 @@ export interface EngineCallbacks {
   onPickupDrop?: (dropId: string, x?: number, y?: number) => void;
   onInspectTile?: (info: TileInspectInfo | null) => void;
   onCoordsChange?: (tx: number, ty: number) => void;
-  onCastFishing?: (tx: number, ty: number, rodItemId: number, baitItemId: number) => void;
+  onCastFishing?: (tx: number, ty: number, rodItemId: number, baitItemId: number | null) => void;
   onFishingEarlyCancel?: () => void;
   onFishingActionPress?: () => void;
   onUseConsumable?: (itemId: number, tx?: number, ty?: number) => void;
@@ -1592,10 +1592,13 @@ export class BlockgroveEngine {
   }
 
   /**
-   * Returns the active fishing rod itemId ONLY when a Fishing Rod is both
-   * worn in `equipped.hand` AND currently selected in Slot 1 (`selectedItemId`).
+   * Returns the active fishing rod itemId when a Pond Rod is selected on the hotbar,
+   * or when a classic rod is worn in `equipped.hand` AND selected in `selectedItemId`.
    */
   private getActiveWornFishingRodId(): number | null {
+    if (this.selectedItemId && isPondRodItemId(this.selectedItemId)) {
+      return this.selectedItemId;
+    }
     const handId = this.localEquipped?.hand;
     if (!handId || getItemDef(handId)?.toolKind !== 'rod') return null;
     if (this.selectedItemId !== handId) return null;
@@ -3350,13 +3353,20 @@ export class BlockgroveEngine {
 
     const activeRodId = this.getActiveWornFishingRodId();
     if (activeRodId) {
-      // Strictly tap a highlighted surface water tile within 2 blocks to cast
+      // Strictly tap a highlighted surface water tile within cast range
       if (!fromDirectTileTap) {
         return;
       }
       const validTargets = this.getFishableSurfaceTargets();
       const hitTarget = validTargets.find((t) => t.tx === tx && t.ty === ty);
       if (!hitTarget) {
+        if (inBoundsWorld(this.world, tx, ty)) {
+          const scan = measureWaterColumnDepth(this.world, tx, ty);
+          if (scan.isWaterSurface && scan.fluidType === 1 && scan.waterColumnTiles > 0) {
+            this.punchTimer = 0.3;
+            this.queuePlayerAnnouncement('Move closer to the pond surface to cast!', 'info');
+          }
+        }
         return;
       }
       if (!hitTarget.canCastWithRod) {
@@ -3374,14 +3384,18 @@ export class BlockgroveEngine {
         );
         return;
       }
-      if (!this.selectedBaitItemId || !isBaitItem(this.selectedBaitItemId)) {
+      const baitId =
+        this.selectedBaitItemId && isBaitItem(this.selectedBaitItemId)
+          ? this.selectedBaitItemId
+          : null;
+      if (!isPondRodItemId(activeRodId) && !baitId) {
         this.punchTimer = 0.45;
         this.queuePlayerAnnouncement('Equip a Bait / Lure in your Wardrobe Bait slot to cast!', 'ruby');
         return;
       }
       this.punchTimer = 0.45;
       this.body.facing = hitTarget.tx * TILE_SIZE + TILE_SIZE * 0.5 >= this.body.x + PLAYER_WIDTH * 0.5 ? 1 : -1;
-      this.callbacks.onCastFishing?.(hitTarget.tx, hitTarget.ty, activeRodId, this.selectedBaitItemId);
+      this.callbacks.onCastFishing?.(hitTarget.tx, hitTarget.ty, activeRodId, baitId);
       return;
     }
 
@@ -5744,9 +5758,12 @@ export class BlockgroveEngine {
       // Highlighted 2-block surface water tiles with animated pixel-art fish hook icon
       // Shown ONLY when a Fishing Rod is both worn in Hand AND selected in Slot 1 during IDLE_READY.
       if (this.localFishingPhase === 'IDLE_READY' && this.getActiveWornFishingRodId()) {
+        const activeRodId = this.getActiveWornFishingRodId()!;
         const targets = this.getFishableSurfaceTargets();
         const hover = this.mouseInCanvas ? this.getTargetTileFromCursor() : null;
-        const hasBait = Boolean(this.selectedBaitItemId && isBaitItem(this.selectedBaitItemId));
+        const hasBait =
+          isPondRodItemId(activeRodId) ||
+          Boolean(this.selectedBaitItemId && isBaitItem(this.selectedBaitItemId));
         for (const spot of targets) {
           const isHovered = Boolean(hover && hover.tx === spot.tx && hover.ty === spot.ty);
           const txLeft = Math.round(spot.tx * TILE_SIZE - cx);

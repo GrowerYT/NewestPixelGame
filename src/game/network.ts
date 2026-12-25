@@ -419,9 +419,13 @@ export interface TileActionPayloadMap {
   };
   fill_watering_can: Record<string, never>;
   water_plowed_soil: Record<string, never>;
+  pond_cast_consume_bait: {
+    baitItemId?: number | null;
+  };
   pond_fish_catch: {
     rodItemId: number;
     baitItemId?: number | null;
+    baitAlreadyConsumed?: boolean;
     inHotspot?: boolean;
     qualityScore: number;
     isPerfect: boolean;

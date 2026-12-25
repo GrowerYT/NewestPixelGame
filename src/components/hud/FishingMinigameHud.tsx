@@ -21,6 +21,7 @@ import {
 import { FisherPointIcon } from '../FisherPointIcon.tsx';
 import type { InventorySlot } from '../../game/network.ts';
 import { getItemDef, type ItemRarity as Rarity } from '../../game/catalog.ts';
+import { anglerXpForNextLevel } from '../../game/pondCatalog.ts';
 import { openingFrameTick } from '../../game/openingFrameTick.ts';
 import {
   ConsoleCornerPlate,
@@ -47,12 +48,20 @@ import type { ReelerPointerSample } from '../../game/fishingReelerMath.ts';
 export interface CaughtFishSummary {
   itemId: number;
   name: string;
+  rarity?: Rarity;
   weightGrams?: number;
   sizeTier?: FishSizeTier;
   caughtDepth: number;
   gemValue?: number;
   fishingScoreGain?: number;
   isInstantCatch?: boolean;
+  isNewSpecies?: boolean;
+  isNewRecord?: boolean;
+  isPerfect?: boolean;
+  anglerXpGained?: number;
+  anglerMasteryLevel?: number;
+  anglerMasteryXp?: number;
+  bonusCatalystGranted?: boolean;
   morphOrigin?: { x: number; y: number } | null;
 }
 
@@ -72,6 +81,7 @@ interface FishingMinigameHudProps {
   onReelerDragBegin?: (sample: Pick<ReelerPointerSample, 'dx' | 'dy' | 'radius'>) => void;
   onReelerPointerSample?: (sample: ReelerPointerSample) => void;
   onReelerDragEnd?: () => void;
+  onReelerHoldKeyChange?: (held: boolean) => void;
   onActionPress: () => void;
   onCancelWaiting: () => void;
   onSubscribeFrame?: (listener: (snap: FishingMinigameSnapshot) => void) => () => void;
@@ -89,6 +99,7 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
   onReelerDragBegin,
   onReelerPointerSample,
   onReelerDragEnd,
+  onReelerHoldKeyChange,
   onActionPress,
   onCancelWaiting,
   onSubscribeFrame,
@@ -249,6 +260,21 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
   onReticlePullTargetRef.current = onReticlePullTarget;
   const onActionPressRef = useRef(onActionPress);
   onActionPressRef.current = onActionPress;
+  const onReelerHoldKeyChangeRef = useRef(onReelerHoldKeyChange);
+  onReelerHoldKeyChangeRef.current = onReelerHoldKeyChange;
+  const heldReelerCodesRef = useRef<Set<string>>(new Set());
+
+  const syncReelerHoldState = () => {
+    const active = phaseRef.current === 'DAZE_REELER' && heldReelerCodesRef.current.size > 0;
+    onReelerHoldKeyChangeRef.current?.(active);
+  };
+
+  useEffect(() => {
+    if (phase !== 'DAZE_REELER') {
+      heldReelerCodesRef.current.clear();
+      onReelerHoldKeyChangeRef.current?.(false);
+    }
+  }, [phase]);
 
   useEffect(() => {
     if (!showDualBars || !onSubscribeFrame) return;
@@ -258,13 +284,27 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
     });
   }, [showDualBars, onSubscribeFrame]);
 
-  // Desktop keyboard bindings (A/D or Left/Right steer capture box; Space/Enter hooks/lands)
+  // Desktop keyboard bindings (A/D or Left/Right steer capture box; Space/Enter hooks/lands; hold Space/Arrows/W during DAZE_REELER)
   useEffect(() => {
     if (!isActive) return;
+
+    const isReelerHoldCode = (code: string) =>
+      code === 'Space' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight' ||
+      code === 'ArrowUp' ||
+      code === 'KeyW';
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if (phaseRef.current === 'DAZE_REELER' && isReelerHoldCode(e.code)) {
+        e.preventDefault();
+        heldReelerCodesRef.current.add(e.code);
+        syncReelerHoldState();
+        return;
+      }
 
       if (showDualBarsRef.current) {
         if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
@@ -288,6 +328,9 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      if (heldReelerCodesRef.current.delete(e.code)) {
+        syncReelerHoldState();
+      }
       if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
         keyStateRef.current.left = false;
         onInputLeftRef.current(false);
@@ -298,6 +341,8 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
     };
 
     const handleBlur = () => {
+      heldReelerCodesRef.current.clear();
+      onReelerHoldKeyChangeRef.current?.(false);
       keyStateRef.current.left = false;
       keyStateRef.current.right = false;
       onInputLeftRef.current(false);
@@ -313,6 +358,8 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
+      heldReelerCodesRef.current.clear();
+      onReelerHoldKeyChangeRef.current?.(false);
       keyStateRef.current.left = false;
       keyStateRef.current.right = false;
       onInputLeftRef.current(false);
@@ -427,7 +474,9 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
     ? formatFishWeightPrecise(caughtFishSummary?.weightGrams)
     : null;
   const caughtRarity: Rarity =
-    (caughtFishSummary ? getItemDef(caughtFishSummary.itemId)?.rarity : undefined) ?? 'common';
+    caughtFishSummary?.rarity ??
+    (caughtFishSummary ? getItemDef(caughtFishSummary.itemId)?.rarity : undefined) ??
+    'common';
 
   const rarityThemes: Record<
     Rarity,
@@ -673,7 +722,7 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
     <div
       data-testid="fishing-minigame-hud"
       data-phase={phase}
-      className="fixed inset-0 z-30 pointer-events-none select-none"
+      className="fixed inset-0 z-50 pointer-events-none select-none"
     >
       {/* TIER 1: ABYSSAL SEA-GLASS UPPER VISUAL DISPLAY ZONE (MINIMALIZED STATS + SEPARATED DISPLAY TRACKING BAR) */}
       {showDualBars && (
@@ -1068,7 +1117,7 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Successful Catch"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#020a16]/76 p-4 pointer-events-auto hud-backdrop-enter"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#020a16]/76 p-4 pointer-events-auto hud-backdrop-enter"
           onClick={(e) => {
             e.stopPropagation();
             openingFrameTick();
@@ -1140,6 +1189,37 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
               >
                 {caughtFishSummary.name}
               </h3>
+
+              {(caughtFishSummary.isNewSpecies ||
+                caughtFishSummary.isNewRecord ||
+                caughtFishSummary.isPerfect) && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+                  {caughtFishSummary.isNewSpecies && (
+                    <span
+                      data-testid="fishing-catch-badge-new"
+                      className="rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider bg-emerald-500/25 text-emerald-200 border border-emerald-400/55"
+                    >
+                      NEW
+                    </span>
+                  )}
+                  {caughtFishSummary.isNewRecord && (
+                    <span
+                      data-testid="fishing-catch-badge-record"
+                      className="rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider bg-amber-500/25 text-amber-200 border border-amber-400/55"
+                    >
+                      RECORD
+                    </span>
+                  )}
+                  {caughtFishSummary.isPerfect && (
+                    <span
+                      data-testid="fishing-catch-badge-perfect"
+                      className="rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider bg-cyan-500/25 text-cyan-200 border border-cyan-400/55"
+                    >
+                      PERFECT!
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Stagger 2: Animated Bioluminescent Aquatic Specimen Chamber */}
@@ -1246,6 +1326,44 @@ export const FishingMinigameHud: React.FC<FishingMinigameHudProps> = ({
                     : 'Caught'}
                 </div>
               )}
+
+              {caughtFishSummary.bonusCatalystGranted && (
+                <div
+                  data-testid="fishing-catch-bonus-catalyst"
+                  className="w-full rounded-[8px] border border-fuchsia-400/45 bg-fuchsia-500/18 px-2.5 py-1 text-center text-[10px] font-bold text-fuchsia-200"
+                >
+                  +1 Bonus Bio-Catalyst!
+                </div>
+              )}
+
+              {typeof caughtFishSummary.anglerMasteryLevel === 'number' && (() => {
+                const lv = caughtFishSummary.anglerMasteryLevel;
+                const xp = Math.max(0, caughtFishSummary.anglerMasteryXp ?? 0);
+                const nextXp = Math.max(1, anglerXpForNextLevel(lv));
+                const xpPct = Math.min(100, Math.round((xp / nextXp) * 100));
+                return (
+                  <div
+                    data-testid="fishing-catch-mastery"
+                    className="w-full pt-1 flex flex-col gap-1"
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-bold text-[#bae6fd]/90 leading-none">
+                      <span>Angler Mastery Lv.{lv}</span>
+                      {typeof caughtFishSummary.anglerXpGained === 'number' &&
+                        caughtFishSummary.anglerXpGained > 0 && (
+                          <span className="font-mono-num tabular-nums text-emerald-300">
+                            +{caughtFishSummary.anglerXpGained} XP
+                          </span>
+                        )}
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-black/50 border border-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-[width] duration-300"
+                        style={{ width: `${xpPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Primary Collect Action (immediately clickable) */}

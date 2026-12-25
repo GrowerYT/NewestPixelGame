@@ -2792,10 +2792,39 @@ export class LocalVirtualServer {
         return;
       }
 
+      if (kind === 'pond_cast_consume_bait') {
+        const p = payload as { baitItemId?: number | null };
+        const pondInfo = measurePondInfo(world, tx, ty);
+        if (!pondInfo.isPond) {
+          this.sendAck(msg, false, 'Cast into a Pond Water tile.');
+          return;
+        }
+        if (typeof p.baitItemId === 'number' && getPondBaitSpec(p.baitItemId)) {
+          if (this.consumeInventory(profile, p.baitItemId, 1)) {
+            const remaining = profile.inventory.find((s) => s.itemId === p.baitItemId)?.qty ?? 0;
+            if (remaining <= 0 && profile.equipped.bait === p.baitItemId) {
+              delete profile.equipped.bait;
+              if (this.activePlayerPose) {
+                this.activePlayerPose.equipped = { ...profile.equipped };
+              }
+            }
+            await this.persistProfile();
+            this.emitProfile();
+            this.sendAck(msg, true);
+            return;
+          }
+          this.sendAck(msg, false, 'You do not have that bait.');
+          return;
+        }
+        this.sendAck(msg, true);
+        return;
+      }
+
       if (kind === 'pond_fish_catch') {
         const p = payload as {
           rodItemId?: number;
           baitItemId?: number | null;
+          baitAlreadyConsumed?: boolean;
           inHotspot?: boolean;
           qualityScore?: number;
           isPerfect?: boolean;
@@ -2815,7 +2844,9 @@ export class LocalVirtualServer {
         }
         let usedBaitId: number | null = null;
         if (typeof p.baitItemId === 'number' && getPondBaitSpec(p.baitItemId)) {
-          if (this.consumeInventory(profile, p.baitItemId, 1)) {
+          if (p.baitAlreadyConsumed) {
+            usedBaitId = p.baitItemId;
+          } else if (this.consumeInventory(profile, p.baitItemId, 1)) {
             usedBaitId = p.baitItemId;
             const remaining = profile.inventory.find((s) => s.itemId === p.baitItemId)?.qty ?? 0;
             if (remaining <= 0 && profile.equipped.bait === p.baitItemId) {

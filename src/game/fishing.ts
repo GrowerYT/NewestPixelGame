@@ -2675,6 +2675,8 @@ export class FishingMinigameController {
   private lineTension = 100;
   private lineTensionOutsideElapsedSec = 0;
   private lineTensionDepleting = false;
+  /** Grace window after exiting DAZE_REELER during which line tension does not drain */
+  private dazeRecoveryGraceSec = 0;
 
   // Hidden Daze timer (never exposed to HUD)
   private dazeRemainingSec = 0;
@@ -2974,6 +2976,7 @@ export class FishingMinigameController {
     this.staminaRecovering = false;
     this.lineTensionOutsideElapsedSec = 0;
     this.lineTensionDepleting = false;
+    this.dazeRecoveryGraceSec = 0;
 
     this.waitRemainingSec =
       typeof opts.waitDurationSec === 'number' && opts.waitDurationSec >= 0
@@ -3094,6 +3097,7 @@ export class FishingMinigameController {
     this.lineTension = this.lineTensionMax;
     this.lineTensionOutsideElapsedSec = 0;
     this.lineTensionDepleting = false;
+    this.dazeRecoveryGraceSec = 0;
 
     if (typeof this.modifiers.fish_line_tension_depletion_rate !== 'number') {
       this.modifiers.fish_line_tension_depletion_rate = computeFishLineTensionDepletionRate({
@@ -3194,6 +3198,7 @@ export class FishingMinigameController {
     this.staminaRecovering = false;
     this.lineTensionOutsideElapsedSec = 0;
     this.lineTensionDepleting = false;
+    this.dazeRecoveryGraceSec = 1.0;
     this.dazeRemainingSec = 0;
     this.reelerPinAngleRad = 0;
     this.reelerCumulativeCcwRad = 0;
@@ -3853,6 +3858,11 @@ export class FishingMinigameController {
       const dist = Math.abs(this.fishPos - this.reticlePos);
       this.overlapping = dist <= halfZone + 0.018;
 
+      const inDazeRecoveryGrace = this.dazeRecoveryGraceSec > 0;
+      if (inDazeRecoveryGrace) {
+        this.dazeRecoveryGraceSec = Math.max(0, this.dazeRecoveryGraceSec - simDt);
+      }
+
       if (this.overlapping) {
         this.staminaOutsideElapsedSec = 0;
         this.staminaRecovering = false;
@@ -3877,18 +3887,23 @@ export class FishingMinigameController {
           this.staminaRecovering = false;
         }
 
-        const tensionGrace = Math.max(0.01, Number(this.config.line_tension_grace_sec) || 0.32);
-        const prevTensionOutside = this.lineTensionOutsideElapsedSec;
-        this.lineTensionOutsideElapsedSec += simDt;
-        if (this.lineTensionOutsideElapsedSec > tensionGrace) {
-          const prevOver = Math.max(0, prevTensionOutside - tensionGrace);
-          const currOver = this.lineTensionOutsideElapsedSec - tensionGrace;
-          const depleteDt = Math.max(0, currOver - prevOver);
-          const depletionRate = this.getEffectiveLineTensionDepletionRate();
-          this.lineTension = Math.max(0, this.lineTension - depletionRate * depleteDt);
-          this.lineTensionDepleting = true;
-        } else {
+        if (inDazeRecoveryGrace) {
+          this.lineTensionOutsideElapsedSec = 0;
           this.lineTensionDepleting = false;
+        } else {
+          const tensionGrace = Math.max(0.01, Number(this.config.line_tension_grace_sec) || 0.32);
+          const prevTensionOutside = this.lineTensionOutsideElapsedSec;
+          this.lineTensionOutsideElapsedSec += simDt;
+          if (this.lineTensionOutsideElapsedSec > tensionGrace) {
+            const prevOver = Math.max(0, prevTensionOutside - tensionGrace);
+            const currOver = this.lineTensionOutsideElapsedSec - tensionGrace;
+            const depleteDt = Math.max(0, currOver - prevOver);
+            const depletionRate = this.getEffectiveLineTensionDepletionRate();
+            this.lineTension = Math.max(0, this.lineTension - depletionRate * depleteDt);
+            this.lineTensionDepleting = true;
+          } else {
+            this.lineTensionDepleting = false;
+          }
         }
 
         if (this.fishRunActive) {
