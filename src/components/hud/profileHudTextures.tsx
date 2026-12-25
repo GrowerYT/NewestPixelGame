@@ -401,39 +401,78 @@ export const CompactLevelProgressRail: React.FC<{
   playerLevelUpActive?: boolean;
 }> = React.memo(({ pct, isAdmin = false, xpPulseActive = false, playerLevelUpActive = false }) => {
   const clampedPct = Math.max(0, Math.min(100, pct));
-  const fillClass = playerLevelUpActive
-    ? 'bg-gradient-to-r from-[#f59e0b] via-[#fde047] to-[#ffffff] shadow-[0_0_8px_#fde047]'
+  const fillBody = playerLevelUpActive
+    ? '#fde047'
     : xpPulseActive
-      ? 'bg-gradient-to-r from-[#f59e0b] via-[#facc15] to-[#fef08a] shadow-[0_0_6px_#facc15]'
+      ? '#facc15'
       : isAdmin
-        ? 'bg-gradient-to-r from-[#b45309] via-[#f5b942] to-[#fde68a]'
-        : 'bg-gradient-to-r from-[#0284c7] via-[#38bdf8] to-[#bae6fd]';
+        ? '#f5b942'
+        : '#38bdf8';
+  const fillTop = playerLevelUpActive
+    ? '#ffffff'
+    : xpPulseActive
+      ? '#fef08a'
+      : isAdmin
+        ? '#fde68a'
+        : '#bae6fd';
+  const fillBottom = playerLevelUpActive
+    ? '#ca8a04'
+    : xpPulseActive
+      ? '#b45309'
+      : isAdmin
+        ? '#92400e'
+        : '#0284c7';
+  const trackBorder = playerLevelUpActive
+    ? '#fde047'
+    : isAdmin
+      ? '#a16207'
+      : '#1e4e7a';
 
   return (
     <span
       data-testid="hud-profile-xp-hairline"
       data-pulse-active={xpPulseActive}
       data-progress-pct={clampedPct}
-      className="relative block w-full h-[5px] rounded-[3px] bg-[#030914] border border-white/12 overflow-hidden shadow-[inset_0_1px_2px_rgba(0,0,0,0.95)]"
+      className="relative block w-full h-[7px] bg-[#040914] p-[1px] select-none"
+      style={{ border: `1px solid ${trackBorder}`, boxShadow: 'inset 0 1px 0 #02050b' }}
     >
       <span
         data-testid="hud-profile-xp-hairline-fill"
-        className={`relative block h-full transition-all duration-500 ${fillClass} ${
-          xpPulseActive || playerLevelUpActive ? 'opacity-100' : 'opacity-90'
-        }`}
-        style={{ width: `${clampedPct}%` }}
+        className="relative block h-full transition-[width] duration-300"
+        style={{
+          width: `${clampedPct}%`,
+          backgroundColor: fillBody,
+        }}
       >
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-white/40" />
+        {/* Hard-edged pixel top bevel highlight */}
+        <span
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1px]"
+          style={{ backgroundColor: fillTop }}
+        />
+        {/* Hard-edged pixel bottom shadow band */}
+        <span
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1px]"
+          style={{ backgroundColor: fillBottom }}
+        />
+        {/* Crisp leading pixel marker */}
+        {clampedPct > 2 && (
+          <span
+            className="pointer-events-none absolute right-0 inset-y-0 w-[2px]"
+            style={{ backgroundColor: '#ffffff' }}
+          />
+        )}
       </span>
+      {/* 10 crisp 1px dark divider ticks for instant % estimation */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 grid grid-cols-5"
+        className="pointer-events-none absolute inset-[1px] grid grid-cols-10"
       >
-        <span className="border-r border-[#030914]/65 h-full" />
-        <span className="border-r border-[#030914]/65 h-full" />
-        <span className="border-r border-[#030914]/65 h-full" />
-        <span className="border-r border-[#030914]/65 h-full" />
-        <span className="h-full" />
+        {Array.from({ length: 10 }).map((_, idx) => (
+          <span
+            key={idx}
+            className={idx < 9 ? 'border-r border-[#040914]/85 h-full' : 'h-full'}
+          />
+        ))}
       </span>
     </span>
   );

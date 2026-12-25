@@ -1,8 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Backpack,
-  Menu,
-  Shield,
   ZoomIn,
 } from 'lucide-react';
 import {
@@ -60,7 +57,7 @@ import { WindowCloseButton } from './WindowCloseButton.tsx';
 import { InventoryDrawerModal } from './hud/InventoryDrawerModal.tsx';
 import { ProfileDrawerModal } from './hud/ProfileDrawerModal.tsx';
 import { PauseMenuModal } from './hud/PauseMenuModal.tsx';
-import { AlteriaCrestEmblem } from './ui/PixelUiTextures.tsx';
+import { CompactLevelProgressRail } from './hud/profileHudTextures.tsx';
 import {
   PixelJumpActionTexture,
   PixelMoveArrowTexture,
@@ -944,6 +941,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const liveBuffs = activeBuffs.filter((b) => b.expiresAt > nowMs);
   const selectedDef = getItemDef(selectedItemId);
   const nextXp = xpForNextLevel(level);
+  const levelXpPct = nextXp > 0 ? Math.max(0, Math.min(100, (xp / nextXp) * 100)) : 100;
 
   const togglePanel = (panel: ActivePanel) => {
     setActivePanel((cur) => (cur === panel ? 'none' : panel));
@@ -976,7 +974,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Top Perimeter Bar (Cleared during live-fish macro encounter: REELING / DAZE_REELER / LAND_READY) */}
       {!isMacroFishing ? (
       <div className={`flex items-start justify-between ${isPortrait ? 'gap-1.5' : 'gap-2'}`}>
-        {/* Top-left Column: Player Profile Plate (Compact & Visually Maxed, tap to open Profile drawer) */}
+        {/* Top-left Column: Player Profile Plate (Custom 16-bit pixel-art plate & inner containers, tap to open Profile drawer) */}
         <div className="flex flex-col items-start gap-1 min-w-0 shrink">
           {showPanelView && (
             <button
@@ -986,27 +984,88 @@ export const GameHud: React.FC<GameHudProps> = ({
               aria-label={`Open profile for ${playerName}`}
               title={`Profile: ${playerName} (Tap to open)`}
               onClick={() => togglePanel('profile')}
-              className={`pointer-events-auto group cursor-pointer animate-hud-slide-down relative inline-flex items-center rounded-[10px] border-2 border-[#38bdf8]/60 bg-gradient-to-b from-[#0b2244]/95 via-[#06152d]/98 to-[#030a18]/98 shadow-[0_4px_16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.25)] hover:border-[#7dd3fc] hover:shadow-[0_0_16px_rgba(56,189,248,0.4),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-[0.98] transition-all select-none ${
-                isPortrait ? 'min-h-[34px] px-2 py-1 gap-1.5' : 'h-[38px] px-2.5 py-1 gap-2'
+              className={`pointer-events-auto group cursor-pointer animate-hud-slide-down relative inline-flex items-center hud-pixel-plate-shell transition-transform select-none ${
+                isPortrait
+                  ? 'min-h-[46px] min-w-[168px] pl-5 pr-5 pt-2 pb-1.5'
+                  : 'min-h-[52px] min-w-[214px] pl-6 pr-6 pt-2.5 pb-2'
               }`}
             >
-              {/* Specular glass reflection rail */}
-              <div className="absolute top-0 left-1 right-1 h-[1px] bg-gradient-to-r from-transparent via-[#bae6fd]/50 to-transparent pointer-events-none" />
+              {/* Custom 16-bit Pixel-Art Plate Backdrop (Player: cyan/slate, Admin: gold-crowned) */}
+              <img
+                src={
+                  role === 'admin'
+                    ? '/assets/ui/hud/profile-plate-admin.png'
+                    : '/assets/ui/hud/profile-plate-player.png'
+                }
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="hud-pixel-art pointer-events-none absolute inset-0 w-full h-full object-fill select-none"
+              />
 
-              {/* Player Avatar Crest */}
-              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-[6px] border border-[#f5b942]/60 bg-gradient-to-b from-[#1e293b] to-[#09152b] flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
-                <AlteriaCrestEmblem sizeClass="w-3.5 h-3.5 sm:w-4 sm:h-4" accent="gold" />
+              {/* Inner Container Stack */}
+              <div className="relative z-10 flex flex-col w-full gap-1">
+                <div className={`flex items-center w-full ${isPortrait ? 'gap-1.5' : 'gap-2'}`}>
+                  {/* Inner Crest Box Container */}
+                  <span
+                    className={`${
+                      role === 'admin' ? 'hud-pixel-box-gold' : 'hud-pixel-box-cyan'
+                    } relative flex items-center justify-center shrink-0 ${
+                      isPortrait ? 'w-7 h-7' : 'w-8 h-8'
+                    }`}
+                  >
+                    <img
+                      src="/assets/ui/hud/profile-crest-emblem.png"
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className={`hud-pixel-art select-none ${
+                        isPortrait ? 'w-5 h-5' : 'w-6 h-6'
+                      }`}
+                    />
+                  </span>
+
+                  {/* Inner Name Plate Container */}
+                  <span
+                    className={`${
+                      role === 'admin' ? 'hud-pixel-box-gold' : 'hud-pixel-box-cyan'
+                    } flex-1 min-w-0 inline-flex items-center ${
+                      isPortrait ? 'h-7 px-1.5' : 'h-8 px-2'
+                    }`}
+                  >
+                    <span
+                      className={`font-pixel font-bold tracking-wide truncate max-w-[105px] sm:max-w-[145px] hud-pixel-text-shadow leading-none ${
+                        role === 'admin' ? 'text-[#fef08a]' : 'text-[#f8fafc]'
+                      } ${isPortrait ? 'text-[11px]' : 'text-[12.5px]'}`}
+                    >
+                      {playerName || 'Explorer'}
+                    </span>
+                  </span>
+
+                  {/* Inner Level Badge Container */}
+                  <span
+                    className={`hud-pixel-box-gold inline-flex items-center justify-center shrink-0 ${
+                      isPortrait ? 'h-7 px-1.5' : 'h-8 px-2'
+                    }`}
+                  >
+                    <span
+                      className={`font-mono-num font-black text-[#fde68a] tabular-nums leading-none hud-pixel-text-shadow ${
+                        isPortrait ? 'text-[10px]' : 'text-[11px]'
+                      }`}
+                    >
+                      Lv.{formatHudNumber(level)}
+                    </span>
+                  </span>
+                </div>
+
+                {/* Hard-edged Segmented Pixel XP Progress Rail */}
+                <CompactLevelProgressRail
+                  pct={levelXpPct}
+                  isAdmin={role === 'admin'}
+                  xpPulseActive={xpPulseActive}
+                  playerLevelUpActive={playerLevelUpActive}
+                />
               </div>
-
-              {/* Player Name */}
-              <span className="font-pixel text-xs sm:text-[13px] text-[#f8fafc] font-bold tracking-wide truncate max-w-[110px] sm:max-w-[150px] ui-text-shadow">
-                {playerName || 'Explorer'}
-              </span>
-
-              {/* Level Tag / Badge */}
-              <span className="px-1.5 py-0.5 rounded-[4px] border border-[#f5b942]/50 bg-[#2b1a06]/90 text-[10px] font-mono-num font-bold text-[#fde68a] tabular-nums shrink-0 leading-none shadow-sm">
-                Lv.{formatHudNumber(level)}
-              </span>
             </button>
           )}
         </div>
@@ -1111,13 +1170,21 @@ export const GameHud: React.FC<GameHudProps> = ({
                   e.currentTarget.blur();
                   onOpenDeveloperTools();
                 }}
-                className={`pixel-slot touch-hit-expand relative w-9 h-9 flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
-                  adminWorldEdit
-                    ? 'alteria-slot-active-gold text-[#fef3c7]'
-                    : '!border-[#f5b942]/70 text-[#fbbf24] hover:text-[#fef3c7]'
+                className={`touch-hit-expand relative w-[42px] h-[42px] flex items-center justify-center cursor-pointer shrink-0 transition-transform ${
+                  adminWorldEdit ? 'hud-pixel-btn-gold scale-[1.03]' : 'hud-pixel-btn-gold'
                 }`}
               >
-                <Shield className="w-4 h-4 shrink-0" />
+                <img
+                  src={
+                    adminWorldEdit
+                      ? '/assets/ui/hud/hud-icon-admin-active.png'
+                      : '/assets/ui/hud/hud-icon-admin.png'
+                  }
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className="hud-pixel-art w-6 h-6 shrink-0 select-none"
+                />
               </button>
             )}
 
@@ -1131,12 +1198,27 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onPause();
               }}
-              className="pixel-btn pixel-btn-wood touch-hit-expand relative !w-9 !h-9 !p-0 flex items-center justify-center !rounded-[8px] shrink-0"
+              className="hud-pixel-btn-cyan touch-hit-expand relative w-[42px] h-[42px] flex items-center justify-center cursor-pointer shrink-0 transition-transform"
             >
-              <Menu className="w-4 h-4 text-[#ecf6ff] shrink-0" />
+              <img
+                src="/assets/ui/hud/hud-icon-menu.png"
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="hud-pixel-art w-6 h-6 shrink-0 select-none"
+              />
               {incomingRequests.length > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-0.5 rounded-[4px] bg-[#dc2626] border border-[#fca5a5]/70 text-[8px] font-mono-num font-bold text-white flex items-center justify-center">
-                  {incomingRequests.length}
+                <span className="pointer-events-none absolute -top-2.5 -right-2.5 w-5 h-5 flex items-center justify-center">
+                  <img
+                    src="/assets/ui/hud/hud-notif-badge.png"
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    className="hud-pixel-art absolute inset-0 w-full h-full select-none"
+                  />
+                  <span className="relative z-10 text-[9px] font-mono-num font-black text-white leading-none hud-pixel-text-shadow">
+                    {incomingRequests.length}
+                  </span>
                 </span>
               )}
             </button>
@@ -1497,14 +1579,30 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 setActivePanel((cur) => (cur === 'backpack' ? 'none' : 'backpack'));
               }}
-              className={`pixel-slot relative w-[44px] h-[44px] sm:w-[51px] sm:h-[51px] shrink-0 flex flex-col items-center justify-center gap-0.5 touch-none select-none cursor-pointer transition-transform ${
+              className={`relative w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] shrink-0 flex flex-col items-center justify-center gap-0.5 touch-none select-none cursor-pointer transition-transform ${
                 activePanel === 'backpack'
-                  ? 'alteria-slot-active-gold text-[#fde68a] -translate-y-0.5'
-                  : 'text-[#ecf6ff]'
+                  ? 'hud-pixel-btn-gold -translate-y-0.5'
+                  : 'hud-pixel-btn-cyan'
               }`}
             >
-              <Backpack className="w-4 h-4" />
-              <span className="text-[7px] font-pixel uppercase leading-none">Bag</span>
+              <img
+                src={
+                  activePanel === 'backpack'
+                    ? '/assets/ui/hud/hud-icon-bag-open.png'
+                    : '/assets/ui/hud/hud-icon-bag.png'
+                }
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="hud-pixel-art w-6 h-6 sm:w-7 sm:h-7 shrink-0 select-none"
+              />
+              <span
+                className={`text-[7.5px] font-pixel font-bold uppercase leading-none hud-pixel-text-shadow ${
+                  activePanel === 'backpack' ? 'text-[#fde68a]' : 'text-[#ecf6ff]'
+                }`}
+              >
+                Bag
+              </span>
             </button>
           </div>
         </div>
