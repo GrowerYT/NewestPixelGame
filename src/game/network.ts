@@ -271,6 +271,9 @@ export interface AuthUserProfile {
   riftCompletions?: Record<number, number>;
   riftPermits?: Record<number, boolean>;
   fishingScore?: number;
+  wateringCanCharges?: number;
+  anglerMasteryLevel?: number;
+  anglerMasteryXp?: number;
   isTestingAccount?: boolean;
   serverInfo?: ServerIdentityInfo;
 }
@@ -410,6 +413,30 @@ export interface TileActionPayloadMap {
     targetTx: number;
     targetTy: number;
   };
+  claim_pond_starter_kit: Record<string, never>;
+  claim_pond_milestone: {
+    milestoneId: string;
+  };
+  fill_watering_can: Record<string, never>;
+  water_plowed_soil: Record<string, never>;
+  pond_fish_catch: {
+    rodItemId: number;
+    baitItemId?: number | null;
+    inHotspot?: boolean;
+    qualityScore: number;
+    isPerfect: boolean;
+  };
+  bio_infuser_refine: {
+    mode: 'catalyst' | 'decor';
+    fishItemId?: number;
+    decorItemId?: number;
+  };
+  overclock_provider: Record<string, never>;
+  aquarium_tank: {
+    action: 'store' | 'withdraw';
+    fishItemId?: number;
+  };
+  tackle_box_activate: Record<string, never>;
 }
 
 export type TileActionKind = keyof TileActionPayloadMap;
@@ -660,6 +687,7 @@ export type ClientMessagePayload =
         | 'buy_hoe'
         | 'buy_seed'
         | 'buy_fertilizer'
+        | 'buy_pond_water'
         | 'sell_crop'
         | 'sell_all_crops'
         | 'sell_cart'
@@ -854,6 +882,9 @@ export type ServerMessage =
       riftCompletions?: Record<number, number>;
       riftPermits?: Record<number, boolean>;
       fishingScore?: number;
+      wateringCanCharges?: number;
+      anglerMasteryLevel?: number;
+      anglerMasteryXp?: number;
       isTestingAccount?: boolean;
       serverInfo?: ServerIdentityInfo;
       notice?: string;
@@ -884,6 +915,23 @@ export type ServerMessage =
       worldXp?: number;
       revision: number;
       notice?: string;
+    }
+  | {
+      type: 'pond_catch_result';
+      tx: number;
+      ty: number;
+      fishItemId: number;
+      fishName: string;
+      weightGrams: number;
+      sizeTier: 'tiny' | 'small' | 'medium' | 'large' | 'huge';
+      anglerXpGained: number;
+      anglerMasteryLevel: number;
+      anglerMasteryXp: number;
+      isNewSpecies: boolean;
+      isNewRecord: boolean;
+      isPerfect: boolean;
+      bonusCatalyst: boolean;
+      bonusCatalystGranted: boolean;
     }
   | {
       type: 'world_resized';

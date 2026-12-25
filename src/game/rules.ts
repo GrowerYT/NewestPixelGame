@@ -721,6 +721,16 @@ export function canPlaceTile(
     }
   }
 
+  if (itemId === ITEM_IDS.TACKLE_BOX && !adminEdit) {
+    if (isMine || isSystemWorld(world.name)) {
+      return { ok: false, reason: 'Tackle Boxes can only be placed in personal realms.' };
+    }
+    const currentBoxes = Object.keys(world.tackleBoxes || {}).length;
+    if (currentBoxes >= 5) {
+      return { ok: false, reason: 'Maximum limit of 5 Tackle Boxes reached for this world.' };
+    }
+  }
+
   if (!adminEdit && !hasPlacementSupport(world, tx, ty)) {
     return { ok: false, reason: 'Needs adjacent block or wall support.' };
   }

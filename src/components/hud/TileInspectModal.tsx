@@ -1,11 +1,13 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useGameActions } from '../../contexts/GameActionsContext.tsx';
+import { ITEM_IDS } from '../../game/catalog.ts';
 import type { GameConfig } from '../../game/config.ts';
 import type { TileInspectInfo } from '../../game/engine.ts';
 import { formatHudNumber } from '../../game/format.ts';
-import { getHomeworldPowerSummary } from '../../game/homeworld.ts';
+import { formatPowerUnits, getHomeworldPowerSummary, getProviderStatus } from '../../game/homeworld.ts';
 import type { InventorySlot, UserRole } from '../../game/network.ts';
 import { isOpeningFrameTickLocked, openingFrameTick } from '../../game/openingFrameTick.ts';
+import { TACKLE_BOX_POWER_MILLI_UNITS } from '../../game/pondCatalog.ts';
 import {
   VAULTBOX_UPGRADE_DIGIBITS_COST,
   VAULTBOX_UPGRADE_MIN_LEVEL,
@@ -14,6 +16,8 @@ import {
 import type { WorldState } from '../../game/worldGen.ts';
 import { DigiBitsIcon } from '../DigiBitsIcon.tsx';
 import { WindowCloseButton } from '../WindowCloseButton.tsx';
+import { AquariumTankModal } from './AquariumTankModal.tsx';
+import { BioInfuserModal } from './BioInfuserModal.tsx';
 import { DisplayBlockModal } from './DisplayBlockModal.tsx';
 import { HomeworldOverviewModal } from './HomeworldOverviewModal.tsx';
 import { HudLazyFallback } from './HudLazyFallback.tsx';
@@ -104,6 +108,118 @@ export const TileInspectModal: React.FC<TileInspectModalProps> = ({
   }, [inspectInfo, coords.tx, coords.ty]);
 
   if (!inspectInfo) return null;
+
+  if (inspectInfo.fgId === ITEM_IDS.BIO_INFUSER && currentWorld) {
+    return (
+      <BioInfuserModal
+        world={currentWorld}
+        tx={inspectInfo.tx}
+        ty={inspectInfo.ty}
+        inventory={inventory}
+        onClose={onDismissInspect}
+      />
+    );
+  }
+
+  if (inspectInfo.fgId === ITEM_IDS.AQUARIUM_TANK && currentWorld) {
+    const tank = currentWorld.aquariumTanks?.[`${inspectInfo.tx},${inspectInfo.ty}`] ?? null;
+    return (
+      <AquariumTankModal
+        tx={inspectInfo.tx}
+        ty={inspectInfo.ty}
+        tank={tank}
+        inventory={inventory}
+        onClose={onDismissInspect}
+      />
+    );
+  }
+
+  if (inspectInfo.fgId === ITEM_IDS.TACKLE_BOX && currentWorld) {
+    const tb = currentWorld.tackleBoxes?.[`${inspectInfo.tx},${inspectInfo.ty}`] ?? null;
+    const status = getProviderStatus(tb);
+    const hasCatalyst = inventory.some((s) => s.itemId === ITEM_IDS.BIO_CATALYST && s.qty > 0);
+    const powerSummary = getHomeworldPowerSummary(currentWorld);
+    const canActivate =
+      status === 'idle' && powerSummary.availableMilliUnits >= TACKLE_BOX_POWER_MILLI_UNITS;
+    const interval = tb?.intervalMs || 60 * 60 * 1000;
+    const startedAt = tb?.cycleStartedAtMs || tb?.lastHarvestMs || tb?.placedAtMs || nowMs;
+    const remainingMin = Math.max(0, Math.ceil((interval - (nowMs - startedAt)) / 60000));
+    const alreadyOverclocked = Boolean(tb && tb.overclockedCycleStartedAtMs === tb.cycleStartedAtMs);
+
+    return (
+      <div
+        data-testid="tackle-box-modal"
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-[#030a17]/75 p-4"
+      >
+        <div className="w-full max-w-sm rounded-2xl border border-rose-400/35 bg-[#12101e]/95 p-4 text-sky-50 shadow-2xl">
+          <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">
+            <div>
+              <h2 className="text-sm font-bold text-white">Tackle Box</h2>
+              <p className="text-[11px] text-sky-200/70">
+                Walk-through Bait Provider · {formatPowerUnits(TACKLE_BOX_POWER_MILLI_UNITS)} U
+              </p>
+            </div>
+            <WindowCloseButton onClick={onDismissInspect} />
+          </div>
+
+          <div className="rounded-xl border border-white/10 bg-slate-900/65 p-3 text-xs space-y-1.5">
+            <div className="flex justify-between">
+              <span className="text-sky-200/75">Status</span>
+              <span className="font-bold uppercase text-sky-200">{status}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-sky-200/75">Cycle Yield</span>
+              <span className="font-semibold text-amber-200">1–2 Weighted Baits</span>
+            </div>
+            {status === 'active' && (
+              <div className="flex justify-between">
+                <span className="text-sky-200/75">Remaining</span>
+                <span className="font-mono font-bold text-emerald-300">{remainingMin}m</span>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-col gap-2">
+            {status === 'idle' && (
+              <button
+                type="button"
+                disabled={!canActivate}
+                onClick={() =>
+                  dispatchTileAction('tackle_box_activate', inspectInfo.tx, inspectInfo.ty, {})
+                }
+                className="w-full rounded-xl border border-emerald-400/45 bg-emerald-500/20 py-2 text-xs font-bold text-emerald-100 hover:bg-emerald-500/35 disabled:opacity-40"
+              >
+                {canActivate ? 'Activate Cycle (1.25 U)' : 'Insufficient Power (1.25 U)'}
+              </button>
+            )}
+            {status === 'active' && (
+              <button
+                type="button"
+                disabled={!hasCatalyst || alreadyOverclocked}
+                onClick={() =>
+                  dispatchTileAction('overclock_provider', inspectInfo.tx, inspectInfo.ty, {})
+                }
+                className="w-full rounded-xl border border-teal-400/45 bg-teal-500/20 py-2 text-xs font-bold text-teal-100 hover:bg-teal-500/35 disabled:opacity-40"
+              >
+                {alreadyOverclocked
+                  ? 'Overclocked This Cycle'
+                  : hasCatalyst
+                    ? 'Overclock (-20% Time · 1 Bio-Catalyst)'
+                    : 'Need 1 Bio-Catalyst'}
+              </button>
+            )}
+            {status === 'ready' && (
+              <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2 text-center text-xs font-bold text-emerald-200">
+                Punch this Tackle Box to collect your Baits!
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const isAdminBypass = role === 'admin' && adminWorldEdit;
 

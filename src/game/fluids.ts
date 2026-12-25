@@ -1,5 +1,6 @@
 import { isForegroundSolid, ITEM_IDS } from './catalog.ts';
 import { isHomeworldProtectedSystemTile } from './homeworld.ts';
+import { classifyPondTier, type PondTier } from './pondCatalog.ts';
 import type { WorldState } from './worldGen.ts';
 
 export interface FluidDelta {
@@ -16,6 +17,13 @@ export interface LiquidPoolInfo {
   maxY: number;
   depth: number;
   depthTier: 'none' | 'shallow' | 'deep' | 'abyssal' | 'acid';
+}
+
+export interface PondPoolInfo {
+  isPond: boolean;
+  poolSize: number;
+  depth: number;
+  tier: PondTier;
 }
 
 export function ensureFluidArrays(world: WorldState): {
@@ -53,7 +61,7 @@ export function floodFillLiquidDepth(
   let targetType = fluidType[startIdx];
   if (targetType === 0 || fluidLevel[startIdx] <= 0) {
     const fgId = world.fg[startIdx];
-    if (fgId === ITEM_IDS.WATER_SOURCE) targetType = 1;
+    if (fgId === ITEM_IDS.WATER_SOURCE || fgId === ITEM_IDS.POND_WATER) targetType = 1;
     else if (fgId === ITEM_IDS.ACID_SOURCE) targetType = 2;
     else if (fgId === ITEM_IDS.OCEAN_WATER) targetType = 3;
     else if (fgId === ITEM_IDS.DARKDEPTH_WATER) targetType = 4;
@@ -84,7 +92,7 @@ export function floodFillLiquidDepth(
       if (visited.has(nIdx)) continue;
       const nFg = world.fg[nIdx];
       const matchesSource =
-        (targetType === 1 && nFg === ITEM_IDS.WATER_SOURCE) ||
+        (targetType === 1 && (nFg === ITEM_IDS.WATER_SOURCE || nFg === ITEM_IDS.POND_WATER)) ||
         (targetType === 2 && nFg === ITEM_IDS.ACID_SOURCE) ||
         (targetType === 3 && nFg === ITEM_IDS.OCEAN_WATER) ||
         (targetType === 4 && nFg === ITEM_IDS.DARKDEPTH_WATER);
@@ -115,6 +123,110 @@ export function floodFillLiquidDepth(
     depth,
     depthTier,
   };
+}
+
+/**
+ * Measures a connected POND_WATER pool at (startTx, startTy) using vertical depth + connected count.
+ */
+export function measurePondInfo(
+  world: WorldState,
+  startTx: number,
+  startTy: number,
+  maxScan = 450
+): PondPoolInfo {
+  const w = world.width || 100;
+  const h = world.height || 60;
+  if (startTx < 0 || startTx >= w || startTy < 0 || startTy >= h) {
+    return { isPond: false, poolSize: 0, depth: 0, tier: 'shallow' };
+  }
+  const startIdx = startTy * w + startTx;
+  if (world.fg[startIdx] !== ITEM_IDS.POND_WATER) {
+    return { isPond: false, poolSize: 0, depth: 0, tier: 'shallow' };
+  }
+  const visited = new Set<number>([startIdx]);
+  const queue: Array<[number, number]> = [[startTx, startTy]];
+  let minY = startTy;
+  let maxY = startTy;
+  while (queue.length > 0 && visited.size < maxScan) {
+    const [cx, cy] = queue.shift()!;
+    if (cy < minY) minY = cy;
+    if (cy > maxY) maxY = cy;
+    const dirs = [
+      [cx - 1, cy],
+      [cx + 1, cy],
+      [cx, cy - 1],
+      [cx, cy + 1],
+    ];
+    for (const [nx, ny] of dirs) {
+      if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+      const nIdx = ny * w + nx;
+      if (visited.has(nIdx)) continue;
+      if (world.fg[nIdx] === ITEM_IDS.POND_WATER) {
+        visited.add(nIdx);
+        queue.push([nx, ny]);
+      }
+    }
+  }
+  const depth = maxY - minY + 1;
+  const poolSize = visited.size;
+  return {
+    isPond: true,
+    poolSize,
+    depth,
+    tier: classifyPondTier(poolSize, depth),
+  };
+}
+
+/**
+ * Scans the world for the largest/deepest connected POND_WATER pool.
+ */
+export function findLargestWorldPond(world: WorldState): PondPoolInfo {
+  const w = world.width || 100;
+  const h = world.height || 60;
+  const seen = new Set<number>();
+  let best: PondPoolInfo = { isPond: false, poolSize: 0, depth: 0, tier: 'shallow' };
+  const tierRank: Record<PondTier, number> = { shallow: 1, deep: 2, grotto: 3 };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      if (seen.has(idx) || world.fg[idx] !== ITEM_IDS.POND_WATER) continue;
+      const queue: Array<[number, number]> = [[x, y]];
+      seen.add(idx);
+      let minY = y;
+      let maxY = y;
+      let count = 0;
+      while (queue.length > 0) {
+        const [cx, cy] = queue.shift()!;
+        count += 1;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+        for (const [nx, ny] of [
+          [cx - 1, cy],
+          [cx + 1, cy],
+          [cx, cy - 1],
+          [cx, cy + 1],
+        ]) {
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          if (!seen.has(nIdx) && world.fg[nIdx] === ITEM_IDS.POND_WATER) {
+            seen.add(nIdx);
+            queue.push([nx, ny]);
+          }
+        }
+      }
+      const depth = maxY - minY + 1;
+      const tier = classifyPondTier(count, depth);
+      if (
+        !best.isPond ||
+        tierRank[tier] > tierRank[best.tier] ||
+        (tierRank[tier] === tierRank[best.tier] && count > best.poolSize)
+      ) {
+        best = { isPond: true, poolSize: count, depth, tier };
+      }
+    }
+  }
+  return best;
 }
 
 /**
@@ -171,6 +283,7 @@ export function stepFluidFrontier(
 
     if (
       fgId === ITEM_IDS.WATER_SOURCE ||
+      fgId === ITEM_IDS.POND_WATER ||
       fgId === ITEM_IDS.ACID_SOURCE ||
       fgId === ITEM_IDS.OCEAN_WATER ||
       fgId === ITEM_IDS.DARKDEPTH_WATER

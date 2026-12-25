@@ -17,6 +17,8 @@ export interface PlantedTree {
   maturityAt: number;
   ownerId: string;
   fertilizerKind?: 'speed' | 'yield';
+  hydrated?: boolean;
+  hydratedAt?: number;
 }
 
 export interface WorldLockRecord {
@@ -122,6 +124,8 @@ export interface MatteragenRecord {
   active?: boolean; // true only while status === 'active'
   reservedPowerMilliUnits?: number;
   storedDrops?: { itemId: number; count: number }[];
+  overclockedCycleStartedAtMs?: number;
+  overclockedAtMs?: number;
 }
 
 export interface AtmMachineRecord {
@@ -137,6 +141,47 @@ export interface AtmMachineRecord {
   active?: boolean; // true only while status === 'active'
   reservedPowerMilliUnits?: number; // 125 mU (1.25 Power Units) while active
   storedGems: number; // 5 - 125 Gems when ready
+  overclockedCycleStartedAtMs?: number;
+  overclockedAtMs?: number;
+}
+
+export interface TackleBoxRecord {
+  x: number;
+  y: number;
+  ownerId: string;
+  placedAtMs: number;
+  lastHarvestMs: number;
+  cycleStartedAtMs?: number;
+  intervalMs: number; // 1h - 3h random interval per cycle
+  status?: ProviderStatus; // 'idle' | 'active' | 'ready'
+  isReady: boolean;
+  active?: boolean;
+  reservedPowerMilliUnits?: number; // 125 mU (1.25 Power Units) while active
+  storedBaits?: { itemId: number; count: number }[];
+  overclockedCycleStartedAtMs?: number;
+  overclockedAtMs?: number;
+}
+
+export interface BioInfuserRecord {
+  x: number;
+  y: number;
+  ownerId: string;
+}
+
+export interface AquariumTankRecord {
+  x: number;
+  y: number;
+  ownerId: string;
+  fishItemId: number | null;
+  fishWeightGrams?: number;
+  fishSizeTier?: 'tiny' | 'small' | 'medium' | 'large' | 'huge';
+}
+
+export interface PondCodexEntry {
+  catches: number;
+  bestWeightGrams: number;
+  bestSizeTier: 'tiny' | 'small' | 'medium' | 'large' | 'huge';
+  firstCaughtAt: number;
 }
 
 export const VAULTBOX_SLOT_COUNT = 6;
@@ -307,6 +352,13 @@ export interface WorldState {
   seedPots?: Record<string, SeedPotRecord>; // key: `${x},${y}`
   matteragenEngines?: Record<string, MatteragenRecord>; // key: `${x},${y}`
   atmMachines?: Record<string, AtmMachineRecord>; // key: `${x},${y}`
+  tackleBoxes?: Record<string, TackleBoxRecord>; // key: `${x},${y}`
+  bioInfusers?: Record<string, BioInfuserRecord>; // key: `${x},${y}`
+  aquariumTanks?: Record<string, AquariumTankRecord>; // key: `${x},${y}`
+  hydratedSoil?: Record<string, number>; // key: `${x},${y}` -> watered timestamp ms
+  pondStarterKitClaimed?: boolean;
+  pondCodex?: Record<number, PondCodexEntry>; // key: fish itemId
+  pondMilestonesClaimed?: string[];
   vaultboxes?: Record<string, VaultboxRecord>; // key: `${x},${y}`
   displayBlocks?: Record<string, DisplayBlockRecord>; // key: `${x},${y}`
   guestbooks?: Record<string, GuestbookRecord>; // key: `${x},${y}`

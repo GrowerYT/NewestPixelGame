@@ -49,6 +49,7 @@ export type VendorActionPayload = {
     | 'buy_hoe'
     | 'buy_seed'
     | 'buy_fertilizer'
+    | 'buy_pond_water'
     | 'sell_crop'
     | 'sell_all_crops';
   itemId?: number;
@@ -1078,6 +1079,70 @@ export const HubMarketplacePage: React.FC<HubMarketplacePageProps> = ({
 
         {selectedStore === 'farmers_market' && activeCategoryMeta?.id === 'consumable_boosting' && (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 items-start">
+            {(() => {
+              const pondKey = 'pond_water';
+              const owned = qtyByItemId.get(ITEM_IDS.POND_WATER) ?? 0;
+              const selectedQty = getProductQty('farmers_market', pondKey, 100);
+              const preview = computePurchasePreview(15, selectedQty, alterbits, 100);
+              return (
+                <ExpandableProductCard
+                  key="pond_water"
+                  testId="market-pond-water"
+                  expanded={expandedProductKey === pondKey}
+                  onToggleExpand={() => toggleProductExpanded(pondKey)}
+                  theme={theme}
+                  name="Pond Water"
+                  icon={
+                    <img
+                      src={getItemIconUrl(ITEM_IDS.POND_WATER)}
+                      alt="Pond Water"
+                      className="w-9 h-9 pixelated"
+                      referrerPolicy="no-referrer"
+                    />
+                  }
+                  unitPriceNode={
+                    <span className="inline-flex items-center gap-1 font-mono-num tabular-nums text-[11px] font-bold text-[#7dd3fc]">
+                      <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>15</span>
+                    </span>
+                  }
+                  ownedBadge={`×${owned}`}
+                >
+                  <>
+                    <p className="text-[11px] leading-relaxed text-[#cfe7ff]/85">
+                      Clear spring water for building Private World ponds. Deeper pools unlock
+                      rarer fish tiers and fill your Watering Can.
+                    </p>
+                    <CustomAmountControls
+                      qty={preview.qty}
+                      maxQty={100}
+                      presets={[5, 10, 25]}
+                      theme={theme}
+                      testIdPrefix="pond-water"
+                      onChangeQty={(n) => setProductQty('farmers_market', pondKey, n, 100)}
+                    />
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 font-mono-num text-[11px] font-bold text-[#7dd3fc]">
+                        <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{formatHudNumber(preview.totalCost)}</span>
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="market-buy-pond-water"
+                        disabled={!preview.canAfford}
+                        onClick={() => {
+                          onUiClick();
+                          onVendorAction({ action: 'buy_pond_water', qty: preview.qty });
+                        }}
+                        className={`hub-press-btn min-h-[38px] px-4 rounded-[9px] border font-pixel text-[11px] cursor-pointer disabled:opacity-40 ${theme.buyBtn}`}
+                      >
+                        {preview.canAfford ? `Buy ×${preview.qty}` : 'Need Digibits'}
+                      </button>
+                    </div>
+                  </>
+                </ExpandableProductCard>
+              );
+            })()}
             {FERTILIZER_SPECS.map((fert) => {
               const fertKey = `fert_${fert.id}`;
               const owned = qtyByItemId.get(fert.id) ?? 0;

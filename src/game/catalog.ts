@@ -13,12 +13,15 @@ import {
   GEM_STORE_LISTINGS,
   type GemStoreRandomPool,
 } from './catalogStore.ts';
+import { POND_CATALOG_ENTRIES } from './pondCatalog.ts';
 
 export * from './catalogIds.ts';
 export * from './catalogRecipes.ts';
 export * from './catalogStore.ts';
+export * from './pondCatalog.ts';
 
 export const CATALOG: Record<number, ItemDefinition> = {
+  ...POND_CATALOG_ENTRIES,
   // World-specific natural blocks: Desert Blast, Arctic Tundra, and Cave Blast
   [ITEM_IDS.DESERT_SAND]: {
     id: ITEM_IDS.DESERT_SAND, key: 'desert_sand', name: 'Desert Sand',

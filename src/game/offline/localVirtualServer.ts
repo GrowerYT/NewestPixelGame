@@ -21,10 +21,32 @@ import {
   isCropSeed,
   isFertilizerItem,
   isShifterOrbItem,
+  HYDRATED_GROWTH_SPEED_MULT,
+  HYDRATED_HARVEST_BAIT_DROP_CHANCE,
+  MAX_ANGLER_MASTERY_LEVEL,
+  OVERCLOCK_REMAINING_REDUCTION,
+  POND_CODEX_MILESTONES,
+  POND_CRAFTABLE_DECOR_IDS,
+  POND_STARTER_KIT_GRANTS,
+  POND_WATER_DIGIBITS_PRICE,
+  TACKLE_BOX_POWER_MILLI_UNITS,
+  WATERING_CAN_MAX_CHARGES,
+  anglerXpForNextLevel,
+  getPondBaitSpec,
+  getPondFishSpec,
+  getPondRodSpec,
+  getUnlockedPondDecorIds,
+  isPondFishItemId,
+  isPondRodItemId,
+  isPondWaterItemId,
   rollAtmGems,
   rollAtmIntervalMs,
+  rollPondFishCatch,
   rollStoreRandomPool,
+  rollTackleBoxBaits,
+  rollTackleBoxIntervalMs,
 } from '../catalog.ts';
+import { measurePondInfo, stepFluidFrontier } from '../fluids.ts';
 import { ACHIEVEMENTS, getSceneryThemeForOrb, type PlayerStatKey } from '../catalogStore.ts';
 import {
   DEFAULT_GAME_CONFIG,
@@ -147,6 +169,9 @@ export interface SoloProfileRecord {
   claimedAchievements: string[];
   unclaimedWl: number;
   hasClaimedStarterLootbox: boolean;
+  wateringCanCharges?: number;
+  anglerMasteryLevel?: number;
+  anglerMasteryXp?: number;
   maxInventorySlots: number;
   ownedWorldName: string;
   createdAt: number;
@@ -410,6 +435,28 @@ function hydrateAndSanitizeWorld(world: WorldState, profile: SoloProfileRecord):
     world.worldLock.guests = [];
     world.worldLock.guestNames = {};
     world.worldLock.publicAccess = false;
+  }
+
+  world.tackleBoxes = world.tackleBoxes ?? {};
+  world.bioInfusers = world.bioInfusers ?? {};
+  world.aquariumTanks = world.aquariumTanks ?? {};
+  world.hydratedSoil = world.hydratedSoil ?? {};
+  world.pondCodex = world.pondCodex ?? {};
+  world.pondMilestonesClaimed = Array.isArray(world.pondMilestonesClaimed)
+    ? world.pondMilestonesClaimed
+    : [];
+
+  // Keep fluidType/fluidLevel synced for any placed POND_WATER tiles on load
+  const pondFrontier = new Set<string>();
+  for (let i = 0; i < world.fg.length; i++) {
+    if (world.fg[i] === ITEM_IDS.POND_WATER) {
+      const tx = i % world.width;
+      const ty = Math.floor(i / world.width);
+      pondFrontier.add(`${tx},${ty}`);
+    }
+  }
+  if (pondFrontier.size > 0) {
+    stepFluidFrontier(world, pondFrontier, pondFrontier.size + 10);
   }
   return world;
 }
@@ -1003,6 +1050,9 @@ export class LocalVirtualServer {
       riftCompletions: {},
       riftPermits: {},
       fishingScore: 0,
+      wateringCanCharges: p.wateringCanCharges ?? 0,
+      anglerMasteryLevel: p.anglerMasteryLevel ?? 1,
+      anglerMasteryXp: p.anglerMasteryXp ?? 0,
       serverInfo: this.getServerInfo(),
     };
   }
@@ -1089,6 +1139,9 @@ export class LocalVirtualServer {
       riftCompletions: {},
       riftPermits: {},
       fishingScore: 0,
+      wateringCanCharges: p.wateringCanCharges ?? 0,
+      anglerMasteryLevel: p.anglerMasteryLevel ?? 1,
+      anglerMasteryXp: p.anglerMasteryXp ?? 0,
       serverInfo: p.serverInfo,
       ...(notice ? { notice } : {}),
     });
@@ -1190,6 +1243,22 @@ export class LocalVirtualServer {
           atm.active = false;
           atm.reservedPowerMilliUnits = 0;
           atm.storedGems = rollAtmGems();
+          changed = true;
+        }
+      }
+    }
+
+    if (world.tackleBoxes) {
+      for (const tb of Object.values(world.tackleBoxes)) {
+        if (getProviderStatus(tb) !== 'active') continue;
+        const interval = tb.intervalMs || 60 * 60 * 1000;
+        const startedAt = tb.cycleStartedAtMs || tb.lastHarvestMs || tb.placedAtMs || now;
+        if (now - startedAt >= interval) {
+          tb.status = 'ready';
+          tb.isReady = true;
+          tb.active = false;
+          tb.reservedPowerMilliUnits = 0;
+          tb.storedBaits = rollTackleBoxBaits();
           changed = true;
         }
       }
@@ -1608,6 +1677,36 @@ export class LocalVirtualServer {
         return;
       }
 
+      if (msg.action === 'buy_pond_water') {
+        const qty = parseValidatedQty(100);
+        if (qty === null) {
+          this.emit({ type: 'world_error', message: 'Quantity must be a whole number from 1 to 100.' });
+          this.sendAck(msg, false, 'Invalid purchase quantity.');
+          return;
+        }
+        const cost = POND_WATER_DIGIBITS_PRICE * qty;
+        if (profile.alterbits < cost) {
+          this.emit({ type: 'world_error', message: `Need ${cost.toLocaleString()} Digibits for Pond Water.` });
+          this.sendAck(msg, false, 'Insufficient Digibits.');
+          return;
+        }
+        const fit = this.canFitInventoryGrants(profile, [{ itemId: ITEM_IDS.POND_WATER, qty }]);
+        if (!fit.ok) {
+          const reason = fit.reason ?? 'Backpack is full.';
+          this.emit({ type: 'world_error', message: reason });
+          this.sendAck(msg, false, reason);
+          return;
+        }
+        this.recordTxId(msg.txId);
+        profile.alterbits -= cost;
+        this.addInventory(profile, ITEM_IDS.POND_WATER, qty);
+        profile.stats.storePurchases += qty;
+        await this.persistProfile();
+        this.emitProfile(`Purchased ${qty}× Pond Water for ${cost.toLocaleString()} Digibits!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
       if (msg.action === 'buy_seed') {
         const seedId = msg.itemId ?? 0;
         const spec = getCropSpec(seedId);
@@ -1950,7 +2049,12 @@ export class LocalVirtualServer {
       if (def?.category === 'background') {
         world.bg[idx] = msg.itemId;
       } else if (def?.category === 'seed' || isCropSeed(msg.itemId)) {
-        const growMs = def?.growthTimeMs ?? 30_000;
+        const baseGrowMs = def?.growthTimeMs ?? 30_000;
+        const soilKey = `${msg.tx},${msg.ty + 1}`;
+        const isSoilHydrated = Boolean(world.hydratedSoil?.[soilKey]);
+        const growMs = isSoilHydrated
+          ? Math.max(1000, Math.round(baseGrowMs * HYDRATED_GROWTH_SPEED_MULT))
+          : baseGrowMs;
         world.plants[key] = {
           x: msg.tx,
           y: msg.ty,
@@ -1958,10 +2062,16 @@ export class LocalVirtualServer {
           plantedAt: now,
           maturityAt: now + growMs,
           ownerId: profile.id,
+          ...(isSoilHydrated ? { hydrated: true, hydratedAt: now } : {}),
         };
       } else {
         world.fg[idx] = msg.itemId;
-        if (isMatteragenItemId(msg.itemId)) {
+        if (isPondWaterItemId(msg.itemId)) {
+          const deltas = stepFluidFrontier(world, new Set([key]), 4);
+          if (deltas.length > 0) {
+            this.emit({ type: 'fluid_delta', deltas });
+          }
+        } else if (isMatteragenItemId(msg.itemId)) {
           world.matteragenEngines = world.matteragenEngines ?? {};
           world.matteragenEngines[key] = {
             x: msg.tx,
@@ -1996,6 +2106,27 @@ export class LocalVirtualServer {
             reservedPowerMilliUnits: 0,
             storedGems: 0,
           };
+        } else if (msg.itemId === ITEM_IDS.TACKLE_BOX) {
+          world.tackleBoxes = world.tackleBoxes ?? {};
+          world.tackleBoxes[key] = {
+            x: msg.tx,
+            y: msg.ty,
+            ownerId: profile.id,
+            placedAtMs: now,
+            lastHarvestMs: now,
+            intervalMs: rollTackleBoxIntervalMs(),
+            status: 'idle',
+            isReady: false,
+            active: false,
+            reservedPowerMilliUnits: 0,
+            storedBaits: [],
+          };
+        } else if (msg.itemId === ITEM_IDS.BIO_INFUSER) {
+          world.bioInfusers = world.bioInfusers ?? {};
+          world.bioInfusers[key] = { x: msg.tx, y: msg.ty, ownerId: profile.id };
+        } else if (msg.itemId === ITEM_IDS.AQUARIUM_TANK) {
+          world.aquariumTanks = world.aquariumTanks ?? {};
+          world.aquariumTanks[key] = { x: msg.tx, y: msg.ty, ownerId: profile.id, fishItemId: null };
         }
       }
       profile.stats.blocksPlaced += 1;
@@ -2036,12 +2167,19 @@ export class LocalVirtualServer {
           profile.alterbits += 150;
           profile.gems += 100;
         }
+        if (!world.pondStarterKitClaimed) {
+          world.pondStarterKitClaimed = true;
+          for (const g of POND_STARTER_KIT_GRANTS) {
+            this.addInventory(profile, g.itemId, g.qty);
+          }
+        }
         world.revision += 1;
         await this.persistWorld();
         await this.persistProfile();
         this.emitTileUpdate(world, tx, ty);
+        this.emitHomeworldState(world);
         this.emitProfile(
-          'Opened Starter Supply Lootbox! Received Farming Hoe, Dirt, Turnip Seeds, 150 Digibits & 100 Gems.'
+          'Opened Starter Lootbox! Received Farming Kit, Pond Rod, Watering Can, 6× Pond Water, Bio-Infuser, Tackle Box, 150 Digibits & 100 Gems.'
         );
         this.sendAck(msg, true);
         return;
@@ -2064,6 +2202,35 @@ export class LocalVirtualServer {
         this.emitTileUpdate(world, tx, ty);
         this.emitHomeworldState(world);
         this.emitProfile(`Collected ${gems} Gems from ATM Machine!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      const tackleBox = world.tackleBoxes?.[key];
+      if (fg === ITEM_IDS.TACKLE_BOX && tackleBox && getProviderStatus(tackleBox) === 'ready') {
+        const baits = tackleBox.storedBaits?.length ? tackleBox.storedBaits : rollTackleBoxBaits();
+        const labels: string[] = [];
+        for (const b of baits) {
+          this.addInventory(profile, b.itemId, b.count);
+          const spec = getPondBaitSpec(b.itemId);
+          labels.push(`${b.count}× ${spec?.name ?? 'Bait'}`);
+        }
+        tackleBox.storedBaits = [];
+        tackleBox.status = 'idle';
+        tackleBox.isReady = false;
+        tackleBox.active = false;
+        tackleBox.reservedPowerMilliUnits = 0;
+        tackleBox.cycleStartedAtMs = undefined;
+        tackleBox.overclockedCycleStartedAtMs = undefined;
+        tackleBox.overclockedAtMs = undefined;
+        tackleBox.lastHarvestMs = Date.now();
+        tackleBox.intervalMs = rollTackleBoxIntervalMs();
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitHomeworldState(world);
+        this.emitProfile(`Collected ${labels.join(', ')} from Tackle Box!`);
         this.sendAck(msg, true);
         return;
       }
@@ -2133,10 +2300,20 @@ export class LocalVirtualServer {
             if (Math.random() < getCoreTokenSpawnChance({ kind: 'soil_crop', tier: cropSpec.tier })) {
               world.coreTokens = (world.coreTokens ?? 0) + 1;
             }
+            const soilKey = `${tx},${ty + 1}`;
+            const wasHydrated = Boolean(plant.hydrated || world.hydratedSoil?.[soilKey]);
+            if (world.hydratedSoil?.[soilKey]) {
+              delete world.hydratedSoil[soilKey];
+            }
+            let baitBonusText = '';
+            if (wasHydrated && Math.random() < HYDRATED_HARVEST_BAIT_DROP_CHANCE) {
+              this.addInventory(profile, ITEM_IDS.BAIT_WORM_GRUB, 1);
+              baitBonusText = ' (+1 Worm Grub bait)';
+            }
             this.awardXp(profile, world, cropSpec.worldXpValue);
             customNotice = cm.leveledUp
-              ? `Harvested ${harvestQty}× ${cropSpec.name}! Crop Mastery reached Lv.${cm.level}!`
-              : `Harvested ${harvestQty}× ${cropSpec.name}!`;
+              ? `Harvested ${harvestQty}× ${cropSpec.name}!${baitBonusText} Crop Mastery reached Lv.${cm.level}!`
+              : `Harvested ${harvestQty}× ${cropSpec.name}!${baitBonusText}`;
           }
         } else {
           delete world.plants[key];
@@ -2148,6 +2325,16 @@ export class LocalVirtualServer {
         world.fg[idx] = ITEM_IDS.AIR;
         if (world.matteragenEngines?.[key]) delete world.matteragenEngines[key];
         if (world.atmMachines?.[key]) delete world.atmMachines[key];
+        if (world.tackleBoxes?.[key]) delete world.tackleBoxes[key];
+        if (world.bioInfusers?.[key]) delete world.bioInfusers[key];
+        if (world.aquariumTanks?.[key]) {
+          const tank = world.aquariumTanks[key];
+          if (tank.fishItemId && isPondFishItemId(tank.fishItemId)) {
+            this.addInventory(profile, tank.fishItemId, 1);
+          }
+          delete world.aquariumTanks[key];
+        }
+        if (world.hydratedSoil?.[key]) delete world.hydratedSoil[key];
         if (world.signs?.[key]) delete world.signs[key];
         if (world.displayBlocks?.[key]) delete world.displayBlocks[key];
         if (world.mannequinBlocks?.[key]) delete world.mannequinBlocks[key];
@@ -2158,12 +2345,23 @@ export class LocalVirtualServer {
             Math.floor(Math.random() * (blockCropSpec.maxYield - blockCropSpec.minYield + 1));
           this.addInventory(profile, blockCropSpec.cropItemId, harvestQty);
           customNotice = `Harvested ${harvestQty}× ${blockCropSpec.name}!`;
+        } else if (isPondWaterItemId(fg)) {
+          this.addInventory(profile, fg, 1);
+          if (world.fluidType) world.fluidType[idx] = 0;
+          if (world.fluidLevel) world.fluidLevel[idx] = 0;
+          this.emit({
+            type: 'fluid_delta',
+            deltas: [{ tx, ty, fluidType: 0, fluidLevel: 0 }],
+          });
+          customNotice = 'Reclaimed Pond Water.';
         } else {
           this.addInventory(profile, fg, 1);
           profile.gems += 2;
         }
-        profile.stats.blocksBroken += 1;
-        this.awardXp(profile, world, 8);
+        if (!isPondWaterItemId(fg)) {
+          profile.stats.blocksBroken += 1;
+          this.awardXp(profile, world, 8);
+        }
       } else {
         world.bg[idx] = ITEM_IDS.BG_SKY;
         this.addInventory(profile, bg, 1);
@@ -2472,6 +2670,383 @@ export class LocalVirtualServer {
         this.sendAck(msg, true);
         return;
       }
+
+      if (kind === 'claim_pond_starter_kit') {
+        if (world.pondStarterKitClaimed) {
+          this.sendAck(msg, false, 'Starter Pond Kit already claimed.');
+          return;
+        }
+        world.pondStarterKitClaimed = true;
+        for (const g of POND_STARTER_KIT_GRANTS) {
+          this.addInventory(profile, g.itemId, g.qty);
+        }
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitHomeworldState(world);
+        this.emitProfile(
+          'Claimed Starter Pond Kit! Received Bamboo Rod, Watering Can, 6× Pond Water, Bio-Infuser & Tackle Box.'
+        );
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'claim_pond_milestone') {
+        const milestoneId = (payload as { milestoneId?: string }).milestoneId;
+        const spec = POND_CODEX_MILESTONES.find((m) => m.id === milestoneId);
+        if (!spec) {
+          this.sendAck(msg, false, 'Unknown pond milestone.');
+          return;
+        }
+        world.pondMilestonesClaimed = world.pondMilestonesClaimed ?? [];
+        if (world.pondMilestonesClaimed.includes(spec.id)) {
+          this.sendAck(msg, false, 'Milestone already claimed.');
+          return;
+        }
+        const discoveredCount = Object.keys(world.pondCodex ?? {}).length;
+        if (discoveredCount < spec.requiredSpecies) {
+          this.sendAck(msg, false, `Discover ${spec.requiredSpecies} species first.`);
+          return;
+        }
+        world.pondMilestonesClaimed.push(spec.id);
+        for (const g of spec.grants) {
+          this.addInventory(profile, g.itemId, g.qty);
+        }
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitHomeworldState(world);
+        this.emitProfile(`Claimed Pond Codex Milestone: ${spec.title}!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'fill_watering_can') {
+        if (!inBoundsWorld(world, tx, ty) || world.fg[tileIndexIn(world, tx, ty)] !== ITEM_IDS.POND_WATER) {
+          this.sendAck(msg, false, 'Tap a Pond Water tile to fill your Watering Can.');
+          return;
+        }
+        const hasCan = profile.inventory.some((s) => s.itemId === ITEM_IDS.POND_WATERING_CAN && s.qty > 0);
+        if (!hasCan) {
+          this.sendAck(msg, false, 'You need a Pond Watering Can.');
+          return;
+        }
+        profile.wateringCanCharges = WATERING_CAN_MAX_CHARGES;
+        await this.persistProfile();
+        this.emitProfile(`Watering Can filled (${WATERING_CAN_MAX_CHARGES}/${WATERING_CAN_MAX_CHARGES}).`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'water_plowed_soil') {
+        if (!inBoundsWorld(world, tx, ty)) {
+          this.sendAck(msg, false, 'Out of bounds.');
+          return;
+        }
+        const hasCan = profile.inventory.some((s) => s.itemId === ITEM_IDS.POND_WATERING_CAN && s.qty > 0);
+        if (!hasCan) {
+          this.sendAck(msg, false, 'You need a Pond Watering Can.');
+          return;
+        }
+        const charges = profile.wateringCanCharges ?? 0;
+        if (charges <= 0) {
+          this.emit({ type: 'world_error', message: 'Watering Can is empty! Dip it in Pond Water first.' });
+          this.sendAck(msg, false, 'Watering Can is empty.');
+          return;
+        }
+        // Allow tapping either the plowed soil tile or the planted crop directly above it
+        let soilTx = tx;
+        let soilTy = ty;
+        if (world.fg[tileIndexIn(world, tx, ty)] !== ITEM_IDS.PLOWED_DIRT_SOIL) {
+          if (inBoundsWorld(world, tx, ty + 1) && world.fg[tileIndexIn(world, tx, ty + 1)] === ITEM_IDS.PLOWED_DIRT_SOIL) {
+            soilTy = ty + 1;
+          } else {
+            this.sendAck(msg, false, 'Tap plowed soil or a planted crop to water it.');
+            return;
+          }
+        }
+        const now = Date.now();
+        const soilKey = `${soilTx},${soilTy}`;
+        const plantKey = `${soilTx},${soilTy - 1}`;
+        const plant = world.plants[plantKey];
+        if (world.hydratedSoil?.[soilKey] && (!plant || plant.hydrated)) {
+          this.sendAck(msg, false, 'This plot is already hydrated.');
+          return;
+        }
+        profile.wateringCanCharges = charges - 1;
+        world.hydratedSoil = world.hydratedSoil ?? {};
+        world.hydratedSoil[soilKey] = now;
+        if (plant && !plant.hydrated && now < plant.maturityAt) {
+          const remaining = Math.max(0, plant.maturityAt - now);
+          plant.maturityAt = now + Math.max(1000, Math.round(remaining * HYDRATED_GROWTH_SPEED_MULT));
+          plant.hydrated = true;
+          plant.hydratedAt = now;
+        }
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, soilTx, soilTy);
+        if (plant) this.emitTileUpdate(world, soilTx, soilTy - 1);
+        this.emitProfile(`Hydrated soil! (${profile.wateringCanCharges}/${WATERING_CAN_MAX_CHARGES} charges left)`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'pond_fish_catch') {
+        const p = payload as {
+          rodItemId?: number;
+          baitItemId?: number | null;
+          inHotspot?: boolean;
+          qualityScore?: number;
+          isPerfect?: boolean;
+        };
+        const pondInfo = measurePondInfo(world, tx, ty);
+        if (!pondInfo.isPond) {
+          this.sendAck(msg, false, 'Cast into a Pond Water tile.');
+          return;
+        }
+        const rodItemId = typeof p.rodItemId === 'number' && isPondRodItemId(p.rodItemId)
+          ? p.rodItemId
+          : ITEM_IDS.POND_ROD_BAMBOO;
+        const ownsRod = profile.inventory.some((s) => s.itemId === rodItemId && s.qty > 0);
+        if (!ownsRod) {
+          this.sendAck(msg, false, 'You do not own that fishing rod.');
+          return;
+        }
+        let usedBaitId: number | null = null;
+        if (typeof p.baitItemId === 'number' && getPondBaitSpec(p.baitItemId)) {
+          if (this.consumeInventory(profile, p.baitItemId, 1)) {
+            usedBaitId = p.baitItemId;
+          }
+        }
+        const qualityScore = Math.max(0, Math.min(1, Number(p.qualityScore ?? 0.5)));
+        const isPerfect = Boolean(p.isPerfect);
+        const result = rollPondFishCatch({
+          pondTier: pondInfo.tier,
+          rodItemId,
+          baitItemId: usedBaitId,
+          inHotspot: Boolean(p.inHotspot),
+          qualityScore,
+          isPerfect,
+        });
+        this.addInventory(profile, result.fish.itemId, 1);
+        let bonusCatalystGranted = false;
+        if (result.bonusCatalyst) {
+          this.addInventory(profile, ITEM_IDS.BIO_CATALYST, 1);
+          bonusCatalystGranted = true;
+        }
+        // Update Angler Mastery
+        let curLv = Math.max(1, Math.min(MAX_ANGLER_MASTERY_LEVEL, profile.anglerMasteryLevel ?? 1));
+        let curXp = Math.max(0, (profile.anglerMasteryXp ?? 0) + result.anglerXp);
+        while (curLv < MAX_ANGLER_MASTERY_LEVEL && curXp >= anglerXpForNextLevel(curLv)) {
+          curXp -= anglerXpForNextLevel(curLv);
+          curLv += 1;
+        }
+        profile.anglerMasteryLevel = curLv;
+        profile.anglerMasteryXp = curXp;
+
+        // Update World Pond Codex
+        world.pondCodex = world.pondCodex ?? {};
+        const prev = world.pondCodex[result.fish.itemId];
+        const isNewSpecies = !prev;
+        const isNewRecord = !prev || result.weightGrams > prev.bestWeightGrams;
+        world.pondCodex[result.fish.itemId] = {
+          catches: (prev?.catches ?? 0) + 1,
+          bestWeightGrams: isNewRecord ? result.weightGrams : prev.bestWeightGrams,
+          bestSizeTier: isNewRecord ? result.sizeTier : prev.bestSizeTier,
+          firstCaughtAt: prev?.firstCaughtAt ?? Date.now(),
+        };
+
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitHomeworldState(world);
+        this.emit({
+          type: 'pond_catch_result',
+          tx,
+          ty,
+          fishItemId: result.fish.itemId,
+          fishName: result.fish.name,
+          weightGrams: result.weightGrams,
+          sizeTier: result.sizeTier,
+          anglerXpGained: result.anglerXp,
+          anglerMasteryLevel: curLv,
+          anglerMasteryXp: curXp,
+          isNewSpecies,
+          isNewRecord,
+          isPerfect,
+          bonusCatalyst: result.bonusCatalyst,
+          bonusCatalystGranted,
+        });
+        this.emitProfile(
+          `Caught ${result.fish.name} (${result.weightGrams}g${isPerfect ? ', PERFECT!' : ''})${bonusCatalystGranted ? ' +1 Bio-Catalyst!' : ''}`
+        );
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'bio_infuser_refine') {
+        const p = payload as { mode?: 'catalyst' | 'decor'; fishItemId?: number; decorItemId?: number };
+        if (world.fg[tileIndexIn(world, tx, ty)] !== ITEM_IDS.BIO_INFUSER) {
+          this.sendAck(msg, false, 'Target is not a Bio-Infuser.');
+          return;
+        }
+        const fishId = Number(p.fishItemId);
+        const fishSpec = getPondFishSpec(fishId);
+        if (!fishSpec) {
+          this.sendAck(msg, false, 'Select a valid pond fish.');
+          return;
+        }
+        if (p.mode === 'decor') {
+          const decorId = Number(p.decorItemId);
+          if (!POND_CRAFTABLE_DECOR_IDS.includes(decorId)) {
+            this.sendAck(msg, false, 'Invalid pond decor recipe.');
+            return;
+          }
+          const unlocked = getUnlockedPondDecorIds(world.pondMilestonesClaimed);
+          if (!unlocked.has(decorId)) {
+            this.sendAck(msg, false, 'Unlock this recipe via the Pond Codex first.');
+            return;
+          }
+          if (!this.consumeInventory(profile, fishId, 1)) {
+            this.sendAck(msg, false, 'Fish not in inventory.');
+            return;
+          }
+          this.addInventory(profile, decorId, 1);
+          await this.persistProfile();
+          this.emitProfile(`Crafted 1× ${getItemDef(decorId)?.name ?? 'Pond Decor'}!`);
+          this.sendAck(msg, true);
+          return;
+        }
+        if (!this.consumeInventory(profile, fishId, 1)) {
+          this.sendAck(msg, false, 'Fish not in inventory.');
+          return;
+        }
+        this.addInventory(profile, ITEM_IDS.BIO_CATALYST, fishSpec.catalystYield);
+        await this.persistProfile();
+        this.emitProfile(`Refined ${fishSpec.name} into ${fishSpec.catalystYield}× Bio-Catalyst!`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'overclock_provider') {
+        const now = Date.now();
+        const atm = world.atmMachines?.[key];
+        const eng = world.matteragenEngines?.[key];
+        const tb = world.tackleBoxes?.[key];
+        const target = eng ?? atm ?? tb;
+        if (!target || getProviderStatus(target) !== 'active') {
+          this.sendAck(msg, false, 'Provider must be actively running to overclock.');
+          return;
+        }
+        const startedAt = target.cycleStartedAtMs || target.lastHarvestMs || target.placedAtMs || now;
+        if (target.overclockedCycleStartedAtMs === startedAt) {
+          this.sendAck(msg, false, 'Already overclocked for this cycle.');
+          return;
+        }
+        if (!this.consumeInventory(profile, ITEM_IDS.BIO_CATALYST, 1)) {
+          this.sendAck(msg, false, 'Need 1 Bio-Catalyst to overclock.');
+          return;
+        }
+        const interval = eng
+          ? getEffectiveMatteragenCycleMs(eng.typeId, getMatteragenCycleLevel(eng))
+          : (target as { intervalMs?: number }).intervalMs || ATM_MIN_INTERVAL_MS;
+        const remaining = Math.max(0, interval - (now - startedAt));
+        const shavedMs = Math.round(remaining * OVERCLOCK_REMAINING_REDUCTION);
+        const nextStartedAt = startedAt - shavedMs;
+        target.cycleStartedAtMs = nextStartedAt;
+        target.overclockedCycleStartedAtMs = nextStartedAt;
+        target.overclockedAtMs = now;
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitHomeworldState(world);
+        this.emitProfile(`Aquaponic Overclock! Shaved ${Math.max(1, Math.round(shavedMs / 60000))}m off active cycle.`);
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'aquarium_tank') {
+        const p = payload as { action?: 'store' | 'withdraw'; fishItemId?: number };
+        if (world.fg[tileIndexIn(world, tx, ty)] !== ITEM_IDS.AQUARIUM_TANK) {
+          this.sendAck(msg, false, 'Target is not an Aquarium Tank.');
+          return;
+        }
+        world.aquariumTanks = world.aquariumTanks ?? {};
+        const tank = world.aquariumTanks[key] ?? { x: tx, y: ty, ownerId: profile.id, fishItemId: null };
+        if (p.action === 'withdraw') {
+          if (!tank.fishItemId) {
+            this.sendAck(msg, false, 'Tank is already empty.');
+            return;
+          }
+          this.addInventory(profile, tank.fishItemId, 1);
+          tank.fishItemId = null;
+          tank.fishWeightGrams = undefined;
+          tank.fishSizeTier = undefined;
+        } else {
+          const fishId = Number(p.fishItemId);
+          if (!isPondFishItemId(fishId)) {
+            this.sendAck(msg, false, 'Only Pond Fish can swim in an Aquarium Tank.');
+            return;
+          }
+          if (!this.consumeInventory(profile, fishId, 1)) {
+            this.sendAck(msg, false, 'Fish not in inventory.');
+            return;
+          }
+          if (tank.fishItemId) {
+            this.addInventory(profile, tank.fishItemId, 1);
+          }
+          const codex = world.pondCodex?.[fishId];
+          tank.fishItemId = fishId;
+          tank.fishWeightGrams = codex?.bestWeightGrams;
+          tank.fishSizeTier = codex?.bestSizeTier;
+        }
+        world.aquariumTanks[key] = tank;
+        world.revision += 1;
+        await this.persistWorld();
+        await this.persistProfile();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitProfile(tank.fishItemId ? 'Fish placed inside Aquarium Tank!' : 'Retrieved fish from Aquarium Tank.');
+        this.sendAck(msg, true);
+        return;
+      }
+
+      if (kind === 'tackle_box_activate') {
+        const tb = world.tackleBoxes?.[key];
+        if (!tb || world.fg[tileIndexIn(world, tx, ty)] !== ITEM_IDS.TACKLE_BOX) {
+          this.sendAck(msg, false, 'Tackle Box not found.');
+          return;
+        }
+        if (getProviderStatus(tb) !== 'idle') {
+          this.sendAck(msg, false, 'Tackle Box is not idle.');
+          return;
+        }
+        const power = getHomeworldPowerSummary(world);
+        if (power.availableMilliUnits < TACKLE_BOX_POWER_MILLI_UNITS) {
+          this.sendAck(msg, false, 'Insufficient Homeworld Power (needs 1.25 U).');
+          return;
+        }
+        const now = Date.now();
+        tb.status = 'active';
+        tb.active = true;
+        tb.isReady = false;
+        tb.cycleStartedAtMs = now;
+        tb.reservedPowerMilliUnits = TACKLE_BOX_POWER_MILLI_UNITS;
+        tb.intervalMs = rollTackleBoxIntervalMs();
+        tb.overclockedCycleStartedAtMs = undefined;
+        tb.overclockedAtMs = undefined;
+        world.revision += 1;
+        await this.persistWorld();
+        this.emitTileUpdate(world, tx, ty);
+        this.emitHomeworldState(world);
+        this.emitProfile(
+          `Tackle Box activated! Ready in ${Math.round(tb.intervalMs / 60000)}m (1.25 U).`
+        );
+        this.sendAck(msg, true);
+        return;
+      }
+
       this.sendAck(msg, true);
       return;
     }

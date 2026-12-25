@@ -13,6 +13,7 @@ import { drawCrop30Sprite } from './cropArt.ts';
 import { drawKnightAuraCatalogIcon30 } from './wearableKnightAuraArt.ts';
 import { drawSciFiArmorCatalogIcon30 } from './wearableSciFiArmorArt.ts';
 import { drawModernStructuralTile30 } from './modernStructuralArt30.ts';
+import { drawPondItem30 } from './pondArt.ts';
 
 /**
  * 30-Bit Resolution (30x30 Native Pixel Grid) Artwork Engine for Non-Farmable Catalogue Items.
@@ -734,6 +735,9 @@ export function drawCatalogItemRaw30(
     return true;
   }
   if (itemId >= 1140 && itemId <= 1169 && drawModernStructuralTile30(ctx, itemId, out)) {
+    return true;
+  }
+  if (itemId >= 1300 && itemId <= 1327 && drawPondItem30(ctx, itemId)) {
     return true;
   }
   const p = def?.colorPrimary ?? '#64748b';

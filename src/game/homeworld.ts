@@ -2,12 +2,13 @@ import { BEDROCK_ROWS } from './constants.ts';
 import {
   ITEM_IDS,
   MATTERAGEN_TIER_FILTER_DEFAULTS,
+  TACKLE_BOX_POWER_MILLI_UNITS,
   getFarmablesByTier,
   getMatteragenIntervalMs,
   getMatteragenTier,
   type MatteragenTierFilterConfig,
 } from './catalog.ts';
-import type { AtmMachineRecord, MatteragenRecord, WorldState } from './worldGen.ts';
+import type { AtmMachineRecord, MatteragenRecord, TackleBoxRecord, WorldState } from './worldGen.ts';
 
 // ---------------------------------------------------------------------------
 // Homeworld Centered Spatial & Schema Constants
@@ -302,7 +303,7 @@ export type ProviderCategory = 'generalized' | 'improvable';
 
 export interface ProviderRegistryEntry {
   itemId: number;
-  kind: 'atm' | 'matteragen';
+  kind: 'atm' | 'matteragen' | 'tackle_box';
   category: ProviderCategory;
   name: string;
   basePowerMilliUnits: number;
@@ -317,6 +318,13 @@ export const PROVIDER_REGISTRY: Readonly<Record<number, ProviderRegistryEntry>> 
     category: 'generalized',
     name: 'ATM Machine',
     basePowerMilliUnits: ATM_POWER_MILLI_UNITS,
+  },
+  [ITEM_IDS.TACKLE_BOX]: {
+    itemId: ITEM_IDS.TACKLE_BOX,
+    kind: 'tackle_box',
+    category: 'generalized',
+    name: 'Tackle Box',
+    basePowerMilliUnits: TACKLE_BOX_POWER_MILLI_UNITS,
   },
   [ITEM_IDS.MATTERAGEN_BOTANICAL]: {
     itemId: ITEM_IDS.MATTERAGEN_BOTANICAL,
@@ -663,7 +671,7 @@ export interface HomeworldPowerBreakdownItem {
   key: string;
   tx: number;
   ty: number;
-  kind: 'atm' | 'matteragen';
+  kind: 'atm' | 'matteragen' | 'tackle_box';
   itemId: number;
   name: string;
   status: ProviderStatus;
@@ -683,7 +691,7 @@ export interface HomeworldPowerSummary {
 }
 
 export function getHomeworldPowerSummary(
-  world?: Pick<WorldState, 'powerCapacityLevel' | 'matteragenEngines' | 'atmMachines'> | null
+  world?: Pick<WorldState, 'powerCapacityLevel' | 'matteragenEngines' | 'atmMachines' | 'tackleBoxes'> | null
 ): HomeworldPowerSummary {
   const level = Math.max(1, Math.min(MAX_POWER_CAPACITY_LEVEL, Math.floor(world?.powerCapacityLevel ?? 1)));
   const maxMilliUnits = getPowerCapacitySpec(level).maxPowerMilliUnits;
@@ -730,6 +738,26 @@ export function getHomeworldPowerSummary(
       name: 'ATM Machine',
       status,
       powerMilliUnits: ATM_POWER_MILLI_UNITS,
+      reservedPowerMilliUnits: reserved,
+    });
+  }
+
+  for (const [key, tb] of Object.entries(world?.tackleBoxes ?? {})) {
+    const status = getProviderStatus(tb);
+    const reserved = status === 'active' ? (tb.reservedPowerMilliUnits ?? TACKLE_BOX_POWER_MILLI_UNITS) : 0;
+    if (status === 'active') {
+      allocatedMilliUnits += reserved;
+      activeCount += 1;
+    }
+    providers.push({
+      key,
+      tx: tb.x,
+      ty: tb.y,
+      kind: 'tackle_box',
+      itemId: ITEM_IDS.TACKLE_BOX,
+      name: 'Tackle Box',
+      status,
+      powerMilliUnits: TACKLE_BOX_POWER_MILLI_UNITS,
       reservedPowerMilliUnits: reserved,
     });
   }
@@ -963,6 +991,19 @@ function remapHomeworldEntitiesWithFn(world: WorldState, mapX: (ox: number) => n
   if (world.shareLocks) world.shareLocks = remapCoordMapX(world.shareLocks, mapX);
   if (world.matteragenEngines) world.matteragenEngines = remapCoordMapX(world.matteragenEngines, mapX);
   if (world.atmMachines) world.atmMachines = remapCoordMapX(world.atmMachines, mapX);
+  if (world.tackleBoxes) world.tackleBoxes = remapCoordMapX(world.tackleBoxes, mapX);
+  if (world.bioInfusers) world.bioInfusers = remapCoordMapX(world.bioInfusers, mapX);
+  if (world.aquariumTanks) world.aquariumTanks = remapCoordMapX(world.aquariumTanks, mapX);
+  if (world.hydratedSoil) {
+    const shifted: Record<string, number> = {};
+    for (const [key, ts] of Object.entries(world.hydratedSoil)) {
+      const [ox, oy] = key.split(',').map(Number);
+      if (Number.isInteger(ox) && Number.isInteger(oy)) {
+        shifted[`${mapX(ox)},${oy}`] = ts;
+      }
+    }
+    world.hydratedSoil = shifted;
+  }
   if (world.vaultboxes) world.vaultboxes = remapCoordMapX(world.vaultboxes, mapX);
   if (world.displayBlocks) world.displayBlocks = remapCoordMapX(world.displayBlocks, mapX);
   if (world.guestbooks) world.guestbooks = remapCoordMapX(world.guestbooks, mapX);

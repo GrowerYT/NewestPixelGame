@@ -48,6 +48,16 @@ import {
   useViewportOrientation,
 } from './game/orientation.ts';
 import type { EquippedWearables } from './game/pixelArt.ts';
+import { measurePondInfo } from './game/fluids.ts';
+import {
+  getPondBaitSpec,
+  getPondFishByTier,
+  getPondRodSpec,
+  isPondRodItemId,
+  type FishAiPattern,
+  type PondTier,
+} from './game/pondCatalog.ts';
+import type { PondCatchCardData } from './components/hud/FishingCatchCard.tsx';
 import { isWearableHandTool } from './game/rules.ts';
 import type { WorldState } from './game/worldGen.ts';
 
@@ -199,6 +209,19 @@ export function App() {
   const [contextAction, setContextAction] = useState<SmartContextAction | null>(null);
   const [vaultboxPlacementActive, setVaultboxPlacementActive] = useState(false);
   const [matteragenRelocateActive, setMatteragenRelocateActive] = useState(false);
+  const [selectedBaitItemId, setSelectedBaitItemId] = useState<number | null>(null);
+  const [pondFishingActive, setPondFishingActive] = useState<{
+    tx: number;
+    ty: number;
+    rodItemId: number;
+    pondTier: PondTier;
+    aiPattern: FishAiPattern;
+    difficulty: number;
+    fishSpeedMult: number;
+    barWidthMult: number;
+    inHotspot: boolean;
+  } | null>(null);
+  const [pondCatchCard, setPondCatchCard] = useState<PondCatchCardData | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [systemLogs, setSystemLogs] = useState<SystemLogEntry[]>([]);
@@ -563,6 +586,9 @@ export function App() {
               unclaimedWl: msg.unclaimedWl ?? prev.unclaimedWl,
               hasClaimedStarterLootbox:
                 msg.hasClaimedStarterLootbox ?? prev.hasClaimedStarterLootbox,
+              wateringCanCharges: msg.wateringCanCharges ?? prev.wateringCanCharges,
+              anglerMasteryLevel: msg.anglerMasteryLevel ?? prev.anglerMasteryLevel,
+              anglerMasteryXp: msg.anglerMasteryXp ?? prev.anglerMasteryXp,
               maxInventorySlots: msg.maxInventorySlots ?? prev.maxInventorySlots,
               ownedWorldName: msg.ownedWorldName ?? prev.ownedWorldName,
               updatedAt: Date.now(),
@@ -594,6 +620,38 @@ export function App() {
           if (msg.notice) {
             showToast(msg.notice);
             pushSystemLog(msg.notice, 'info');
+          }
+          break;
+        }
+        case 'pond_catch_result': {
+          const curProfile = profileRef.current;
+          const cardData: PondCatchCardData = {
+            fishItemId: msg.fishItemId,
+            fishName: msg.fishName,
+            weightGrams: msg.weightGrams,
+            sizeTier: msg.sizeTier,
+            anglerXpGained: msg.anglerXpGained,
+            anglerMasteryLevel: msg.anglerMasteryLevel,
+            anglerMasteryXp: msg.anglerMasteryXp,
+            isNewSpecies: msg.isNewSpecies,
+            isNewRecord: msg.isNewRecord,
+            isPerfect: msg.isPerfect,
+            bonusCatalystGranted: msg.bonusCatalystGranted,
+          };
+          if (engineRef.current && curProfile) {
+            engineRef.current.triggerFishingCatchReveal({
+              playerId: curProfile.id,
+              itemId: msg.fishItemId,
+              sizeTier:
+                msg.sizeTier === 'large' || msg.sizeTier === 'huge'
+                  ? msg.sizeTier
+                  : undefined,
+              onHandoff: (screenX, screenY) => {
+                setPondCatchCard({ ...cardData, screenX, screenY });
+              },
+            });
+          } else {
+            setPondCatchCard(cardData);
           }
           break;
         }
@@ -960,6 +1018,7 @@ export function App() {
         | 'buy_hoe'
         | 'buy_seed'
         | 'buy_fertilizer'
+        | 'buy_pond_water'
         | 'sell_crop'
         | 'sell_all_crops';
       itemId?: number;
@@ -1057,6 +1116,81 @@ export function App() {
   const inventory: InventorySlot[] = profile?.inventory ?? [];
   const equipped: EquippedWearables = profile?.equipped ?? {};
   const stats: Record<PlayerStatKey, number> = profile?.stats ?? EMPTY_STATS;
+
+  const handleQuickPondCast = useCallback(() => {
+    const world = currentWorld;
+    if (!world || !isPondRodItemId(selectedItemId)) {
+      showToast('Equip a Pond Rod first.');
+      return;
+    }
+    const rod = getPondRodSpec(selectedItemId);
+    const range = rod?.castRangeTiles ?? 3;
+    let bestTx = -1;
+    let bestTy = -1;
+    let bestDist = Infinity;
+    for (let dy = -range; dy <= range; dy++) {
+      for (let dx = -range; dx <= range; dx++) {
+        const tx = coords.tx + dx;
+        const ty = coords.ty + dy;
+        if (tx < 0 || ty < 0 || tx >= world.width || ty >= world.height) continue;
+        if (world.fg[ty * world.width + tx] !== ITEM_IDS.POND_WATER) continue;
+        const d = Math.hypot(dx, dy);
+        if (d <= range + 0.5 && d < bestDist) {
+          bestDist = d;
+          bestTx = tx;
+          bestTy = ty;
+        }
+      }
+    }
+    if (bestTx < 0) {
+      showToast(`Move within ${range} tiles of Pond Water to cast.`);
+      return;
+    }
+    const pondInfo = measurePondInfo(world, bestTx, bestTy);
+    const pool = getPondFishByTier(pondInfo.tier);
+    const sampleFish = pool[Math.floor(Math.random() * pool.length)] ?? pool[0];
+    const bait = selectedBaitItemId ? getPondBaitSpec(selectedBaitItemId) : null;
+    const inHotspot = Math.random() < 0.25;
+    setPondCatchCard(null);
+    setPondFishingActive({
+      tx: bestTx,
+      ty: bestTy,
+      rodItemId: selectedItemId,
+      pondTier: pondInfo.tier,
+      aiPattern: sampleFish.aiPattern,
+      difficulty: sampleFish.difficulty,
+      fishSpeedMult: bait?.fishSpeedMult ?? 1.0,
+      barWidthMult: (rod?.catchBarWidthMult ?? 1.0) + (bait?.catchBarWidthBonus ?? 0),
+      inHotspot,
+    });
+  }, [coords.tx, coords.ty, currentWorld, selectedBaitItemId, selectedItemId, showToast]);
+
+  const handlePondFishingComplete = useCallback(
+    (qualityScore: number, isPerfect: boolean) => {
+      if (!pondFishingActive) return;
+      const active = pondFishingActive;
+      setPondFishingActive(null);
+      sendMessage({
+        type: 'tile_action',
+        kind: 'pond_fish_catch',
+        tx: active.tx,
+        ty: active.ty,
+        payload: {
+          rodItemId: active.rodItemId,
+          baitItemId: selectedBaitItemId,
+          inHotspot: active.inHotspot,
+          qualityScore,
+          isPerfect,
+        },
+      });
+    },
+    [pondFishingActive, selectedBaitItemId, sendMessage]
+  );
+
+  const handlePondFishingEscape = useCallback(() => {
+    setPondFishingActive(null);
+    showToast('The fish slipped away!');
+  }, [showToast]);
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#040814] text-[#ecf6ff] select-none">
@@ -1157,6 +1291,15 @@ export function App() {
             }
             vaultboxPlacementActive={vaultboxPlacementActive}
             matteragenRelocateActive={matteragenRelocateActive}
+            wateringCanCharges={profile.wateringCanCharges ?? 0}
+            selectedBaitItemId={selectedBaitItemId}
+            onSelectPondBait={setSelectedBaitItemId}
+            pondFishingActive={pondFishingActive}
+            onPondFishingComplete={handlePondFishingComplete}
+            onPondFishingEscape={handlePondFishingEscape}
+            pondCatchCard={pondCatchCard}
+            onDismissPondCatchCard={() => setPondCatchCard(null)}
+            onQuickPondCast={handleQuickPondCast}
             currentWorld={currentWorld}
             playerCount={1}
             coords={coords}

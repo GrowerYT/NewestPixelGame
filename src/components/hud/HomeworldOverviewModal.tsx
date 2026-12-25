@@ -2,12 +2,14 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Building2,
+  Droplets,
   Expand,
   Home,
   Lock,
   Sprout,
   Zap,
 } from 'lucide-react';
+import { HomeworldPondTab } from './HomeworldPondTab.tsx';
 import { useGameActions } from '../../contexts/GameActionsContext.tsx';
 import { getItemDef, ITEM_IDS } from '../../game/catalog.ts';
 import type { GameConfig } from '../../game/config.ts';
@@ -37,7 +39,7 @@ import type { WorldLockRecord, WorldState } from '../../game/worldGen.ts';
 import { DigiBitsIcon } from '../DigiBitsIcon.tsx';
 import { WindowCloseButton } from '../WindowCloseButton.tsx';
 
-type OverviewTab = 'overview' | 'upgrades' | 'facilities';
+type OverviewTab = 'overview' | 'upgrades' | 'facilities' | 'pond';
 
 export interface HomeworldOverviewModalProps {
   world: WorldState;
@@ -946,6 +948,15 @@ export const HomeworldOverviewModal: React.FC<HomeworldOverviewModalProps> = ({
                 </section>
               </div>
             </div>
+          )}
+
+          {tab === 'pond' && (
+            <HomeworldPondTab
+              world={world}
+              coreTx={coreTx}
+              coreTy={coreTy}
+              onInspectTileCoords={onInspectTileCoords}
+            />
           )}
         </div>
       </main>
