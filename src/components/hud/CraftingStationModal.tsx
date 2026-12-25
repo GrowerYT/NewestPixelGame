@@ -48,7 +48,9 @@ export const CraftingStationModal: React.FC<CraftingStationModalProps> = ({
     setFeedback(null);
     try {
       const res = await onCraft(recipeId);
-      if (res && !res.ok) {
+      if (!res) {
+        setFeedback({ text: 'Crafting action unavailable.', tone: 'err' });
+      } else if (!res.ok) {
         setFeedback({ text: res.error ?? 'Could not craft item.', tone: 'err' });
       } else {
         setFeedback({ text: `Crafted ${outputQty}× ${recipeName}.`, tone: 'ok' });

@@ -14,7 +14,7 @@ import {
 import { createTransactionId, GameActionsProvider } from './contexts/GameActionsContext.tsx';
 import { soundEngine } from './game/audio.ts';
 import { ITEM_IDS, type PlayerStatKey } from './game/catalog.ts';
-import { TILE_SIZE } from './game/constants.ts';
+import { PLAYER_HEIGHT, PLAYER_WIDTH, TILE_SIZE } from './game/constants.ts';
 import {
   cloneGameConfig,
   DEFAULT_GAME_CONFIG,
@@ -423,8 +423,9 @@ export function App() {
       },
       onUseConsumable: (itemId, tx, ty) => {
         if (itemId === ITEM_IDS.BASIC_SCAVENGER_SCROLL) {
-          const targetX = tx ?? 0;
-          const targetY = ty ?? 0;
+          const pose = engine.getLocalPose();
+          const targetX = tx ?? Math.floor((pose.x + PLAYER_WIDTH * 0.5) / TILE_SIZE);
+          const targetY = ty ?? Math.floor((pose.y + PLAYER_HEIGHT * 0.5) / TILE_SIZE);
           void localVirtualServer.useScavengerScroll(targetX, targetY).then((res) => {
             if (res.ok) {
               engine.setScavengerGateway(res.gateway);

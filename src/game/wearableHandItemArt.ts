@@ -1115,13 +1115,15 @@ function buildPickaxeWearableCanvas(itemId: number): HTMLCanvasElement {
   b.fill(headX - 1, cy - 3, 2, 2, pal.headLit);
   b.fill(headX - 2, cy + 1, 3, 2, pal.headShade);
   b.fill(headX + 1, cy - 2, 2, 4, pal.headLit);
-  // Forward central ram spike terminating cleanly on tipOffsetX
-  const spikeEndX = Math.min(44, (spec?.tipOffsetX ?? 42) - 1);
-  for (let x = headX + 2; x <= spikeEndX; x++) {
-    b.set(x, cy - 1, pal.headLit);
-    b.set(x, cy, x === spikeEndX ? pal.accentCol : pal.headMid);
+  if (itemId !== ITEM_IDS.CRAPPY_AXE) {
+    // Forward central ram spike terminating cleanly on tipOffsetX
+    const spikeEndX = Math.min(44, (spec?.tipOffsetX ?? 42) - 1);
+    for (let x = headX + 2; x <= spikeEndX; x++) {
+      b.set(x, cy - 1, pal.headLit);
+      b.set(x, cy, x === spikeEndX ? pal.accentCol : pal.headMid);
+    }
+    b.set(spikeEndX + 1, cy, pal.accentCol);
   }
-  b.set(spikeEndX + 1, cy, pal.accentCol);
 
   if (pal.coreGemCol) {
     b.fill(headX - 1, cy - 1, 2, 2, pal.coreGemCol);

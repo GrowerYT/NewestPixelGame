@@ -3704,7 +3704,7 @@ export class BlockgroveEngine {
       this.cracks.set(key, {
         hits,
         maxHits: Math.max(1, maxHits),
-        expiresAt: Date.now() + 4500,
+        expiresAt: performance.now() + 4500,
       });
       this.spawnSparks(px, py, 4, color);
       soundEngine.hitBlock(tileId, this.selectedItemId, ratio);
@@ -3865,18 +3865,6 @@ export class BlockgroveEngine {
         }
         if (fg !== ITEM_IDS.AIR) {
           sharedTileAtlas.drawTile(ctx, fg, px, py, TILE_SIZE, getTileSprite);
-        }
-        const crack = this.cracks.get(`${tx},${ty}`);
-        if (crack && Date.now() < crack.expiresAt) {
-          const ratio = crack.hits / Math.max(1, crack.maxHits);
-          const stage = Math.min(
-            CRACK_STAGE_COUNT - 1,
-            Math.max(0, Math.floor(ratio * CRACK_STAGE_COUNT))
-          );
-          const crackSprite = getCrackOverlay(stage);
-          if (crackSprite) {
-            ctx.drawImage(crackSprite, px, py, TILE_SIZE, TILE_SIZE);
-          }
         }
       }
     }
@@ -4680,6 +4668,7 @@ export class BlockgroveEngine {
     const ty0 = Math.max(0, Math.floor(cy / TILE_SIZE));
     const ty1 = Math.min(wh - 1, Math.ceil((cy + viewH) / TILE_SIZE));
 
+    if (!this.scavengerWorld) {
     // 3c. Per-tile impact hit flash / squash & placement spring-pop animations
     for (const [key, anim] of this.tileAnims.entries()) {
       const elapsed = nowMs - anim.startedAt;
@@ -4809,6 +4798,7 @@ export class BlockgroveEngine {
         }
       }
     }
+    }
 
     for (const [key, crack] of this.cracks.entries()) {
       if (nowMs >= crack.expiresAt) {
@@ -4849,6 +4839,7 @@ export class BlockgroveEngine {
     const pTileY = Math.floor((this.body.y + PLAYER_HEIGHT * 0.5) / TILE_SIZE);
     const pFeetY = Math.floor((this.body.y + PLAYER_HEIGHT - 4) / TILE_SIZE);
 
+    if (!this.scavengerWorld) {
     // 5b. 3×2 Market Stands, 3×3 Rift Gate Terminal NPC, 1×2 Pixobyte Digichange & WorldCore
     //     No passive pulsing borders; entity message tags appear ONLY when standing right on top of (or adjacent to solid) entity.
     for (let ty = ty0; ty <= ty1; ty++) {
@@ -5499,6 +5490,7 @@ export class BlockgroveEngine {
         }
       }
     }
+    }
 
     // 5e. 1x2 Entrance Portal back vortex (behind players)
     const activePortal = this.scavengerWorld
@@ -5690,6 +5682,7 @@ export class BlockgroveEngine {
         );
       }
 
+      if (!this.scavengerWorld) {
       // 7a. Front-Layer Passable Translucent Water (Shallow, Ocean, Darkdepth) & Acid Blocks (rendered in front of players with 8-neighbor & 4-corner seamless merging)
       const getFluidKindAt = (qtx: number, qty: number): 0 | 1 | 2 | 3 | 4 => {
         if (qtx < 0 || qtx >= ww || qty < 0 || qty >= wh) return 0;
@@ -5865,6 +5858,7 @@ export class BlockgroveEngine {
         }
       }
       ctx.restore();
+      }
 
       queuedPlayerTags.push({
         playerId: this.localPlayerId,
@@ -5877,6 +5871,7 @@ export class BlockgroveEngine {
         worldDistSq: 0,
       });
 
+      if (!this.scavengerWorld) {
       // Signboard display:
       // 1) Static pixel-art directional text labels on NEXUS navigational WOODEN_SIGN & Multi-Way Door blocks
       // 2) Full signboard floating banner ONLY when standing directly on the sign block
@@ -5949,6 +5944,7 @@ export class BlockgroveEngine {
             }
           }
         }
+      }
       }
 
       // Highlighted 2-block surface water tiles with animated pixel-art fish hook icon
