@@ -54,6 +54,108 @@ export interface OreCrusherRecipe {
 export const ORE_CRUSHER_RECIPES: OreCrusherRecipe[] = [];
 export const FURNACE_RECIPES: FurnaceRecipe[] = [];
 
+export type CraftingRecipeCategory = 'processed_materials' | 'tool_parts' | 'tools';
+
+export interface CraftingStationRecipe {
+  id: string;
+  category: CraftingRecipeCategory;
+  name: string;
+  inputs: { itemId: number; qty: number }[];
+  outputItemId: number;
+  outputQty: number;
+}
+
+const CRAFTING_CATEGORY_ORDER: readonly { category: CraftingRecipeCategory; label: string }[] = [
+  { category: 'processed_materials', label: 'Processed Materials' },
+  { category: 'tool_parts', label: 'Tool Parts' },
+  { category: 'tools', label: 'Tools' },
+];
+
+export const CRAFTING_STATION_RECIPES: readonly CraftingStationRecipe[] = [
+  {
+    id: 'processed_wood',
+    category: 'processed_materials',
+    name: 'Processed Wood',
+    inputs: [{ itemId: ITEM_IDS.TREE_LOGS, qty: 1 }],
+    outputItemId: ITEM_IDS.PROCESSED_WOOD,
+    outputQty: 1,
+  },
+  {
+    id: 'wooden_sticks',
+    category: 'processed_materials',
+    name: 'Wooden Sticks',
+    inputs: [{ itemId: ITEM_IDS.PROCESSED_WOOD, qty: 1 }],
+    outputItemId: ITEM_IDS.WOODEN_STICKS,
+    outputQty: 3,
+  },
+  {
+    id: 'sharp_stone',
+    category: 'processed_materials',
+    name: 'Sharp Stone',
+    inputs: [{ itemId: ITEM_IDS.STONE_PEBBLE, qty: 4 }],
+    outputItemId: ITEM_IDS.SHARP_STONE,
+    outputQty: 1,
+  },
+  {
+    id: 'crappy_axhead',
+    category: 'tool_parts',
+    name: 'Crappy Axhead',
+    inputs: [{ itemId: ITEM_IDS.SHARP_STONE, qty: 3 }],
+    outputItemId: ITEM_IDS.CRAPPY_AXHEAD,
+    outputQty: 1,
+  },
+  {
+    id: 'crappy_pickhead',
+    category: 'tool_parts',
+    name: 'Crappy Pickhead',
+    inputs: [{ itemId: ITEM_IDS.SHARP_STONE, qty: 4 }],
+    outputItemId: ITEM_IDS.CRAPPY_PICKHEAD,
+    outputQty: 1,
+  },
+  {
+    id: 'wooden_tool_handle',
+    category: 'tool_parts',
+    name: 'Wooden Tool Handle',
+    inputs: [{ itemId: ITEM_IDS.WOODEN_STICKS, qty: 2 }],
+    outputItemId: ITEM_IDS.WOODEN_TOOL_HANDLE,
+    outputQty: 1,
+  },
+  {
+    id: 'crappy_pickaxe',
+    category: 'tools',
+    name: 'Crappy Pickaxe',
+    inputs: [
+      { itemId: ITEM_IDS.CRAPPY_PICKHEAD, qty: 1 },
+      { itemId: ITEM_IDS.WOODEN_TOOL_HANDLE, qty: 1 },
+    ],
+    outputItemId: ITEM_IDS.CRAPPY_PICKAXE,
+    outputQty: 1,
+  },
+  {
+    id: 'crappy_axe',
+    category: 'tools',
+    name: 'Crappy Axe',
+    inputs: [
+      { itemId: ITEM_IDS.CRAPPY_AXHEAD, qty: 1 },
+      { itemId: ITEM_IDS.WOODEN_TOOL_HANDLE, qty: 1 },
+    ],
+    outputItemId: ITEM_IDS.CRAPPY_AXE,
+    outputQty: 1,
+  },
+];
+
+export function getSortedCraftingRecipes(): {
+  category: CraftingRecipeCategory;
+  label: string;
+  recipes: CraftingStationRecipe[];
+}[] {
+  return CRAFTING_CATEGORY_ORDER.map(({ category, label }) => ({
+    category,
+    label,
+    recipes: CRAFTING_STATION_RECIPES.filter((recipe) => recipe.category === category),
+  }));
+}
+
 export const RETIRED_ITEM_IDS: ReadonlySet<number> = new Set<number>([
   101, // WORLD_LOCK
   102, // SMALL_LOCK

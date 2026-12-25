@@ -529,13 +529,13 @@ export function resolveInventoryItemMeta(
     const crusherFrom = CRUSHER_BY_OUTPUT.get(def.id);
     const furnaceFrom = FURNACE_BY_OUTPUT.get(def.id);
 
-    if (def.id === ITEM_IDS.COAL_FUEL) {
-      roleLabel = 'Refining Fuel';
-      shortSubtitle = 'Powers Stone Furnace smelting recipes';
-      usageBadges.push({ label: 'Fuel for Stone Furnace', tone: 'amber' });
+    if (def.id === ITEM_IDS.COAL) {
+      roleLabel = 'Furnace Fuel';
+      shortSubtitle = 'Designates a fuel source for Furnaces';
+      usageBadges.push({ label: 'Fuel for Furnaces', tone: 'amber' });
       connectedLoop = {
         heading: 'Refining Role',
-        steps: ['Raw Coal Ore', 'Ore Crusher (×2)', 'Powers Stone Furnace'],
+        steps: ['Coal Ore', 'Basic Scavenger World', 'Fuel for Furnaces'],
       };
     } else if (crusherOut && crusherOut.length > 0) {
       const target = getItemDef(crusherOut[0].outputItemId);

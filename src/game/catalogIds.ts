@@ -20,7 +20,7 @@ export type WearableSlot = 'head' | 'face' | 'back' | 'torso' | 'hair' | 'hand' 
 
 export type BackMobilityTrait = 'wings' | 'propulsion_pack';
 
-export type ToolKind = 'fist' | 'wrench' | 'pickaxe' | 'rod' | 'hoe';
+export type ToolKind = 'fist' | 'wrench' | 'pickaxe' | 'axe' | 'rod' | 'hoe';
 
 export type BiomeBranch = 'starter' | 'desert' | 'arctic' | 'cave' | 'tech';
 
@@ -721,5 +721,23 @@ export const ITEM_IDS = {
   MODERN_PARQUET_WALL: 1167,
   MODERN_SAGE_TILE_WALL: 1168,
   MODERN_CONDUIT_WALL: 1169,
+
+  // Scavenger Starter Gathering & Crafting Loop (1225..1240)
+  CRAPPY_AXE: 1225,
+  CRAPPY_PICKAXE: 1226,
+  RAW_TREE: 1227,
+  FOLIAGE: 1228,
+  COAL_ORE: 1229,
+  STONE_PEBBLE: 1230,
+  TREE_LOGS: 1231,
+  COAL: 1232,
+  BASIC_SCAVENGER_SCROLL: 1233,
+  CRAFTING_STATION: 1234,
+  PROCESSED_WOOD: 1235,
+  WOODEN_STICKS: 1236,
+  SHARP_STONE: 1237,
+  CRAPPY_AXHEAD: 1238,
+  CRAPPY_PICKHEAD: 1239,
+  WOODEN_TOOL_HANDLE: 1240,
 } as const;
 

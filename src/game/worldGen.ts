@@ -896,18 +896,18 @@ export function generateMineShaft(shaftName: string, ownerName: string, duration
       const r = rand();
       if (y < 42) {
         // Upper Limestone & Copper / Coal stratum
-        if (r < 0.08) fg[idx] = ITEM_IDS.COAL_VEIN;
+        if (r < 0.08) fg[idx] = ITEM_IDS.COAL_ORE;
         else if (r < 0.16) fg[idx] = ITEM_IDS.COPPER_VEIN;
         else fg[idx] = r < 0.4 ? ITEM_IDS.CAVE_GRAVEL : ITEM_IDS.CAVE_LIMESTONE;
       } else if (y < 86) {
         // Middle Shale & Iron / Copper stratum
-        if (r < 0.06) fg[idx] = ITEM_IDS.COAL_VEIN;
+        if (r < 0.06) fg[idx] = ITEM_IDS.COAL_ORE;
         else if (r < 0.13) fg[idx] = ITEM_IDS.COPPER_VEIN;
         else if (r < 0.23) fg[idx] = ITEM_IDS.IRON_VEIN;
         else fg[idx] = r < 0.55 ? ITEM_IDS.CAVE_SHALE : ITEM_IDS.CAVE_LIMESTONE;
       } else if (y < 122) {
         // Deep Granite stratum
-        if (r < 0.05) fg[idx] = ITEM_IDS.ORE_CHUNK_COAL;
+        if (r < 0.05) fg[idx] = ITEM_IDS.COAL_ORE;
         else if (r < 0.13) fg[idx] = ITEM_IDS.ORE_CHUNK_IRON;
         else if (r < 0.24) fg[idx] = ITEM_IDS.ORE_CHUNK_DIAMOND;
         else fg[idx] = r < 0.65 ? ITEM_IDS.GRANITE : ITEM_IDS.CAVE_SHALE;
