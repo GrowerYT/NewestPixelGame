@@ -2817,6 +2817,13 @@ export class LocalVirtualServer {
         if (typeof p.baitItemId === 'number' && getPondBaitSpec(p.baitItemId)) {
           if (this.consumeInventory(profile, p.baitItemId, 1)) {
             usedBaitId = p.baitItemId;
+            const remaining = profile.inventory.find((s) => s.itemId === p.baitItemId)?.qty ?? 0;
+            if (remaining <= 0 && profile.equipped.bait === p.baitItemId) {
+              delete profile.equipped.bait;
+              if (this.activePlayerPose) {
+                this.activePlayerPose.equipped = { ...profile.equipped };
+              }
+            }
           }
         }
         const qualityScore = Math.max(0, Math.min(1, Number(p.qualityScore ?? 0.5)));

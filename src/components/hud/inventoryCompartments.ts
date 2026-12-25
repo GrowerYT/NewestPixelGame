@@ -10,17 +10,19 @@ import type { GameConfig } from '../../game/config.ts';
 const clampRodHandlingQuality = (v?: number): number => Math.max(1, Math.min(5, Math.round(v ?? 1)));
 const getFishSpeciesProfile = (_id: number, _sys?: unknown): { minWeightGrams: number } | null => null;
 const getIndividualFishGemValue = (_id: number, _w?: number, _v?: number, _sys?: unknown): number => 0;
-const isBaitItem = (_id?: number | null): boolean => false;
-const isFishItem = (_id?: number | null): boolean => false;
+import { isPondFishItemId } from '../../game/pondCatalog.ts';
 import type { InventorySlot } from '../../game/network.ts';
 import type { EquippedWearables } from '../../game/pixelArt.ts';
 import {
   getWardrobeSlotForItem,
+  isBaitOrLureItem,
   isFishingRodItem,
   isStandardBackpackItem,
   isWardrobeItem,
   type WardrobeCategoryKey,
 } from '../../game/rules.ts';
+const isBaitItem = (id?: number | null): boolean => isBaitOrLureItem(id);
+const isFishItem = (id?: number | null): boolean => isPondFishItemId(id ?? 0);
 import {
   getRarityRank,
   resolveInventoryItemMeta,

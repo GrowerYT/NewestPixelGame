@@ -54,9 +54,15 @@ type FishSizeTier = 'tiny' | 'small' | 'normal' | 'large' | 'huge' | 'trophy';
 const FISHING_CAST_MAX_RANGE_TILES = 2;
 function computeAutoFloaterDepth(_a: number, _b: number, _c: number): number { return 1; }
 function getFishVisualScale(_tier?: FishSizeTier | null): number { return 1; }
-function getRodProfile(_itemId: number, _sys?: unknown): { name: string; maxDepth: number } | null { return null; }
 import { isBaitOrLureItem } from './rules.ts';
-import { isPondFishItemId } from './pondCatalog.ts';
+import { getPondRodSpec, isPondFishItemId } from './pondCatalog.ts';
+import { measurePondInfo } from './fluids.ts';
+
+function getRodProfile(itemId: number, _sys?: unknown): { name: string; maxDepth: number; castRangeTiles: number } | null {
+  const spec = getPondRodSpec(itemId);
+  if (!spec) return null;
+  return { name: spec.name, maxDepth: 3, castRangeTiles: spec.castRangeTiles };
+}
 
 function isBaitItem(itemId?: number | null): boolean {
   return isBaitOrLureItem(itemId);
@@ -64,9 +70,37 @@ function isBaitItem(itemId?: number | null): boolean {
 function isFishItem(itemId?: number | null): boolean {
   return isPondFishItemId(itemId ?? 0);
 }
-function isWithinFishingCastRange(_body: unknown, _tx: number, _ty: number, _range: number): boolean { return false; }
-function measureWaterColumnDepth(_world: unknown, _tx: number, _ty: number): { isWaterSurface: boolean; fluidType: number; waterColumnTiles: number; poolDepth: number } {
-  return { isWaterSurface: false, fluidType: 0, waterColumnTiles: 0, poolDepth: 0 };
+function isWithinFishingCastRange(body: PlayerBody, tx: number, ty: number, range: number): boolean {
+  const px = body.x + PLAYER_WIDTH * 0.5;
+  const py = body.y + PLAYER_HEIGHT * 0.5;
+  const cx = (tx + 0.5) * TILE_SIZE;
+  const cy = (ty + 0.5) * TILE_SIZE;
+  const maxDist = range * TILE_SIZE;
+  const dx = cx - px;
+  const dy = cy - py;
+  return dx * dx + dy * dy <= maxDist * maxDist;
+}
+function measureWaterColumnDepth(world: WorldState, tx: number, ty: number): { isWaterSurface: boolean; fluidType: number; waterColumnTiles: number; poolDepth: number } {
+  const w = world.width || 100;
+  const h = world.height || 60;
+  if (tx < 0 || tx >= w || ty < 0 || ty >= h) {
+    return { isWaterSurface: false, fluidType: 0, waterColumnTiles: 0, poolDepth: 0 };
+  }
+  if (world.fg[ty * w + tx] !== ITEM_IDS.POND_WATER) {
+    return { isWaterSurface: false, fluidType: 0, waterColumnTiles: 0, poolDepth: 0 };
+  }
+  const aboveIsWater = ty > 0 && world.fg[(ty - 1) * w + tx] === ITEM_IDS.POND_WATER;
+  if (aboveIsWater) {
+    return { isWaterSurface: false, fluidType: 1, waterColumnTiles: 0, poolDepth: 0 };
+  }
+  const pondInfo = measurePondInfo(world, tx, ty);
+  const poolDepth = pondInfo.tier === 'grotto' ? 3 : pondInfo.tier === 'deep' ? 2 : 1;
+  return {
+    isWaterSurface: true,
+    fluidType: 1,
+    waterColumnTiles: pondInfo.depth,
+    poolDepth,
+  };
 }
 import {
   clampAirJumpsForEquipment,
@@ -1000,6 +1034,7 @@ export class BlockgroveEngine {
 
   public setLocalEquipped(equipped: EquippedWearables) {
     this.localEquipped = equipped;
+    this.selectedBaitItemId = equipped?.bait && isBaitItem(equipped.bait) ? equipped.bait : null;
     clampAirJumpsForEquipment(this.body, equipped?.back);
   }
 
@@ -1441,7 +1476,9 @@ export class BlockgroveEngine {
     const rodId = this.getActiveWornFishingRodId();
     if (!rodId || this.localFishingPhase !== 'IDLE_READY') return [];
     const rodProfile = getRodProfile(rodId);
+    const rodSpec = getPondRodSpec(rodId);
     const rodMaxDepth = rodProfile?.maxDepth ?? 1;
+    const castRange = rodSpec?.castRangeTiles ?? FISHING_CAST_MAX_RANGE_TILES;
     const anchorTx = Math.floor((this.body.x + PLAYER_WIDTH * 0.5) / TILE_SIZE);
     const anchorTy = Math.floor((this.body.y + PLAYER_HEIGHT - 1) / TILE_SIZE);
     const targets: Array<{
@@ -1452,12 +1489,12 @@ export class BlockgroveEngine {
       canCastWithRod: boolean;
     }> = [];
 
-    for (let dy = -FISHING_CAST_MAX_RANGE_TILES; dy <= FISHING_CAST_MAX_RANGE_TILES; dy++) {
-      for (let dx = -FISHING_CAST_MAX_RANGE_TILES; dx <= FISHING_CAST_MAX_RANGE_TILES; dx++) {
+    for (let dy = -castRange; dy <= castRange; dy++) {
+      for (let dx = -castRange; dx <= castRange; dx++) {
         const cx = anchorTx + dx;
         const cy = anchorTy + dy;
         if (!inBoundsWorld(this.world, cx, cy)) continue;
-        if (!isWithinFishingCastRange(this.body, cx, cy, FISHING_CAST_MAX_RANGE_TILES)) continue;
+        if (!isWithinFishingCastRange(this.body, cx, cy, castRange)) continue;
         const scan = measureWaterColumnDepth(this.world, cx, cy);
         if (!scan.isWaterSurface || scan.fluidType !== 1 || scan.waterColumnTiles <= 0) continue;
         targets.push({

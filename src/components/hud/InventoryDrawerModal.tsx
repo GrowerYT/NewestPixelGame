@@ -27,8 +27,7 @@ const getFishSizeBadgeSpec = (_tier?: unknown): { label: string; badgeClass: str
 const getFishSpeciesProfile = (_id: number, _sys?: unknown): { minWeightGrams: number } | null => null;
 const getFishVisualScale = (_tier?: unknown): number => 1;
 const getIndividualFishGemValue = (_id: number, _w?: number, _v?: number, _sys?: unknown): number => 0;
-const isBaitItem = (_id?: number | null): boolean => false;
-const isFishItem = (_id?: number | null): boolean => false;
+import { isPondFishItemId } from '../../game/pondCatalog.ts';
 import { formatHudNumber } from '../../game/format.ts';
 import type { InventorySlot, UserRole } from '../../game/network.ts';
 import { getItemIconUrl, type EquippedWearables } from '../../game/pixelArt.ts';
@@ -36,6 +35,7 @@ import {
   countStandardBackpackSlots,
   countWardrobeSlots,
   getWardrobeSlotForItem,
+  isBaitOrLureItem,
   isFishingRodItem,
   isStandardBackpackItem,
   isWardrobeItem,
@@ -43,6 +43,8 @@ import {
   WARDROBE_EQUIP_CATEGORIES,
   type WardrobeCategoryKey,
 } from '../../game/rules.ts';
+const isBaitItem = (id?: number | null): boolean => isBaitOrLureItem(id);
+const isFishItem = (id?: number | null): boolean => isPondFishItemId(id ?? 0);
 type AdminActionPayload = {
   action: string;
   inventoryLayer?: 'backpack' | 'wardrobe' | 'all';
@@ -921,12 +923,10 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
       }
 
       if (tapRes.intent === 'quick_action') {
-        if (isBait && rodEquippedInHand) {
-          onEquipWearable(slot.itemId);
-        } else if (def.category === 'consumable' && !isBait && !isShifterOrbItem(def.id)) {
+        if (def.category === 'consumable' && !isBait && !isShifterOrbItem(def.id)) {
           onUseConsumable(def.id);
           onClose();
-        } else if (!isWearableHandTool(slot.itemId)) {
+        } else if (!isBait && !isWearableHandTool(slot.itemId)) {
           assignBackpackSlotToHotbar(slot.itemId);
         }
       }

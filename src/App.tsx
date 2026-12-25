@@ -209,7 +209,6 @@ export function App() {
   const [contextAction, setContextAction] = useState<SmartContextAction | null>(null);
   const [vaultboxPlacementActive, setVaultboxPlacementActive] = useState(false);
   const [matteragenRelocateActive, setMatteragenRelocateActive] = useState(false);
-  const [selectedBaitItemId, setSelectedBaitItemId] = useState<number | null>(null);
   const [pondCatchCard, setPondCatchCard] = useState<PondCatchCardData | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -248,6 +247,14 @@ export function App() {
   const fpsHzDisplayRef = useRef<HTMLSpanElement | null>(null);
   const devPanelOpenRef = useRef<boolean>(devPanelOpen);
   devPanelOpenRef.current = devPanelOpen;
+  const activeFishingCastRef = useRef<{
+    tx: number;
+    ty: number;
+    rodItemId: number;
+    baitItemId: number;
+    inHotspot: boolean;
+    biteTimerId: number | null;
+  } | null>(null);
 
   const showToast = useCallback((text: string, durationMs = 2800) => {
     setToastMessage(text);
@@ -482,11 +489,16 @@ export function App() {
         }
       },
       onCastFishing: (tx, ty, rodItemId, baitItemId) => {
-        const pid = profile?.id ?? 'player';
+        const curProfile = profileRef.current;
+        const pid = curProfile?.id ?? 'player';
+        if (activeFishingCastRef.current?.biteTimerId != null) {
+          window.clearTimeout(activeFishingCastRef.current.biteTimerId);
+        }
+        const inHotspot = Math.random() < 0.25;
         engine.setLocalFishingPhase('WAITING');
         engine.setFishingCast({
           playerId: pid,
-          playerName: profile?.username ?? 'Player',
+          playerName: curProfile?.username ?? 'Player',
           bobberTx: tx,
           bobberTy: ty,
           fluidType: 1,
@@ -502,54 +514,49 @@ export function App() {
           bobberOffset: 0,
           fightPattern: 'smooth' as any,
         });
-        socketRef.current?.send({
-          type: 'tile_action',
-          kind: 'pond_fish_catch',
-          tx,
-          ty,
-          payload: {
-            rodItemId,
-            baitItemId,
-            inHotspot: Math.random() < 0.25,
-            qualityScore: 1.0,
-            isPerfect: true,
-          },
-        });
-        setTimeout(() => {
+        const biteTimerId = window.setTimeout(() => {
+          if (!activeFishingCastRef.current) return;
+          activeFishingCastRef.current.biteTimerId = null;
           engine.setLocalFishingPhase('STRIKE_WINDOW');
           engine.markFishingBite(pid);
         }, 1500 + Math.random() * 800);
+        activeFishingCastRef.current = {
+          tx,
+          ty,
+          rodItemId,
+          baitItemId,
+          inHotspot,
+          biteTimerId,
+        };
       },
       onFishingActionPress: () => {
-        const pid = profile?.id ?? 'player';
+        const cast = activeFishingCastRef.current;
+        if (!cast) return;
+        if (cast.biteTimerId != null) {
+          window.clearTimeout(cast.biteTimerId);
+        }
+        activeFishingCastRef.current = null;
         engine.setLocalFishingPhase('REELING');
-        setTimeout(() => {
-          engine.triggerFishingCatchReveal({
-            playerId: pid,
-            itemId: 1318,
-            sizeTier: 'medium' as any,
-            onHandoff: (screenX, screenY) => {
-              setPondCatchCard({
-                fishItemId: 1318,
-                fishName: 'Sunleaf Minnow',
-                weightGrams: 320,
-                sizeTier: 'medium',
-                anglerXpGained: 45,
-                anglerMasteryLevel: 1,
-                anglerMasteryXp: 45,
-                isNewSpecies: false,
-                isNewRecord: false,
-                bonusCatalystGranted: false,
-                isPerfect: true,
-                screenX,
-                screenY,
-              });
-            },
-          });
-        }, 800);
+        socketRef.current?.send({
+          type: 'tile_action',
+          kind: 'pond_fish_catch',
+          tx: cast.tx,
+          ty: cast.ty,
+          payload: {
+            rodItemId: cast.rodItemId,
+            baitItemId: cast.baitItemId,
+            inHotspot: cast.inHotspot,
+            qualityScore: 0.9,
+            isPerfect: true,
+          },
+        });
       },
       onFishingEarlyCancel: () => {
-        const pid = profile?.id ?? 'player';
+        if (activeFishingCastRef.current?.biteTimerId != null) {
+          window.clearTimeout(activeFishingCastRef.current.biteTimerId);
+        }
+        activeFishingCastRef.current = null;
+        const pid = profileRef.current?.id ?? 'player';
         engine.removeFishingCast(pid);
         showToast('Fishing cancelled.');
       },
@@ -1280,8 +1287,6 @@ export function App() {
             vaultboxPlacementActive={vaultboxPlacementActive}
             matteragenRelocateActive={matteragenRelocateActive}
             wateringCanCharges={profile.wateringCanCharges ?? 0}
-            selectedBaitItemId={selectedBaitItemId}
-            onSelectPondBait={setSelectedBaitItemId}
 
             currentWorld={currentWorld}
             playerCount={1}

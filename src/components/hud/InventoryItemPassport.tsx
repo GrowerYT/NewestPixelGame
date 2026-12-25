@@ -4,8 +4,10 @@ import { getItemDef, isShifterOrbItem } from '../../game/catalog.ts';
 import type { GameConfig } from '../../game/config.ts';
 const getFishSizeBadgeSpec = (_tier?: unknown): { label: string; badgeClass: string } | null => null;
 const getFishVisualScale = (_tier?: unknown): number => 1;
-const isBaitItem = (_id?: number | null): boolean => false;
-const isFishItem = (_id?: number | null): boolean => false;
+import { isPondFishItemId } from '../../game/pondCatalog.ts';
+import { isBaitOrLureItem } from '../../game/rules.ts';
+const isBaitItem = (id?: number | null): boolean => isBaitOrLureItem(id);
+const isFishItem = (id?: number | null): boolean => isPondFishItemId(id ?? 0);
 import { formatHudNumber } from '../../game/format.ts';
 import type { InventorySlot, UserRole } from '../../game/network.ts';
 import { getItemIconUrl } from '../../game/pixelArt.ts';
@@ -80,9 +82,7 @@ export const InventoryItemPassport: React.FC<InventoryItemPassportProps> = ({
       !isShifterOrbItem(activeSelectedDef.id)
   );
   const showEquipBtn = Boolean(
-    activeSelectedSlot &&
-      ((invView === 'wardrobe' && activeWardrobeCat) ||
-        (invView === 'backpack' && isBaitItem(activeSelectedSlot.itemId) && rodEquippedInHand))
+    activeSelectedSlot && invView === 'wardrobe' && activeWardrobeCat
   );
   const showAssignHotbarBtn = Boolean(
     invView === 'backpack' &&

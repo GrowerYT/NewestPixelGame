@@ -2030,45 +2030,6 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Rod Bait Selector Pill */}
-      {isPondRodItemId(selectedItemId) && mode === 'playing' && (
-        <div
-          data-testid="rod-bait-pill"
-          className="pointer-events-auto fixed bottom-24 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-sky-400/45 bg-[#061529]/92 px-2.5 py-1.5 shadow-xl"
-        >
-          <button
-            type="button"
-            onClick={() => onSelectPondBait?.(null)}
-            className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
-              selectedBaitItemId === null
-                ? 'bg-sky-500/30 text-white border border-sky-300/60'
-                : 'text-sky-200/70 hover:text-white'
-            }`}
-          >
-            No Bait
-          </button>
-          {POND_BAIT_SPECS.map((b) => {
-            const qty = inventory.find((s) => s.itemId === b.itemId)?.qty ?? 0;
-            if (qty <= 0) return null;
-            const active = selectedBaitItemId === b.itemId;
-            return (
-              <button
-                key={b.itemId}
-                type="button"
-                onClick={() => onSelectPondBait?.(active ? null : b.itemId)}
-                className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
-                  active
-                    ? 'bg-emerald-500/30 text-emerald-100 border border-emerald-300/60'
-                    : 'bg-slate-900/60 text-sky-200/85 hover:text-white border border-white/10'
-                }`}
-              >
-                {b.shortLabel} ×{qty}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* Compact Leap-Apex Catch Card */}
       {pondCatchCard && onDismissPondCatchCard && (
         <FishingCatchCard data={pondCatchCard} onDismiss={onDismissPondCatchCard} />

@@ -21,22 +21,32 @@ import {
 import type { GameConfig } from '../../game/config.ts';
 const clampRodHandlingQuality = (v?: number): number => Math.max(1, Math.min(5, Math.round(v ?? 1)));
 const formatFishWeight = (_g?: number): string => '';
-const getBaitProfile = (_id: number, _sys?: unknown): { intendedDepth: number; bigFishMagnet: number; exoticFilter: number } | null => null;
+import { getPondBaitSpec, isPondFishItemId } from '../../game/pondCatalog.ts';
+const getBaitProfile = (id: number, _sys?: unknown): { intendedDepth: number; bigFishMagnet: number; exoticFilter: number } | null => {
+  const spec = getPondBaitSpec(id);
+  if (!spec) return null;
+  return {
+    intendedDepth: 1,
+    bigFishMagnet: spec.weightBonusPct / 100,
+    exoticFilter: spec.rareTierBonusPct / 100,
+  };
+};
 const getFishSpeciesProfile = (_id: number, _sys?: unknown): { minWeightGrams: number; depth: number } | null => null;
 const getIndividualFishGemValue = (_id: number, _w?: number, _v?: number, _sys?: unknown): number => 0;
 const getRodProfile = (_id: number, _sys?: unknown): { maxDepth: number } | null => null;
 const handlingQualityLevelToTier = (lv: number): number => lv;
-const isBaitItem = (_id?: number | null): boolean => false;
-const isFishItem = (_id?: number | null): boolean => false;
 const ROD_HANDLING_TIER_LABELS: Record<number, string> = { 1: 'Standard', 2: 'Tuned', 3: 'Refined', 4: 'Master', 5: 'Mythic' };
 import { formatHudNumber } from '../../game/format.ts';
 import type { InventorySlot } from '../../game/network.ts';
 import {
   getWardrobeSlotForItem,
+  isBaitOrLureItem,
   isFishingRodItem,
   isWearableHandTool,
   type WardrobeCategoryKey,
 } from '../../game/rules.ts';
+const isBaitItem = (id?: number | null): boolean => isBaitOrLureItem(id);
+const isFishItem = (id?: number | null): boolean => isPondFishItemId(id ?? 0);
 
 function normalizeSocket(
   slot: ReturnType<typeof getWardrobeSlotForItem>
