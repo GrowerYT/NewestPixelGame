@@ -122,8 +122,17 @@ import {
   type FrameMetrics,
 } from './motionSmoothing.ts';
 import {
-  CRACK_STAGE_COUNT,
+  HIT_FLASH_DURATION_MS,
+  computeCrackStage,
+  computeCrackTransform,
   getCrackOverlay,
+  getMaskedCrackOverlay,
+  getMaskedHitFlashCanvas,
+  resolveCrackMaterial,
+  type CrackMaterial,
+  type CrackTransform,
+} from './crackTextures.ts';
+import {
   getPixobyteDigichangeSprite,
   getRiftTerminalSprite,
   getTileSprite,
@@ -305,6 +314,13 @@ interface TileCrackVisual {
   hits: number;
   maxHits: number;
   expiresAt: number;
+  /** Item being damaged (fg, plant seed, or bg) — orientation re-locks if it changes */
+  targetId: number;
+  material: CrackMaterial;
+  /** Orientation locked on the first hit so fractures grow in place */
+  transform: CrackTransform;
+  /** Sprite whose silhouette clips the crack; null for animated plants (unmasked) */
+  maskItemId: number | null;
 }
 
 export interface TileInspectInfo {
@@ -2349,7 +2365,6 @@ export class BlockgroveEngine {
 
   public applyTileDamaged(tx: number, ty: number, hits: number, maxHits: number) {
     const key = `${tx},${ty}`;
-    this.cracks.set(key, { hits, maxHits, expiresAt: performance.now() + 4000 });
     const idx = tileIndexIn(this.world, tx, ty);
     const fgId = this.world.fg[idx];
     const plant = this.world.plants[key];
@@ -2367,6 +2382,19 @@ export class BlockgroveEngine {
     const pCy = this.body.y + PLAYER_HEIGHT * 0.5;
     const dirX = cxWorld >= pCx ? 1 : -1;
     const dirY = cyWorld >= pCy ? 1 : -1;
+
+    // Lock material + orientation on the first hit so the fracture grows in place.
+    const existingCrack = this.cracks.get(key);
+    const locked = existingCrack && existingCrack.targetId === targetId ? existingCrack : null;
+    this.cracks.set(key, {
+      hits,
+      maxHits,
+      expiresAt: performance.now() + 4000,
+      targetId,
+      material: locked ? locked.material : resolveCrackMaterial(targetId),
+      transform: locked ? locked.transform : computeCrackTransform(tx, ty, dirX, dirY),
+      maskItemId: fgId !== ITEM_IDS.AIR ? fgId : plant ? null : bgId,
+    });
 
     this.tileAnims.set(key, {
       kind: 'hit',
@@ -4583,11 +4611,26 @@ export class BlockgroveEngine {
         sx += anim.dirX * kick;
         sy += anim.dirY * kick;
       }
-      const stage = Math.max(
-        1,
-        Math.min(CRACK_STAGE_COUNT, Math.ceil((crack.hits / Math.max(1, crack.maxHits)) * CRACK_STAGE_COUNT))
-      );
-      ctx.drawImage(getCrackOverlay(stage), sx, sy, TILE_SIZE, TILE_SIZE);
+      const stage = computeCrackStage(crack.hits, crack.maxHits);
+      const maskSprite =
+        crack.maskItemId !== null && crack.maskItemId !== ITEM_IDS.AIR
+          ? getTileSprite(crack.maskItemId)
+          : null;
+      const overlay = maskSprite
+        ? getMaskedCrackOverlay(maskSprite, stage, crack.material, crack.transform)
+        : getCrackOverlay(stage, crack.material, crack.transform);
+      ctx.drawImage(overlay, sx, sy, TILE_SIZE, TILE_SIZE);
+
+      // Crisp silhouette hit-flash that fades out over the first 90ms of each strike
+      if (maskSprite && anim && anim.kind === 'hit') {
+        const elapsed = nowMs - anim.startedAt;
+        if (elapsed >= 0 && elapsed < HIT_FLASH_DURATION_MS) {
+          const prevAlpha = ctx.globalAlpha;
+          ctx.globalAlpha = prevAlpha * (1 - elapsed / HIT_FLASH_DURATION_MS);
+          ctx.drawImage(getMaskedHitFlashCanvas(maskSprite), sx, sy, TILE_SIZE, TILE_SIZE);
+          ctx.globalAlpha = prevAlpha;
+        }
+      }
     }
 
     const queuedEntityTags: Array<{ name: string; screenX: number; screenY: number }> = [];
