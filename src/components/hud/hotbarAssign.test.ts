@@ -11,9 +11,9 @@ import {
 } from './hotbarAssign.ts';
 
 const ITEM_A = ITEM_IDS.BOUNCE_PAD;
-const ITEM_B = ITEM_IDS.STONE_FURNACE;
-const ITEM_C = ITEM_IDS.ORE_CRUSHER;
-const ITEM_D = ITEM_IDS.VENDING_MACHINE;
+const ITEM_B = ITEM_IDS.WATER_SOURCE;
+const ITEM_C = ITEM_IDS.ACID_SOURCE;
+const ITEM_D = ITEM_IDS.OCEAN_WATER;
 
 test('isHotbarAssignableItem allows backpack items and rejects tools, wearables, and reserved IDs', () => {
   assert.equal(isHotbarAssignableItem(ITEM_A), true);
@@ -23,9 +23,9 @@ test('isHotbarAssignableItem allows backpack items and rejects tools, wearables,
   assert.equal(isHotbarAssignableItem(ITEM_IDS.AIR), false);
   assert.equal(isHotbarAssignableItem(ITEM_IDS.FIST), false);
   assert.equal(isHotbarAssignableItem(ITEM_IDS.WRENCH), false);
-  assert.equal(isHotbarAssignableItem(ITEM_IDS.WEAR_SWORD_DIVINE), false);
-  assert.equal(isHotbarAssignableItem(ITEM_IDS.WEAR_COPPER_GREATHELM), false);
-  assert.equal(isHotbarAssignableItem(ITEM_IDS.IRON_PICKAXE), false);
+  assert.equal(isHotbarAssignableItem(ITEM_IDS.WEAR_GOLD_CROWN), false);
+  assert.equal(isHotbarAssignableItem(ITEM_IDS.WEAR_SWORD_COPPER), false);
+  assert.equal(isHotbarAssignableItem(ITEM_IDS.FARMING_HOE), false);
   assert.equal(isHotbarAssignableItem(999999), false);
 });
 

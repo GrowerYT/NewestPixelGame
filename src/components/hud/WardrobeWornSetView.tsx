@@ -24,6 +24,10 @@ import {
 } from '../../game/rules.ts';
 import { subscribeTextureUpdates } from '../../game/textureOverrides.ts';
 import { resolveSlotTapIntent, type SlotTapRecord } from './inventoryCompartments.ts';
+import {
+  InternalFoggyGlassContainer,
+  WARDROBE_FOGGY_GLASS_WALLPAPER_DATA_URI,
+} from './inventoryWallpaperTextures.tsx';
 
 export interface WardrobeWornSetViewProps {
   equipped: EquippedWearables;
@@ -272,13 +276,14 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
   );
 
   return (
-    <div
-      data-testid="wardrobe-worn-set"
-      className={`hud-subpanel ${compact ? 'p-2 gap-1.5' : 'p-2.5 gap-2'} flex flex-col`}
+    <InternalFoggyGlassContainer
+      theme="cyan"
+      testId="wardrobe-worn-set"
+      className={`${compact ? 'p-2 gap-1.5' : 'p-2.5 gap-2'} flex flex-col`}
     >
       <div className="flex items-center justify-between gap-2 px-0.5 flex-wrap">
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-pixel uppercase tracking-wider text-[#7dd3fc]">
+          <span className="text-[10px] font-pixel uppercase tracking-wider text-[#7dd3fc] ui-text-shadow">
             Worn Loadout
           </span>
           {!compact && (
@@ -298,7 +303,7 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
       <div
         className={`flex flex-row items-stretch ${compact ? 'gap-1.5' : 'gap-2'}`}
       >
-        {/* Live Player Worn Set Preview with Aether Pedestal Backdrop */}
+        {/* Live Player Worn Set Preview with Aether Pedestal Backdrop & Polished Glass */}
         <div
           data-testid="wardrobe-avatar-preview"
           className={`relative ${
@@ -307,8 +312,27 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
               : isPortrait
                 ? 'w-[84px]'
                 : 'w-[98px]'
-          } shrink-0 rounded-[9px] border-2 border-[#2c537e] bg-gradient-to-b from-[#0a1c36] via-[#071428] to-[#040a16] flex items-center justify-center overflow-hidden shadow-[inset_0_2px_10px_rgba(56,189,248,0.16)]`}
+          } shrink-0 rounded-[9px] border-2 border-[#38bdf8]/60 bg-gradient-to-b from-[#0a203f] via-[#06172d] to-[#030a16] flex items-center justify-center overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_16px_rgba(0,0,0,0.6)]`}
         >
+          {/* Custom Pixelart Wallpaper stipples on avatar preview */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pixelated opacity-35 mix-blend-overlay pointer-events-none"
+            style={{
+              backgroundImage: `url("${WARDROBE_FOGGY_GLASS_WALLPAPER_DATA_URI}")`,
+              backgroundRepeat: 'repeat',
+              backgroundSize: '32px 32px',
+            }}
+          />
+          {/* Smoothly Polished Glass Specular Sheen Beam */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none opacity-60"
+            style={{
+              background:
+                'linear-gradient(135deg, transparent 20%, rgba(255, 255, 255, 0.05) 38%, rgba(254, 240, 138, 0.12) 48%, transparent 65%)',
+            }}
+          />
           <svg
             viewBox="0 0 44 48"
             className="pointer-events-none absolute inset-0 w-full h-full pixelated opacity-70"
@@ -467,6 +491,6 @@ export const WardrobeWornSetView: React.FC<WardrobeWornSetViewProps> = ({
           })}
         </div>
       </div>
-    </div>
+    </InternalFoggyGlassContainer>
   );
 };

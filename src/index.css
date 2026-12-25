@@ -207,22 +207,25 @@
 .pixel-box,
 .pixel-wood-box,
 .alteria-login-box,
-.bytomerge-terminal-box {
-  background-color: #081226;
+.bytomerge-terminal-box,
+.alteria-glass-panel,
+.alteria-foggy-glass-shell {
+  background-color: #07152d;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='24' height='1' fill='%231e3a66' fill-opacity='0.14'/%3E%3Crect x='0' y='12' width='24' height='1' fill='%23040914' fill-opacity='0.28'/%3E%3Crect x='0' y='0' width='1' height='1' fill='%237dd3fc' fill-opacity='0.18'/%3E%3Crect x='12' y='12' width='1' height='1' fill='%2338bdf8' fill-opacity='0.14'/%3E%3Crect x='6' y='18' width='1' height='1' fill='%23f5b942' fill-opacity='0.09'/%3E%3Crect x='18' y='6' width='1' height='1' fill='%23bae6fd' fill-opacity='0.08'/%3E%3C/svg%3E"),
-    radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.16), transparent 48%),
-    linear-gradient(180deg, rgba(13, 25, 50, 0.96) 0%, rgba(7, 15, 32, 0.98) 100%);
-  border: 2px solid var(--alteria-border);
+    linear-gradient(125deg, transparent 20%, rgba(255, 255, 255, 0.05) 36%, rgba(186, 230, 253, 0.1) 45%, rgba(255, 255, 255, 0.05) 54%, transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='32' height='1' fill='%2338bdf8' fill-opacity='0.05'/%3E%3Crect x='0' y='16' width='32' height='1' fill='%23020714' fill-opacity='0.22'/%3E%3Crect x='16' y='0' width='1' height='32' fill='%2338bdf8' fill-opacity='0.03'/%3E%3Crect x='1' y='1' width='2' height='1' fill='%23bae6fd' fill-opacity='0.25'/%3E%3Crect x='1' y='2' width='1' height='1' fill='%237dd3fc' fill-opacity='0.2'/%3E%3Crect x='29' y='1' width='2' height='1' fill='%23bae6fd' fill-opacity='0.25'/%3E%3Crect x='15' y='8' width='2' height='2' fill='%2338bdf8' fill-opacity='0.12'/%3E%3Crect x='12' y='11' width='2' height='2' fill='%230ea5e9' fill-opacity='0.08'/%3E%3Crect x='18' y='11' width='2' height='2' fill='%230ea5e9' fill-opacity='0.08'/%3E%3Crect x='9' y='14' width='2' height='2' fill='%2338bdf8' fill-opacity='0.1'/%3E%3Crect x='21' y='14' width='2' height='2' fill='%2338bdf8' fill-opacity='0.1'/%3E%3Crect x='7' y='15' width='2' height='2' fill='%237dd3fc' fill-opacity='0.14'/%3E%3Crect x='23' y='15' width='2' height='2' fill='%237dd3fc' fill-opacity='0.14'/%3E%3Crect x='15' y='15' width='2' height='2' fill='%23e0f2fe' fill-opacity='0.22'/%3E%3Crect x='5' y='7' width='1' height='1' fill='%2367e8f9' fill-opacity='0.1'/%3E%3Crect x='26' y='6' width='1' height='1' fill='%2367e8f9' fill-opacity='0.1'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(56, 189, 248, 0.05) 35%, transparent 60%),
+    linear-gradient(180deg, rgba(14, 32, 64, 0.96) 0%, rgba(6, 15, 32, 0.98) 100%);
+  border: 2px solid #38bdf8;
   border-radius: 12px;
   color: var(--alteria-fg);
   box-shadow:
-    inset 0 2px 0 rgba(186, 230, 253, 0.24),
-    inset 0 -3px 0 rgba(3, 7, 16, 0.84),
-    inset 2px 0 0 rgba(125, 211, 252, 0.14),
-    inset -2px 0 0 rgba(4, 9, 20, 0.65),
-    0 12px 30px rgba(2, 6, 18, 0.72),
-    0 0 0 1px rgba(4, 10, 22, 0.9);
+    inset 0 1px 0 rgba(224, 242, 254, 0.38),
+    inset 0 -3px 0 rgba(2, 6, 16, 0.9),
+    inset 2px 0 0 rgba(125, 211, 252, 0.18),
+    inset -2px 0 0 rgba(3, 8, 20, 0.7),
+    0 16px 36px rgba(2, 6, 18, 0.8),
+    0 0 16px rgba(56, 189, 248, 0.25);
   animation: hudWindowQuickIn 0.14s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -231,17 +234,17 @@
 .pixel-wood-header,
 .bytomerge-terminal-header,
 .alteria-header-weave {
-  background-color: #102042;
+  background-color: #0e2448;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='16' height='1' fill='%237dd3fc' fill-opacity='0.06'/%3E%3Crect x='0' y='8' width='16' height='1' fill='%23020612' fill-opacity='0.18'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23bae6fd' fill-opacity='0.09'/%3E%3Crect x='10' y='12' width='1' height='1' fill='%2338bdf8' fill-opacity='0.08'/%3E%3C/svg%3E"),
-    linear-gradient(180deg, rgba(24, 44, 82, 0.97) 0%, rgba(12, 24, 50, 0.97) 100%);
-  border-bottom: 2px solid var(--alteria-border);
+    linear-gradient(135deg, rgba(255, 255, 255, 0.09) 0%, rgba(56, 189, 248, 0.06) 40%, transparent 65%),
+    linear-gradient(180deg, rgba(20, 48, 92, 0.98) 0%, rgba(10, 26, 54, 0.98) 100%);
+  border-bottom: 2px solid #38bdf8;
   border-top-left-radius: 10px;
   border-top-right-radius: 10px;
   color: var(--alteria-fg);
   box-shadow:
-    inset 0 1px 0 rgba(210, 238, 255, 0.3),
-    inset 0 -1px 0 rgba(4, 9, 20, 0.65);
+    inset 0 1px 0 rgba(224, 242, 254, 0.42),
+    inset 0 -1px 0 rgba(3, 8, 20, 0.75);
 }
 
 .alteria-header-weave--gold {
@@ -338,16 +341,17 @@
 }
 
 .alteria-hotbar-tray {
-  background-color: #081326;
+  background-color: #07162e;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='20' height='1' fill='%237dd3fc' fill-opacity='0.14'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23f5b942' fill-opacity='0.22'/%3E%3Crect x='10' y='10' width='1' height='1' fill='%2338bdf8' fill-opacity='0.12'/%3E%3C/svg%3E"),
-    linear-gradient(180deg, rgba(16, 30, 58, 0.96) 0%, rgba(7, 14, 30, 0.98) 100%);
-  border: 2px solid #3c6c9e;
-  border-radius: 10px;
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(56, 189, 248, 0.06) 40%, transparent 60%),
+    linear-gradient(180deg, rgba(14, 34, 68, 0.96) 0%, rgba(6, 16, 36, 0.98) 100%);
+  border: 2px solid #38bdf8;
+  border-radius: 12px;
   box-shadow:
-    inset 0 2px 0 rgba(210, 238, 255, 0.22),
-    inset 0 -3px 0 rgba(3, 7, 16, 0.88),
-    0 10px 24px rgba(2, 6, 18, 0.76);
+    inset 0 1px 0 rgba(224, 242, 254, 0.38),
+    inset 0 -3px 0 rgba(2, 6, 16, 0.9),
+    0 8px 24px rgba(2, 6, 18, 0.8),
+    0 0 16px rgba(56, 189, 248, 0.28);
 }
 
 .alteria-qty-tag {
@@ -443,14 +447,15 @@
 .bytomerge-brick-pill {
   background-color: #060e20;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Crect x='2' y='2' width='1' height='1' fill='%237dd3fc' fill-opacity='0.1'/%3E%3Crect x='10' y='10' width='1' height='1' fill='%2338bdf8' fill-opacity='0.08'/%3E%3C/svg%3E"),
-    linear-gradient(180deg, rgba(6, 13, 28, 0.9) 0%, rgba(5, 10, 22, 0.94) 100%);
-  border: 1.5px solid var(--alteria-border-subtle);
+    linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(56, 189, 248, 0.04) 40%, transparent 60%),
+    linear-gradient(180deg, rgba(8, 20, 42, 0.94) 0%, rgba(5, 12, 26, 0.96) 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
   border-radius: 9px;
   color: var(--alteria-fg);
   box-shadow:
-    inset 0 1px 0 rgba(186, 230, 253, 0.12),
-    inset 0 2px 6px rgba(2, 6, 18, 0.55);
+    inset 0 1px 0 rgba(224, 242, 254, 0.28),
+    inset 0 -1px 0 rgba(2, 6, 16, 0.8),
+    0 4px 12px rgba(2, 6, 18, 0.45);
 }
 
 .pixel-slot {

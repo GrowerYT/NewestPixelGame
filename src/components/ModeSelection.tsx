@@ -175,32 +175,13 @@ export const ModeSelection: React.FC<ModeSelectionProps> = ({
         </div>
       )}
 
-      {/* Default Open Landing Surface: Overview Page (Borderless Default Top Bar, No Gem Indicator, No Dev Tools, No Bottom/Left Nav) */}
+      {/* Default Open Landing Surface: Overview Page (Borderless Default Top Bar, Game Name Title Only, No Currencies, No Dev Tools, No Bottom/Left Nav) */}
       <header className="relative z-10 shrink-0 h-13 px-3 sm:px-5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <AlteriaCrestEmblem sizeClass="w-6 h-6" accent="cyan" />
-          <span className="font-pixel text-xs sm:text-sm text-[#f0f9ff] truncate ui-text-shadow">
+          <h1 className="font-pixel text-xs sm:text-sm md:text-base text-[#f0f9ff] tracking-wide truncate ui-text-shadow">
             {APP_NAME}
-          </span>
-          <span className="hidden sm:inline-block font-mono-num text-[10px] font-bold text-[#7dd3fc]/80">
-            {APP_VERSION}
-          </span>
-        </div>
-
-        {/* Minimal Borderless Secondary Currencies Only (No Gem Indicator, No In-World Dev Tools Button) */}
-        <div className="flex items-center gap-3 font-mono-num text-xs font-bold shrink-0">
-          {alterbits > 0 && (
-            <span className="inline-flex items-center gap-1 text-[#7dd3fc] ui-text-shadow">
-              <AnimatedCurrencyValue value={alterbits} />
-              <DigiBitsIcon className="w-3.5 h-3.5 shrink-0" />
-            </span>
-          )}
-          {pixobytes > 0 && (
-            <span className="inline-flex items-center gap-1 text-[#c4b5fd] ui-text-shadow">
-              <AnimatedCurrencyValue value={pixobytes} />
-              <PixobyteIcon size={14} className="shrink-0" />
-            </span>
-          )}
+          </h1>
         </div>
       </header>
 

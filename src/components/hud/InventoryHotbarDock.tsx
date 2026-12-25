@@ -107,11 +107,11 @@ export const InventoryHotbarDock: React.FC<InventoryHotbarDockProps> = ({
                 isSheet
                   ? 'min-h-[54px] px-2 py-1.5 flex-row justify-start gap-2'
                   : `min-h-[42px] ${isPortrait ? 'h-[42px]' : 'h-[44px]'} justify-center`
-              } w-full rounded-[6px] border flex items-center cursor-pointer transition-colors select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
+              } w-full rounded-[7px] border-2 flex items-center cursor-pointer transition-all select-none overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
                 holdsSelected
                   ? 'alteria-slot-equipped'
                   : isTarget
-                    ? 'alteria-slot-active-cyan'
+                    ? 'alteria-slot-active-cyan ring-2 ring-[#38bdf8]/80'
                     : willDirectAssign
                       ? 'alteria-subcard-textured hover:border-[#38bdf8]'
                       : 'alteria-empty-slot hover:border-[#38bdf8]/80'

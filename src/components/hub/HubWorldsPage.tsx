@@ -87,7 +87,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
   if (!world) {
     return (
       <div className="flex-1 min-h-0 flex flex-col justify-center gap-3 p-4 max-w-2xl mx-auto w-full">
-        <div className="rounded-[12px] bg-[#061128]/85 px-5 py-4 text-center text-xs text-[#96b7d8]">
+        <div className="rounded-[12px] border-2 border-[#38bdf8]/40 bg-gradient-to-b from-[#0b2447]/95 via-[#06162e]/98 to-[#030917]/98 px-5 py-4 text-center text-xs text-[#96b7d8] shadow-[0_8px_32px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.2)]">
           Loading world...
         </div>
         {selectorGrid}
@@ -138,24 +138,28 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
       } overflow-y-auto no-scrollbar`}
     >
       {/* Compact Visual Homeworld Spotlight */}
-      <section className="alteria-window relative overflow-hidden">
+      <section className="alteria-window relative overflow-hidden rounded-[14px] border-2 border-[#38bdf8]/50 bg-gradient-to-b from-[#0b2447]/95 via-[#06162e]/98 to-[#030917]/98 shadow-[0_8px_32px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.22)]">
         <PixelCornerRivets accent="cyan" />
+        {/* Subtle Specular Glass Sheen Top Layer */}
+        <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-[#7dd3fc]/60 to-transparent pointer-events-none" />
+        <div className="absolute top-1 left-2 right-2 h-[22px] bg-gradient-to-b from-white/[0.05] to-transparent pointer-events-none rounded-t-[12px]" />
+
         <div
           className={`${
-            compactLandscape ? 'p-2.5 gap-2' : 'p-3.5 sm:p-4 gap-3'
-          } flex flex-col`}
+            compactLandscape ? 'p-2.5 gap-2.5' : 'p-3.5 sm:p-4 gap-3.5'
+          } flex flex-col relative z-10`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="alteria-subcard-textured w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-11 h-11 sm:w-13 sm:h-13 rounded-[10px] border-2 border-[#f5b942]/60 bg-gradient-to-b from-[#1e293b]/90 to-[#09152b]/95 flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_0_14px_rgba(245,185,66,0.25)]">
                 <AlteriaCrestEmblem sizeClass="w-7 h-7 sm:w-8 sm:h-8" accent="gold" />
               </div>
               <div className="min-w-0 flex-1">
                 {!editingName ? (
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
                     <h2
                       data-testid="hub-world-name"
-                      className="font-pixel text-base sm:text-lg text-[#f8fafc] truncate"
+                      className="font-pixel text-base sm:text-xl text-[#f8fafc] tracking-wide truncate ui-text-shadow"
                     >
                       {world.name}
                     </h2>
@@ -165,7 +169,7 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                       onClick={startEditName}
                       title="Rename World"
                       aria-label="Rename World"
-                      className="p-1 rounded-[6px] border border-[#36628f]/45 bg-[#081a36]/80 text-[#7dd3fc] hover:border-[#38bdf8] cursor-pointer shrink-0"
+                      className="p-1.5 rounded-[7px] border border-[#38bdf8]/50 bg-gradient-to-b from-[#0f2d57] to-[#071936] text-[#7dd3fc] hover:text-white hover:border-[#38bdf8] hover:shadow-[0_0_10px_rgba(56,189,248,0.4)] cursor-pointer shrink-0 transition-all"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
@@ -209,14 +213,14 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                   <p className="text-[10px] text-[#fca5a5] mt-0.5">{nameError}</p>
                 )}
 
-                {/* Minimal WorldCore Level Progress Strip */}
+                {/* Polished WorldCore Level Progress Bar */}
                 <div className="mt-1.5 flex items-center gap-2">
-                  <span className="font-pixel text-[10px] text-[#fde68a] shrink-0">
+                  <span className="font-pixel text-[11px] text-[#fde68a] font-bold shrink-0 tracking-wide">
                     Lv.{formatHudNumber(worldLevel)}
                   </span>
-                  <div className="flex-1 max-w-[180px] h-2 rounded-[3px] bg-[#040914] border border-[#f5b942]/40 overflow-hidden">
+                  <div className="flex-1 max-w-[200px] h-2.5 rounded-[4px] bg-[#030712] border border-[#f5b942]/60 p-[1px] overflow-hidden shadow-[inset_0_1px_2px_rgba(0,0,0,0.8)]">
                     <div
-                      className="h-full bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#fde047] transition-[width] duration-300"
+                      className="h-full rounded-[2px] bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#fde047] shadow-[0_0_8px_rgba(245,158,11,0.5)] transition-[width] duration-300"
                       style={{ width: `${Math.max(3, xpPct)}%` }}
                     />
                   </div>
@@ -231,55 +235,87 @@ export const HubWorldsPage: React.FC<HubWorldsPageProps> = ({
                 onUiClick();
                 onEnterWorld(world.name);
               }}
-              className="hub-press-btn pixel-btn pixel-btn-emerald !px-4 !py-2 !text-xs font-pixel flex items-center gap-1.5 shrink-0 w-full sm:w-auto justify-center"
+              className="group hub-press-btn relative px-5 py-2.5 rounded-[9px] border-2 border-[#34d399] bg-gradient-to-b from-[#10b981] via-[#059669] to-[#044e36] text-[#ecfdf5] font-pixel text-xs sm:text-sm flex items-center gap-2 shrink-0 w-full sm:w-auto justify-center shadow-[0_0_16px_rgba(52,211,153,0.4),inset_0_1px_0_rgba(255,255,255,0.4)] hover:border-[#6ee7b7] hover:shadow-[0_0_24px_rgba(52,211,153,0.65),inset_0_1px_0_rgba(255,255,255,0.5)] hover:brightness-110 active:scale-[0.98] cursor-pointer transition-all"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Play</span>
+              <Play className="w-4 h-4 fill-current text-[#ecfdf5] group-hover:scale-115 transition-transform" />
+              <span className="tracking-wider font-bold">PLAY</span>
             </button>
           </div>
 
-          {/* Ultra-Compact Icon-First Sanctuary Indicators */}
+          {/* Distinctive Outlined Polished Sanctuary Indicators */}
           <div
             className={`grid ${
               compactWidth ? 'grid-cols-2' : 'grid-cols-4'
-            } gap-1.5`}
+            } gap-2 sm:gap-2.5`}
           >
+            {/* 1. World Size */}
             <div
-              title="World Size"
-              className="rounded-[8px] bg-[#06142a]/85 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+              title="World Dimensions"
+              className="group rounded-[9px] border-2 border-[#38bdf8]/45 hover:border-[#38bdf8] bg-gradient-to-b from-[#0c264a]/95 via-[#071830]/98 to-[#040e20]/98 p-2 sm:p-2.5 flex items-center justify-between gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_12px_rgba(0,0,0,0.5)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_14px_rgba(56,189,248,0.3)] transition-all cursor-default select-none"
             >
-              <Expand className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-              <span className="font-mono-num text-[11px] font-bold text-[#ecf6ff] truncate">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-6 h-6 rounded-[6px] border border-[#38bdf8]/50 bg-[#082245] flex items-center justify-center shrink-0">
+                  <Expand className="w-3.5 h-3.5 text-[#38bdf8]" />
+                </div>
+                <span className="font-pixel text-[10px] text-[#96b7d8] uppercase tracking-wider truncate">
+                  Size
+                </span>
+              </div>
+              <span className="font-mono-num text-[11px] sm:text-xs font-bold text-[#ecf6ff] truncate tabular-nums">
                 {sizeSpec.buildWidth}×{sizeSpec.buildHeight}
               </span>
             </div>
 
+            {/* 2. Fertility Tier */}
             <div
-              title="Fertility Tier"
-              className="rounded-[8px] bg-[#06142a]/85 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+              title="Fertility Harvest Yield Bonus"
+              className="group rounded-[9px] border-2 border-[#38bdf8]/45 hover:border-[#38bdf8] bg-gradient-to-b from-[#0c264a]/95 via-[#071830]/98 to-[#040e20]/98 p-2 sm:p-2.5 flex items-center justify-between gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_12px_rgba(0,0,0,0.5)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_14px_rgba(56,189,248,0.3)] transition-all cursor-default select-none"
             >
-              <Sprout className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-              <span className="font-mono-num text-[11px] font-bold text-[#7dd3fc] truncate">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-6 h-6 rounded-[6px] border border-[#38bdf8]/50 bg-[#082245] flex items-center justify-center shrink-0">
+                  <Sprout className="w-3.5 h-3.5 text-[#38bdf8]" />
+                </div>
+                <span className="font-pixel text-[10px] text-[#96b7d8] uppercase tracking-wider truncate">
+                  Yield
+                </span>
+              </div>
+              <span className="font-mono-num text-[11px] sm:text-xs font-bold text-[#7dd3fc] truncate tabular-nums">
                 +{fertSpec.bonusHarvestYieldPct}%
               </span>
             </div>
 
+            {/* 3. Active Plots */}
             <div
-              title="Active Plots"
-              className="rounded-[8px] bg-[#06142a]/85 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+              title="Cultivated Plots Active"
+              className="group rounded-[9px] border-2 border-[#34d399]/45 hover:border-[#34d399] bg-gradient-to-b from-[#082e22]/95 via-[#051c15]/98 to-[#03100c]/98 p-2 sm:p-2.5 flex items-center justify-between gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_12px_rgba(0,0,0,0.5)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_14px_rgba(52,211,153,0.3)] transition-all cursor-default select-none"
             >
-              <Sprout className="w-3.5 h-3.5 text-[#34d399] shrink-0" />
-              <span className="font-mono-num text-[11px] font-bold text-[#6ee7b7] truncate">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-6 h-6 rounded-[6px] border border-[#34d399]/50 bg-[#083526] flex items-center justify-center shrink-0">
+                  <Sprout className="w-3.5 h-3.5 text-[#34d399]" />
+                </div>
+                <span className="font-pixel text-[10px] text-[#6ee7b7] uppercase tracking-wider truncate">
+                  Plots
+                </span>
+              </div>
+              <span className="font-mono-num text-[11px] sm:text-xs font-bold text-[#a7f3d0] truncate tabular-nums">
                 {plowedCount}/{fertSpec.maxPlowedPlots}
               </span>
             </div>
 
+            {/* 4. Power Allocation */}
             <div
-              title="Power Allocation"
-              className="rounded-[8px] bg-[#06142a]/85 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+              title="Power Grid Units Allocated"
+              className="group rounded-[9px] border-2 border-[#f5b942]/45 hover:border-[#f5b942] bg-gradient-to-b from-[#2e1d08]/95 via-[#1a1104]/98 to-[#0f0902]/98 p-2 sm:p-2.5 flex items-center justify-between gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_12px_rgba(0,0,0,0.5)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_14px_rgba(245,185,66,0.3)] transition-all cursor-default select-none"
             >
-              <Zap className="w-3.5 h-3.5 text-[#f5b942] shrink-0" />
-              <span className="font-mono-num text-[11px] font-bold text-[#fde68a] truncate">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-6 h-6 rounded-[6px] border border-[#f5b942]/50 bg-[#3d260a] flex items-center justify-center shrink-0">
+                  <Zap className="w-3.5 h-3.5 text-[#f5b942]" />
+                </div>
+                <span className="font-pixel text-[10px] text-[#fde68a] uppercase tracking-wider truncate">
+                  Power
+                </span>
+              </div>
+              <span className="font-mono-num text-[11px] sm:text-xs font-bold text-[#fef08a] truncate tabular-nums">
                 {formatPowerUnits(powerSummary.allocatedMilliUnits)}/{formatPowerUnits(powerSummary.maxMilliUnits)}U
               </span>
             </div>

@@ -24,12 +24,10 @@ test('Slot 1 hold eligibility: worn tool eligible only when Wrench is not active
   assert.equal(isPrimaryHoldUnequipEligible(ITEM_IDS.FIST, ITEM_IDS.FIST), false);
 
   // Worn tool while selected -> eligible
-  assert.equal(isPrimaryHoldUnequipEligible(ITEM_IDS.IRON_PICKAXE, ITEM_IDS.IRON_PICKAXE), true);
-  assert.equal(isPrimaryHoldUnequipEligible(ITEM_IDS.HOBBYIST_FISHING_ROD, ITEM_IDS.HOBBYIST_FISHING_ROD), true);
+  assert.equal(isPrimaryHoldUnequipEligible(ITEM_IDS.FARMING_HOE, ITEM_IDS.FARMING_HOE), true);
 
   // Worn tool exists, but Wrench is currently selected in Slot 1 -> strictly no-op!
-  assert.equal(isPrimaryHoldUnequipEligible(ITEM_IDS.IRON_PICKAXE, ITEM_IDS.WRENCH), false);
-  assert.equal(isPrimaryHoldUnequipEligible(ITEM_IDS.HOBBYIST_FISHING_ROD, ITEM_IDS.WRENCH), false);
+  assert.equal(isPrimaryHoldUnequipEligible(ITEM_IDS.FARMING_HOE, ITEM_IDS.WRENCH), false);
 });
 
 test('Radial countdown clamps to 0..99% up to 399ms and triggers exact unequip at >= 400ms', () => {

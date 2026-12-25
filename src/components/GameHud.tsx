@@ -22,7 +22,7 @@ import {
 import { getItemIconUrl, type EquippedWearables } from '../game/pixelArt.ts';
 import { preloadEnhancedGeneratorSprites } from '../game/generatorSprites.ts';
 import { subscribeTextureUpdates } from '../game/textureOverrides.ts';
-import { isWearableHandTool } from '../game/rules.ts';
+import { isWearableHandTool, xpForNextLevel } from '../game/rules.ts';
 import { resolvePixelSlotStateClass } from '../game/uiTextureTheme.ts';
 import { globalOverlayStack } from './overlayStack.ts';
 import {
@@ -58,7 +58,9 @@ import { PixobyteIcon } from './PixobyteIcon.tsx';
 import { AnimatedCurrencyValue } from './AnimatedCurrencyValue.tsx';
 import { WindowCloseButton } from './WindowCloseButton.tsx';
 import { InventoryDrawerModal } from './hud/InventoryDrawerModal.tsx';
+import { ProfileDrawerModal } from './hud/ProfileDrawerModal.tsx';
 import { PauseMenuModal } from './hud/PauseMenuModal.tsx';
+import { AlteriaCrestEmblem } from './ui/PixelUiTextures.tsx';
 import {
   PixelJumpActionTexture,
   PixelMoveArrowTexture,
@@ -638,6 +640,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const isFishingActive = false;
   const isMacroFishing = false;
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
+  const [profileDrawerExpanded, setProfileDrawerExpanded] = useState(false);
   const [pressedMove, setPressedMove] = useState<{ left: boolean; right: boolean; jump: boolean }>({
     left: false,
     right: false,
@@ -686,7 +689,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const topLeftTriggerRef = useRef<HTMLDivElement | null>(null);
+  const topLeftTriggerRef = useRef<HTMLButtonElement | null>(null);
   const topRightControlsRef = useRef<HTMLDivElement | null>(null);
   const drawerShellRef = useRef<HTMLDivElement | null>(null);
   const centerObstaclesRef = useRef<HTMLDivElement | null>(null);
@@ -921,6 +924,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const liveBuffs = activeBuffs.filter((b) => b.expiresAt > nowMs);
   const selectedDef = getItemDef(selectedItemId);
+  const nextXp = xpForNextLevel(level);
 
   const togglePanel = (panel: ActivePanel) => {
     setActivePanel((cur) => (cur === panel ? 'none' : panel));
@@ -953,66 +957,38 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Top Perimeter Bar (Cleared during live-fish macro encounter: REELING / DAZE_REELER / LAND_READY) */}
       {!isMacroFishing ? (
       <div className={`flex items-start justify-between ${isPortrait ? 'gap-1.5' : 'gap-2'}`}>
-        {/* Top-left Column: Minimal Compact Wallet Strip (Gems, Digibits, Pixobytes) */}
+        {/* Top-left Column: Player Profile Plate (Compact & Visually Maxed, tap to open Profile drawer) */}
         <div className="flex flex-col items-start gap-1 min-w-0 shrink">
           {showPanelView && (
-            <div
+            <button
+              type="button"
               ref={topLeftTriggerRef}
-              data-testid="hud-compact-wallet"
-              aria-label="Wallet balances"
-              className={`pointer-events-auto animate-hud-slide-down alteria-wallet-frame inline-flex flex-wrap items-center max-w-full ${
-                isPortrait ? 'min-h-8 px-2 py-1 gap-1.5' : 'h-9 px-3 gap-2.5'
+              data-testid="hud-player-profile-trigger"
+              aria-label={`Open profile for ${playerName}`}
+              title={`Profile: ${playerName} (Tap to open)`}
+              onClick={() => togglePanel('profile')}
+              className={`pointer-events-auto group cursor-pointer animate-hud-slide-down relative inline-flex items-center rounded-[10px] border-2 border-[#38bdf8]/60 bg-gradient-to-b from-[#0b2244]/95 via-[#06152d]/98 to-[#030a18]/98 shadow-[0_4px_16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.25)] hover:border-[#7dd3fc] hover:shadow-[0_0_16px_rgba(56,189,248,0.4),inset_0_1px_0_rgba(255,255,255,0.35)] active:scale-[0.98] transition-all select-none ${
+                isPortrait ? 'min-h-[34px] px-2 py-1 gap-1.5' : 'h-[38px] px-2.5 py-1 gap-2'
               }`}
             >
-              <div
-                data-testid="hud-wallet-gems"
-                className="inline-flex items-center gap-1 min-w-0 shrink-0"
-                title={`Gems: ${gems.toLocaleString()}`}
-              >
-                <RedGemIcon className={isPortrait ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
-                <AnimatedCurrencyValue
-                  value={gems}
-                  showDeltaBadge={false}
-                  className={`font-mono-num tabular-nums font-extrabold leading-none text-[#fef08a] ${
-                    isPortrait ? 'text-[10px]' : 'text-[11.5px]'
-                  }`}
-                />
+              {/* Specular glass reflection rail */}
+              <div className="absolute top-0 left-1 right-1 h-[1px] bg-gradient-to-r from-transparent via-[#bae6fd]/50 to-transparent pointer-events-none" />
+
+              {/* Player Avatar Crest */}
+              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-[6px] border border-[#f5b942]/60 bg-gradient-to-b from-[#1e293b] to-[#09152b] flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+                <AlteriaCrestEmblem sizeClass="w-3.5 h-3.5 sm:w-4 sm:h-4" accent="gold" />
               </div>
 
-              <span aria-hidden="true" className="w-px h-3.5 bg-[#38bdf8]/25 shrink-0" />
+              {/* Player Name */}
+              <span className="font-pixel text-xs sm:text-[13px] text-[#f8fafc] font-bold tracking-wide truncate max-w-[110px] sm:max-w-[150px] ui-text-shadow">
+                {playerName || 'Explorer'}
+              </span>
 
-              <div
-                data-testid="hud-wallet-digibits"
-                className="inline-flex items-center gap-1 min-w-0 shrink-0"
-                title={`Digibits: ${alterbits.toLocaleString()}`}
-              >
-                <DigiBitsIcon className={isPortrait ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
-                <AnimatedCurrencyValue
-                  value={alterbits}
-                  showDeltaBadge={false}
-                  className={`font-mono-num tabular-nums font-extrabold leading-none text-[#fde68a] ${
-                    isPortrait ? 'text-[10px]' : 'text-[11.5px]'
-                  }`}
-                />
-              </div>
-
-              <span aria-hidden="true" className="w-px h-3.5 bg-[#38bdf8]/25 shrink-0" />
-
-              <div
-                data-testid="hud-wallet-pixobytes"
-                className="inline-flex items-center gap-1 min-w-0 shrink-0"
-                title={`Pixobytes: ${pixobytes.toLocaleString()}`}
-              >
-                <PixobyteIcon size={isPortrait ? 12 : 13} className="shrink-0" />
-                <AnimatedCurrencyValue
-                  value={pixobytes}
-                  showDeltaBadge={false}
-                  className={`font-mono-num tabular-nums font-extrabold leading-none text-[#5eead4] ${
-                    isPortrait ? 'text-[10px]' : 'text-[11.5px]'
-                  }`}
-                />
-              </div>
-            </div>
+              {/* Level Tag / Badge */}
+              <span className="px-1.5 py-0.5 rounded-[4px] border border-[#f5b942]/50 bg-[#2b1a06]/90 text-[10px] font-mono-num font-bold text-[#fde68a] tabular-nums shrink-0 leading-none shadow-sm">
+                Lv.{formatHudNumber(level)}
+              </span>
+            </button>
           )}
         </div>
 
@@ -1663,6 +1639,37 @@ export const GameHud: React.FC<GameHudProps> = ({
           onDropInventoryItem={onDropInventoryItem}
           onUpgradeInventorySlots={onUpgradeInventorySlots}
           onAdminAction={onAdminAction}
+          onClose={() => setActivePanel('none')}
+        />
+      )}
+
+      {/* Player Profile Drawer Modal (opened via Top-Left Player Profile Plate) */}
+      {activePanel === 'profile' && (
+        <ProfileDrawerModal
+          expanded={true}
+          onToggleExpand={() => setActivePanel('none')}
+          isPortrait={isPortrait}
+          playerId={playerId}
+          playerName={playerName}
+          role={role}
+          worldOwner={worldOwner}
+          level={level}
+          xp={xp}
+          nextXp={nextXp}
+          gems={gems}
+          alterbits={alterbits ?? 0}
+          pixobytes={pixobytes ?? 0}
+          cropMasteryXp={cropMasteryXp ?? 0}
+          cropMasteryLevel={cropMasteryLevel ?? 1}
+          farmablockMasteryXp={farmablockMasteryXp ?? 0}
+          farmablockMasteryLevel={farmablockMasteryLevel ?? 1}
+          gameConfig={gameConfig}
+          inventory={inventory}
+          equipped={equipped}
+          stats={stats}
+          claimedAchievements={claimedAchievements}
+          onClaimAchievement={onClaimAchievement}
+          onEquipWearable={onEquipWearable}
           onClose={() => setActivePanel('none')}
         />
       )}

@@ -80,10 +80,7 @@ import {
 } from './hotbarAssign.ts';
 import { InventoryHotbarDock } from './InventoryHotbarDock.tsx';
 import { InventoryItemPassport } from './InventoryItemPassport.tsx';
-import {
-  InventoryManagementBar,
-  type SortOptionSpec,
-} from './InventoryManagementBar.tsx';
+import type { SortOptionSpec } from './InventoryManagementBar.tsx';
 import {
   loadInventoryUiPrefs,
   loadPinnedItemIds,
@@ -96,6 +93,12 @@ import {
   type WardrobeSortMode,
 } from './inventoryItemMeta.ts';
 import { WardrobeWornSetView } from './WardrobeWornSetView.tsx';
+import {
+  InventoryGlassWallpaperLayer,
+  InventoryBackpackBackdropBanner,
+  WardrobeBackdropBanner,
+  InternalFoggyGlassContainer,
+} from './inventoryWallpaperTextures.tsx';
 function useViewportMetrics() {
   const [size, setSize] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1024,
@@ -525,6 +528,19 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
   }, [inventory]);
 
   const targetHotbarIdx = clampAssignableHotbarSlot(assignSlot, hotbarItemIds.length);
+  const [quickAssignSlotIndex, setQuickAssignSlotIndex] = useState<number | null>(targetHotbarIdx);
+
+  useEffect(() => {
+    setQuickAssignSlotIndex(targetHotbarIdx);
+  }, [targetHotbarIdx]);
+
+  const getQtyForItem = (itemId: number): number => {
+    let total = 0;
+    for (const s of inventory) {
+      if (s.itemId === itemId) total += s.qty;
+    }
+    return total;
+  };
 
   const hotbarSlotByItemId = useMemo(
     () => buildItemToHotbarSlotMap(hotbarItemIds),
@@ -626,22 +642,9 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
     }
   };
 
-  // Effective sort modes (gracefully handle category-specific sort options like Fish Weight or Rod Handling)
-  const activeBackpackSortOptions =
-    backpackCategory === 'fish_bait' ? FISH_BACKPACK_SORT_OPTIONS : BASE_BACKPACK_SORT_OPTIONS;
-  const effectiveBackpackSort: BackpackSortMode =
-    backpackCategory !== 'fish_bait' && uiPrefs.backpackSort === 'weight'
-      ? 'smart'
-      : uiPrefs.backpackSort;
-
-  const isWardrobeRodContext = wardrobeGroup === 'tools_rods' || activeAssortment === 'hand';
-  const activeWardrobeSortOptions = isWardrobeRodContext
-    ? ROD_WARDROBE_SORT_OPTIONS
-    : BASE_WARDROBE_SORT_OPTIONS;
-  const effectiveWardrobeSort: WardrobeSortMode =
-    !isWardrobeRodContext && uiPrefs.wardrobeSort === 'handling'
-      ? 'equipped'
-      : uiPrefs.wardrobeSort;
+  // Fixed Default Smart Sort (no manual search or sort find tools)
+  const effectiveBackpackSort: BackpackSortMode = 'smart';
+  const effectiveWardrobeSort: WardrobeSortMode = 'equipped';
 
   // Docked 3-Zone Item Passport Card (Landscape left pane or Portrait Details Sheet)
   const renderPassport = (mode: 'panel' | 'sheet' = 'panel') => (
@@ -910,6 +913,12 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
         rodInstanceId: slot.rodInstanceId,
         fishInstanceId: slot.fishInstanceId,
       });
+
+      // Quick Assign to Highlighted Toolbar Slot (2-tap workflow)
+      if (quickAssignSlotIndex !== null && isHotbarAssignableItem(slot.itemId)) {
+        handleDirectAssignToSlot(quickAssignSlotIndex, slot.itemId);
+        return;
+      }
 
       if (tapRes.intent === 'quick_action') {
         if (isBait && rodEquippedInHand) {
@@ -1200,62 +1209,58 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
 
     return (
       <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
-        {/* Category Compartment Bar */}
-        <div
-          data-testid="backpack-category-tabs"
-          className="flex items-center gap-1 overflow-x-auto pb-0.5 shrink-0 no-scrollbar"
+        {/* Backdrop Banner with Foggy Glass Finish & Custom Pixelart Wallpaper */}
+        <InventoryBackpackBackdropBanner
+          totalSlotsCount={bagSlotsUsed}
+          maxSlotsCount={effectiveMaxInventorySlots}
         >
-          {BACKPACK_CATEGORY_SPECS.map((cat) => {
-            const isActive = backpackCategory === cat.id;
-            const count = backpackCategoryCounts[cat.id];
-            const isEmpty = cat.id !== 'all' && count === 0 && !isActive;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                data-testid={`backpack-cat-${cat.id}`}
-                aria-pressed={isActive}
-                onClick={() => setBackpackCategory(cat.id)}
-                className={`shrink-0 min-h-[30px] px-2 py-1 rounded-[7px] border text-[10px] font-bold cursor-pointer transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
-                  isActive
-                    ? 'bg-[#0c3559] border-[#38bdf8] text-[#ecf6ff] shadow-[0_0_8px_rgba(56,189,248,0.25)]'
-                    : isEmpty
-                      ? 'bg-[#061020]/70 border-[#1c3554] text-[#5f82a8] hover:border-[#38bdf8]/50 hover:text-[#96b7d8]'
-                      : 'bg-[#081529]/90 border-[#24456b] text-[#96b7d8] hover:border-[#38bdf8]/70 hover:text-[#ecf6ff]'
-                }`}
-              >
-                <span>{cat.shortLabel}</span>
-                <span
-                  className={`px-1 py-0.2 rounded-[4px] font-mono-num text-[8.5px] ${
+          {/* Category Compartment Bar */}
+          <div
+            data-testid="backpack-category-tabs"
+            className="flex items-center gap-1 overflow-x-auto pt-0.5 pb-0.5 shrink-0 no-scrollbar"
+          >
+            {BACKPACK_CATEGORY_SPECS.map((cat) => {
+              const isActive = backpackCategory === cat.id;
+              const count = backpackCategoryCounts[cat.id];
+              const isEmpty = cat.id !== 'all' && count === 0 && !isActive;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  data-testid={`backpack-cat-${cat.id}`}
+                  aria-pressed={isActive}
+                  onClick={() => setBackpackCategory(cat.id)}
+                  className={`shrink-0 min-h-[28px] px-2 py-0.5 rounded-[6px] border text-[9.5px] font-bold cursor-pointer transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
                     isActive
-                      ? 'bg-[#061c33] text-[#7dd3fc]'
-                      : 'bg-[#050e1c] text-[#7ea6cc]'
+                      ? 'bg-[#0c3559]/95 border-[#38bdf8] text-[#ecf6ff] shadow-[0_0_8px_rgba(56,189,248,0.25)]'
+                      : isEmpty
+                        ? 'bg-[#061020]/75 border-[#1c3554] text-[#5f82a8] hover:border-[#38bdf8]/50 hover:text-[#96b7d8]'
+                        : 'bg-[#081529]/90 border-[#24456b] text-[#96b7d8] hover:border-[#38bdf8]/70 hover:text-[#ecf6ff]'
                   }`}
                 >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  <span>{cat.shortLabel}</span>
+                  <span
+                    className={`px-1 py-0.2 rounded-[3px] font-mono-num text-[8px] ${
+                      isActive
+                        ? 'bg-[#061c33] text-[#7dd3fc]'
+                        : 'bg-[#050e1c] text-[#7ea6cc]'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </InventoryBackpackBackdropBanner>
 
-        {/* Management Bar: Collapsible Search + Context Sort + Grid/List Toggle */}
-        <InventoryManagementBar
-          scope="backpack"
-          searchQuery={searchQuery}
-          searchOpen={searchOpen}
-          onToggleSearchOpen={setSearchOpen}
-          onChangeSearchQuery={setSearchQuery}
-          sortMode={effectiveBackpackSort}
-          sortOptions={activeBackpackSortOptions}
-          onChangeSortMode={updateBackpackSort}
-          viewMode={uiPrefs.viewMode}
-          onChangeViewMode={updateViewMode}
-          matchCount={sortedSlots.length}
-        />
-
-        {/* Scrollable Primary Inventory Stage */}
-        <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+        {/* Scrollable Primary Inventory Stage in Internal Foggy Glass Container */}
+        <InternalFoggyGlassContainer
+          theme="cyan"
+          testId="backpack-internal-container"
+          className="flex-1 min-h-0 p-1.5"
+        >
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           {trimmedQuery.length > 0 && sortedSlots.length === 0 ? (
             <div
               data-testid="backpack-search-empty"
@@ -1401,7 +1406,8 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
               })}
             </div>
           )}
-        </div>
+          </div>
+        </InternalFoggyGlassContainer>
       </div>
     );
   };
@@ -1597,20 +1603,6 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
           </div>
         </div>
 
-        {/* Wardrobe Vault Management Bar: Search + Sort + Grid/List */}
-        <InventoryManagementBar
-          scope="wardrobe"
-          searchQuery={searchQuery}
-          searchOpen={searchOpen}
-          onToggleSearchOpen={setSearchOpen}
-          onChangeSearchQuery={setSearchQuery}
-          sortMode={effectiveWardrobeSort}
-          sortOptions={activeWardrobeSortOptions}
-          onChangeSortMode={updateWardrobeSort}
-          viewMode={uiPrefs.viewMode}
-          onChangeViewMode={updateViewMode}
-          matchCount={filteredWardrobe.length}
-        />
 
         {/* Scrollable Gear Vault Grid or List */}
         <div className="flex-1 min-h-0 overflow-y-auto pr-1">
@@ -2146,44 +2138,6 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             )}
-
-            {/* Personal Inventory Capacity Counter & Upgrade Button */}
-            <span
-              data-testid={
-                invView === 'wardrobe' ? 'wardrobe-slot-counter' : 'backpack-slot-counter'
-              }
-              className={`px-2 py-0.5 rounded-[6px] bg-[#061224]/85 border border-[#284a70] text-[10px] font-mono-num font-bold ${
-                (invView === 'wardrobe'
-                  ? wardrobeSlotsUsed >= MAX_WARDROBE_SLOTS
-                  : bagSlotsUsed >= effectiveMaxInventorySlots)
-                  ? 'text-[#fca5a5]'
-                  : 'text-[#6ee7b7]'
-              }`}
-            >
-              {invView === 'wardrobe'
-                ? `${wardrobeSlotsUsed}/${MAX_WARDROBE_SLOTS}`
-                : `${bagSlotsUsed}/${effectiveMaxInventorySlots}`}
-            </span>
-
-            {invView === 'backpack' && nextUpgradeCost !== null && (
-              <button
-                type="button"
-                data-testid="inventory-upgrade-slots-btn"
-                disabled={gems < nextUpgradeCost}
-                onClick={() => onUpgradeInventorySlots?.()}
-                title={`Expand personal Backpack capacity by +${INVENTORY_UPGRADE_STEP} slots (${effectiveMaxInventorySlots} → ${Math.min(
-                  MAX_UPGRADED_INVENTORY_SLOTS,
-                  effectiveMaxInventorySlots + INVENTORY_UPGRADE_STEP
-                )}) for ${formatHudNumber(nextUpgradeCost)} Gems`}
-                className="min-h-[28px] px-2 py-0.5 rounded-[6px] border text-[10px] font-bold cursor-pointer transition-colors inline-flex items-center gap-1 bg-[#1e1238] hover:bg-[#2d1b54] border-[#c084fc]/80 text-[#f3e8ff] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
-              >
-                <span>+{INVENTORY_UPGRADE_STEP} Slots</span>
-                <span className="inline-flex items-center gap-0.5 font-mono-num text-[#fde68a]">
-                  <span>{formatHudNumber(nextUpgradeCost)}</span>
-                  <RedGemIcon className="w-2.5 h-2.5 shrink-0" />
-                </span>
-              </button>
-            )}
           </div>
 
           <div className="shrink-0">
@@ -2205,30 +2159,9 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
           renderWardrobeStage(true)
         ) : invLayout.useSideBySideBackpack ? (
           <div className="flex-1 min-h-0 grid grid-cols-12 gap-2.5 overflow-hidden">
-            {/* Left Thumb Pane (3-Zone Item Passport + Direct Toolbar Quick-Assign Dock) */}
+            {/* Left Thumb Pane (3-Zone Item Passport) */}
             <div className="col-span-5 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
               {renderPassport('panel')}
-
-              {invView === 'wardrobe' ? (
-                <div className="hud-subpanel px-2.5 py-2 flex items-center justify-between gap-2 text-[10px] text-[#96b7d8] shrink-0">
-                  <span className="font-bold text-[#7dd3fc] uppercase tracking-wider">
-                    Wardrobe Mode
-                  </span>
-                  <span className="font-mono-num font-bold text-[#ecf6ff]">
-                    {`${equippedWornCount}/${activeWornCategories.length} Worn`}
-                  </span>
-                </div>
-              ) : (
-                <InventoryHotbarDock
-                  isPortrait={false}
-                  hotbarItemIds={hotbarItemIds}
-                  inventory={inventory}
-                  targetSlotIndex={targetHotbarIdx}
-                  selectedAssignItemId={selectedAssignItemId}
-                  onSelectTargetSlot={(idx) => onChangeAssignSlot?.(idx)}
-                  onDirectAssignToSlot={handleDirectAssignToSlot}
-                />
-              )}
             </div>
 
             {/* Right Thumb Stage */}
@@ -2240,6 +2173,130 @@ export const InventoryDrawerModal: React.FC<InventoryDrawerModalProps> = ({
           <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
             {invView === 'backpack' ? renderBackpackStage() : renderWardrobeStage(false)}
             {renderCompactSelectionQuickBar()}
+          </div>
+        )}
+
+        {/* Bottom Quick-Assign Toolbar Dock + Capacity Display */}
+        {invView === 'backpack' ? (
+          <div
+            data-testid="inventory-bottom-quick-assign-dock"
+            className="alteria-bottom-quick-dock -mx-2.5 -mb-2.5 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 border-t-2 border-[#38bdf8]/40 bg-gradient-to-b from-[#091e3a]/98 to-[#040c1a]/98 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+          >
+            <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar py-0.5">
+              <span className="font-pixel text-[9.5px] text-[#7dd3fc] font-bold uppercase tracking-wider shrink-0 mr-1 hidden sm:inline">
+                Quick Set:
+              </span>
+              {hotbarItemIds.map((itemId, idx) => {
+                const isSelected = quickAssignSlotIndex === idx;
+                const def = itemId !== ITEM_IDS.AIR ? getItemDef(itemId) : undefined;
+                const qty = def ? getQtyForItem(itemId) : 0;
+                const isLockedSlot = idx === 0;
+
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    data-testid={`inventory-quick-slot-${idx + 1}`}
+                    aria-pressed={isSelected}
+                    title={
+                      isLockedSlot
+                        ? `Slot #1: Primary Tool (${def?.name ?? 'Fist'}) · Managed in Wardrobe`
+                        : def
+                          ? `Slot #${idx + 1}: ${def.name} · Tap to highlight for quick assign`
+                          : `Slot #${idx + 1}: Empty · Tap to highlight for quick assign`
+                    }
+                    onClick={() => {
+                      if (isLockedSlot) {
+                        setQuickAssignSlotIndex(0);
+                        return;
+                      }
+                      if (activeSelectedSlot && isHotbarAssignableItem(activeSelectedSlot.itemId)) {
+                        handleDirectAssignToSlot(idx, activeSelectedSlot.itemId);
+                      }
+                      setQuickAssignSlotIndex(idx);
+                      onChangeAssignSlot?.(idx);
+                    }}
+                    className={`group relative w-8 h-8 sm:w-9 sm:h-9 rounded-[7px] border-2 flex items-center justify-center cursor-pointer shrink-0 transition-all select-none ${
+                      isSelected
+                        ? 'border-[#38bdf8] bg-[#0c3559] ring-2 ring-[#38bdf8] shadow-[0_0_12px_rgba(56,189,248,0.55)] scale-105'
+                        : 'border-[#284a70]/80 hover:border-[#38bdf8]/70 bg-[#061426]/90 hover:bg-[#081e38]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-1 text-[8px] font-mono-num font-bold leading-none ${
+                        isSelected ? 'text-[#38bdf8]' : 'text-[#7ea6cc]'
+                      }`}
+                    >
+                      #{idx + 1}
+                    </span>
+
+                    {def ? (
+                      <img
+                        src={getItemIconUrl(itemId)}
+                        alt={def.name}
+                        className="w-5 h-5 sm:w-6 sm:h-6 pixelated object-contain pointer-events-none"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-[#38bdf8]/35 font-bold pointer-events-none">
+                        +
+                      </span>
+                    )}
+
+                    {qty > 1 && (
+                      <span className="absolute bottom-0.5 right-0.5 px-0.5 rounded-[2px] bg-[#030914]/90 text-[7.5px] font-mono-num font-bold text-[#ecf6ff] leading-none pointer-events-none">
+                        {qty}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                data-testid="backpack-slot-counter"
+                className={`px-2 py-0.5 rounded-[6px] bg-[#061224]/90 border text-[10px] font-mono-num font-bold tabular-nums whitespace-nowrap ${
+                  bagSlotsUsed >= effectiveMaxInventorySlots
+                    ? 'border-[#fca5a5]/70 text-[#fca5a5]'
+                    : 'border-[#38bdf8]/40 text-[#6ee7b7]'
+                }`}
+              >
+                Bag: {bagSlotsUsed}/{effectiveMaxInventorySlots}
+              </span>
+
+              {nextUpgradeCost !== null && (
+                <button
+                  type="button"
+                  data-testid="inventory-upgrade-slots-btn"
+                  disabled={gems < nextUpgradeCost}
+                  onClick={() => onUpgradeInventorySlots?.()}
+                  title={`Expand capacity by +${INVENTORY_UPGRADE_STEP} slots for ${formatHudNumber(nextUpgradeCost)} Gems`}
+                  className="min-h-[26px] px-2 py-0.5 rounded-[6px] border text-[9.5px] font-bold cursor-pointer transition-colors inline-flex items-center gap-1 bg-[#1e1238] hover:bg-[#2d1b54] border-[#c084fc]/80 text-[#f3e8ff] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <span>+{INVENTORY_UPGRADE_STEP}</span>
+                  <span className="inline-flex items-center gap-0.5 font-mono-num text-[#fde68a]">
+                    <span>{formatHudNumber(nextUpgradeCost)}</span>
+                    <RedGemIcon className="w-2.5 h-2.5 shrink-0" />
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="alteria-bottom-quick-dock -mx-2.5 -mb-2.5 px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0 border-t-2 border-[#f5b942]/40 bg-gradient-to-b from-[#1c1206]/98 to-[#0b0702]/98 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
+            <span className="font-pixel text-[10px] text-[#fde68a] font-bold uppercase tracking-wider">
+              Wardrobe Mode · {equippedWornCount}/{activeWornCategories.length} Worn
+            </span>
+            <span
+              data-testid="wardrobe-slot-counter"
+              className={`px-2 py-0.5 rounded-[6px] bg-[#061224]/90 border text-[10px] font-mono-num font-bold tabular-nums ${
+                wardrobeSlotsUsed >= MAX_WARDROBE_SLOTS
+                  ? 'border-[#fca5a5]/70 text-[#fca5a5]'
+                  : 'border-[#f5b942]/40 text-[#fde68a]'
+              }`}
+            >
+              Vault: {wardrobeSlotsUsed}/{MAX_WARDROBE_SLOTS}
+            </span>
           </div>
         )}
 
