@@ -1,7 +1,7 @@
 import type { ItemDefinition } from './catalogIds.ts';
 
 // ---------------------------------------------------------------------------
-// Fresh Homeworld Pond, Fishing Core & Aquaponics Catalog (IDs 1300..1327)
+// Fresh Homeworld Pond, Fishing Core & Aquaponics Catalog (IDs 1300..1328)
 // Leaves RETIRED_ITEM_IDS completely untouched and avoids Fuel Cells (1200..1224).
 // ---------------------------------------------------------------------------
 
@@ -15,6 +15,7 @@ export const POND_ITEM_IDS = {
 
   // Refining, Providers & Decor (1305..1311)
   BIO_CATALYST: 1305,
+  BIO_CRYSTAL: 1305,
   BIO_INFUSER: 1306,
   TACKLE_BOX: 1307,
   AQUARIUM_TANK: 1308,
@@ -41,9 +42,14 @@ export const POND_ITEM_IDS = {
   FISH_PRISM_ANGELFISH: 1325,
   FISH_OPAL_STURGEON: 1326,
   FISH_STARLIGHT_AROWANA: 1327,
+
+  // Rod Upgrade Workbench (1328)
+  FISHING_STATION: 1328,
 } as const;
 
 export const POND_WATER_DIGIBITS_PRICE = 15;
+export const FISHING_STATION_BIO_CRYSTAL_COST = 4;
+export const FISHING_STATION_DIGIBITS_PRICE = 250;
 export const WATERING_CAN_MAX_CHARGES = 5;
 export const HYDRATED_GROWTH_SPEED_MULT = 0.75; // -25% crop growth time
 export const HYDRATED_HARVEST_BAIT_DROP_CHANCE = 0.2;
@@ -58,9 +64,100 @@ export const PERFECT_CATCH_CATALYST_CHANCE = 0.25;
 export const HOTSPOT_BITE_WAIT_MULT = 0.6; // -40% wait in a shimmering hotspot
 export const MAX_ANGLER_MASTERY_LEVEL = 20;
 
+export const MAX_ROD_PERSONAL_LEVEL = 10;
+export const MAX_ROD_MK_RANK = 5;
+export type RodMkRank = 1 | 2 | 3 | 4 | 5;
+
+export const ROD_MK_UNLOCK_LEVELS: Readonly<Record<RodMkRank, number>> = {
+  1: 1,
+  2: 3,
+  3: 5,
+  4: 8,
+  5: 10,
+};
+
+export const ROD_MK_LABELS: Readonly<Record<RodMkRank, string>> = {
+  1: 'Mk I',
+  2: 'Mk II',
+  3: 'Mk III',
+  4: 'Mk IV',
+  5: 'Mk V Masterwork',
+};
+
 export type PondTier = 'shallow' | 'deep' | 'grotto';
 export type FishAiPattern = 'smooth' | 'darting' | 'sinker' | 'erratic';
+export type FishCombatArchetype = 'cruiser' | 'sprinter' | 'tank' | 'trickster' | 'apex';
 export type PondFishSizeTier = 'tiny' | 'small' | 'medium' | 'large' | 'huge';
+
+export interface FishArchetypeSpec {
+  id: FishCombatArchetype;
+  label: string;
+  tone: 'sky' | 'emerald' | 'amber' | 'violet' | 'gold';
+  speedMult: number;
+  staminaMult: number;
+  pullMult: number;
+  dazeMult: number;
+  runProbMult: number;
+  unpredictability: number;
+}
+
+export const FISH_ARCHETYPE_SPECS: Readonly<Record<FishCombatArchetype, FishArchetypeSpec>> = {
+  cruiser: {
+    id: 'cruiser',
+    label: 'Steady Cruiser',
+    tone: 'sky',
+    speedMult: 0.96,
+    staminaMult: 1.0,
+    pullMult: 0.96,
+    dazeMult: 1.06,
+    runProbMult: 0.85,
+    unpredictability: 0.85,
+  },
+  sprinter: {
+    id: 'sprinter',
+    label: 'Agile Sprinter',
+    tone: 'emerald',
+    speedMult: 1.24,
+    staminaMult: 0.9,
+    pullMult: 1.08,
+    dazeMult: 0.94,
+    runProbMult: 1.28,
+    unpredictability: 1.15,
+  },
+  tank: {
+    id: 'tank',
+    label: 'Armored Brute',
+    tone: 'amber',
+    speedMult: 0.82,
+    staminaMult: 1.22,
+    pullMult: 1.28,
+    dazeMult: 1.04,
+    runProbMult: 0.92,
+    unpredictability: 0.9,
+  },
+  trickster: {
+    id: 'trickster',
+    label: 'Erratic Trickster',
+    tone: 'violet',
+    speedMult: 1.16,
+    staminaMult: 0.96,
+    pullMult: 1.12,
+    dazeMult: 0.84,
+    runProbMult: 1.22,
+    unpredictability: 1.38,
+  },
+  apex: {
+    id: 'apex',
+    label: 'Apex Leviathan',
+    tone: 'gold',
+    speedMult: 1.26,
+    staminaMult: 1.26,
+    pullMult: 1.34,
+    dazeMult: 0.82,
+    runProbMult: 1.35,
+    unpredictability: 1.32,
+  },
+};
 
 export interface PondTierSpec {
   id: PondTier;
@@ -105,6 +202,10 @@ export interface PondRodSpec {
   castRangeTiles: number;
   catchBarWidthMult: number;
   trophyOddsBonusPct: number;
+  reelStaminaDrain: number;
+  reelerDamagePower: number;
+  lineTensionCapacity: number;
+  masterworkFishItemId: number;
 }
 
 export const POND_ROD_SPECS: readonly PondRodSpec[] = [
@@ -115,6 +216,10 @@ export const POND_ROD_SPECS: readonly PondRodSpec[] = [
     castRangeTiles: 3,
     catchBarWidthMult: 1.0,
     trophyOddsBonusPct: 0,
+    reelStaminaDrain: 20,
+    reelerDamagePower: 44,
+    lineTensionCapacity: 105,
+    masterworkFishItemId: POND_ITEM_IDS.FISH_DEWDROP_DACE,
   },
   {
     itemId: POND_ITEM_IDS.POND_ROD_RIVERGLASS,
@@ -123,6 +228,10 @@ export const POND_ROD_SPECS: readonly PondRodSpec[] = [
     castRangeTiles: 4,
     catchBarWidthMult: 1.12,
     trophyOddsBonusPct: 10,
+    reelStaminaDrain: 30,
+    reelerDamagePower: 68,
+    lineTensionCapacity: 145,
+    masterworkFishItemId: POND_ITEM_IDS.FISH_AMBER_CATFISH,
   },
   {
     itemId: POND_ITEM_IDS.POND_ROD_PRISMATIC,
@@ -131,6 +240,10 @@ export const POND_ROD_SPECS: readonly PondRodSpec[] = [
     castRangeTiles: 5,
     catchBarWidthMult: 1.24,
     trophyOddsBonusPct: 20,
+    reelStaminaDrain: 42,
+    reelerDamagePower: 96,
+    lineTensionCapacity: 190,
+    masterworkFishItemId: POND_ITEM_IDS.FISH_STARLIGHT_AROWANA,
   },
 ];
 
@@ -144,6 +257,12 @@ export interface PondBaitSpec {
   rareTierBonusPct: number;
   fishSpeedMult: number;
   catchBarWidthBonus: number;
+  staminaDrainMult: number;
+  tensionDrainMult: number;
+  reelerDamageMult: number;
+  dazeDurationMult: number;
+  lineCapacityMult: number;
+  combatPerkLabel: string;
   description: string;
 }
 
@@ -158,7 +277,13 @@ export const POND_BAIT_SPECS: readonly PondBaitSpec[] = [
     rareTierBonusPct: 0,
     fishSpeedMult: 1.0,
     catchBarWidthBonus: 0,
-    description: 'Cuts bite wait by 20%. Common Tackle Box drop.',
+    staminaDrainMult: 1.1,
+    tensionDrainMult: 1.0,
+    reelerDamageMult: 1.0,
+    dazeDurationMult: 1.0,
+    lineCapacityMult: 1.0,
+    combatPerkLabel: '+10% Stamina Drain',
+    description: 'Cuts bite wait by 20% and grants +10% Stamina Drain.',
   },
   {
     itemId: POND_ITEM_IDS.BAIT_MOSS_CRUMB,
@@ -170,7 +295,13 @@ export const POND_BAIT_SPECS: readonly PondBaitSpec[] = [
     rareTierBonusPct: 5,
     fishSpeedMult: 0.96,
     catchBarWidthBonus: 0,
-    description: 'Cuts bite wait by 25% with a light fish size boost.',
+    staminaDrainMult: 1.0,
+    tensionDrainMult: 0.88,
+    reelerDamageMult: 1.0,
+    dazeDurationMult: 1.0,
+    lineCapacityMult: 1.0,
+    combatPerkLabel: '-12% Tension Drain',
+    description: 'Cuts bite wait by 25% and reduces line tension drain by 12%.',
   },
   {
     itemId: POND_ITEM_IDS.BAIT_DEWDROP_PELLET,
@@ -180,9 +311,15 @@ export const POND_BAIT_SPECS: readonly PondBaitSpec[] = [
     biteWaitMult: 0.82,
     weightBonusPct: 15,
     rareTierBonusPct: 8,
-    fishSpeedMult: 0.9,
+    fishSpeedMult: 0.88,
     catchBarWidthBonus: 0,
-    description: '+15% weight and calms fish movement by 10%.',
+    staminaDrainMult: 1.0,
+    tensionDrainMult: 1.0,
+    reelerDamageMult: 1.0,
+    dazeDurationMult: 1.0,
+    lineCapacityMult: 1.0,
+    combatPerkLabel: '-12% Fish Speed',
+    description: '+15% weight and calms fish movement speed by 12%.',
   },
   {
     itemId: POND_ITEM_IDS.BAIT_RIVER_SHRIMP,
@@ -194,7 +331,13 @@ export const POND_BAIT_SPECS: readonly PondBaitSpec[] = [
     rareTierBonusPct: 25,
     fishSpeedMult: 1.0,
     catchBarWidthBonus: 0,
-    description: '+25% Deep Basin & Sunken Grotto species attraction.',
+    staminaDrainMult: 1.0,
+    tensionDrainMult: 1.0,
+    reelerDamageMult: 1.0,
+    dazeDurationMult: 1.18,
+    lineCapacityMult: 1.0,
+    combatPerkLabel: '+18% Daze Window',
+    description: '+25% rare attraction and extends the daze crank window by 18%.',
   },
   {
     itemId: POND_ITEM_IDS.BAIT_HEAVY_CHUM,
@@ -206,7 +349,13 @@ export const POND_BAIT_SPECS: readonly PondBaitSpec[] = [
     rareTierBonusPct: 15,
     fishSpeedMult: 1.02,
     catchBarWidthBonus: 0,
-    description: '+35% trophy weight & boosted Large/Huge odds.',
+    staminaDrainMult: 1.0,
+    tensionDrainMult: 1.0,
+    reelerDamageMult: 1.2,
+    dazeDurationMult: 1.0,
+    lineCapacityMult: 1.0,
+    combatPerkLabel: '+20% Crank DMG',
+    description: '+35% trophy weight and boosts rotary crank damage by 20%.',
   },
   {
     itemId: POND_ITEM_IDS.BAIT_PRISMATIC_LURE,
@@ -217,8 +366,14 @@ export const POND_BAIT_SPECS: readonly PondBaitSpec[] = [
     weightBonusPct: 25,
     rareTierBonusPct: 40,
     fishSpeedMult: 0.92,
-    catchBarWidthBonus: 0.1,
-    description: '+40% rare odds, +25% weight, and +10% catch-bar width.',
+    catchBarWidthBonus: 0.12,
+    staminaDrainMult: 1.0,
+    tensionDrainMult: 1.0,
+    reelerDamageMult: 1.0,
+    dazeDurationMult: 1.0,
+    lineCapacityMult: 1.15,
+    combatPerkLabel: '+12% Bar & +15% Line Cap',
+    description: '+40% rare odds, +12% catch-bar width, and +15% line capacity.',
   },
 ];
 
@@ -227,6 +382,10 @@ export interface PondFishSpec {
   name: string;
   tier: PondTier;
   aiPattern: FishAiPattern;
+  archetype: FishCombatArchetype;
+  baseHealth: number;
+  baseStamina: number;
+  basePullRate: number;
   difficulty: number; // 0.25 .. 0.88
   minWeightGrams: number;
   maxWeightGrams: number;
@@ -246,6 +405,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Sunleaf Minnow',
     tier: 'shallow',
     aiPattern: 'smooth',
+    archetype: 'cruiser',
+    baseHealth: 98,
+    baseStamina: 58,
+    basePullRate: 8.2,
     difficulty: 0.28,
     minWeightGrams: 80,
     maxWeightGrams: 260,
@@ -262,6 +425,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Moss Loach',
     tier: 'shallow',
     aiPattern: 'sinker',
+    archetype: 'tank',
+    baseHealth: 143,
+    baseStamina: 74,
+    basePullRate: 10.6,
     difficulty: 0.34,
     minWeightGrams: 120,
     maxWeightGrams: 380,
@@ -278,6 +445,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Copper Carp',
     tier: 'shallow',
     aiPattern: 'smooth',
+    archetype: 'cruiser',
+    baseHealth: 128,
+    baseStamina: 68,
+    basePullRate: 9.4,
     difficulty: 0.36,
     minWeightGrams: 260,
     maxWeightGrams: 720,
@@ -294,6 +465,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Dewdrop Dace',
     tier: 'shallow',
     aiPattern: 'darting',
+    archetype: 'sprinter',
+    baseHealth: 105,
+    baseStamina: 62,
+    basePullRate: 9.8,
     difficulty: 0.44,
     minWeightGrams: 140,
     maxWeightGrams: 420,
@@ -311,6 +486,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Lantern Koi',
     tier: 'deep',
     aiPattern: 'smooth',
+    archetype: 'cruiser',
+    baseHealth: 180,
+    baseStamina: 88,
+    basePullRate: 11.4,
     difficulty: 0.48,
     minWeightGrams: 520,
     maxWeightGrams: 1450,
@@ -327,6 +506,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Jade Perch',
     tier: 'deep',
     aiPattern: 'darting',
+    archetype: 'sprinter',
+    baseHealth: 165,
+    baseStamina: 84,
+    basePullRate: 12.2,
     difficulty: 0.56,
     minWeightGrams: 450,
     maxWeightGrams: 1200,
@@ -343,6 +526,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Amber Catfish',
     tier: 'deep',
     aiPattern: 'sinker',
+    archetype: 'tank',
+    baseHealth: 248,
+    baseStamina: 112,
+    basePullRate: 14.5,
     difficulty: 0.6,
     minWeightGrams: 950,
     maxWeightGrams: 2600,
@@ -360,6 +547,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Prism Angelfish',
     tier: 'grotto',
     aiPattern: 'erratic',
+    archetype: 'trickster',
+    baseHealth: 218,
+    baseStamina: 102,
+    basePullRate: 13.8,
     difficulty: 0.68,
     minWeightGrams: 420,
     maxWeightGrams: 1180,
@@ -376,6 +567,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Opal Sturgeon',
     tier: 'grotto',
     aiPattern: 'sinker',
+    archetype: 'tank',
+    baseHealth: 353,
+    baseStamina: 138,
+    basePullRate: 17.2,
     difficulty: 0.74,
     minWeightGrams: 1800,
     maxWeightGrams: 4800,
@@ -392,6 +587,10 @@ export const POND_FISH_SPECS: readonly PondFishSpec[] = [
     name: 'Starlight Arowana',
     tier: 'grotto',
     aiPattern: 'erratic',
+    archetype: 'apex',
+    baseHealth: 323,
+    baseStamina: 132,
+    basePullRate: 16.8,
     difficulty: 0.84,
     minWeightGrams: 1200,
     maxWeightGrams: 3400,
@@ -596,27 +795,125 @@ export function classifyFishSizeTier(ratio: number): PondFishSizeTier {
   return 'tiny';
 }
 
-export function rollPondFishCatch(opts: {
+export function rodXpForNextLevel(level: number): number {
+  const lv = Math.max(1, Math.min(MAX_ROD_PERSONAL_LEVEL, Math.floor(level || 1)));
+  if (lv >= MAX_ROD_PERSONAL_LEVEL) return 0;
+  return Math.round(45 * Math.pow(lv, 1.32));
+}
+
+export function computeRodXpGain(opts: {
+  fish: PondFishSpec;
+  sizeTier: PondFishSizeTier;
+  isPerfect: boolean;
+}): number {
+  const sizeMult: Record<PondFishSizeTier, number> = {
+    tiny: 0.85,
+    small: 0.95,
+    medium: 1.05,
+    large: 1.25,
+    huge: 1.5,
+  };
+  const perfectMult = opts.isPerfect ? 1.5 : 1.0;
+  return Math.max(5, Math.round(opts.fish.anglerXp * sizeMult[opts.sizeTier] * perfectMult));
+}
+
+export interface RodMkUpgradeRecipe {
+  rodItemId: number;
+  targetMk: 2 | 3 | 4 | 5;
+  requiredRodLevel: number;
+  bioCrystals: number;
+  digibits: number;
+  signatureFishItemId?: number;
+}
+
+export function getRodMkUpgradeRecipe(
+  rodItemId: number,
+  targetMk: 2 | 3 | 4 | 5
+): RodMkUpgradeRecipe {
+  const rod = getPondRodSpec(rodItemId) ?? POND_ROD_SPECS[0];
+  const t = rod.tier;
+  const requiredRodLevel = ROD_MK_UNLOCK_LEVELS[targetMk];
+  if (targetMk === 2) {
+    return { rodItemId: rod.itemId, targetMk, requiredRodLevel, bioCrystals: 2 * t, digibits: 120 * t };
+  }
+  if (targetMk === 3) {
+    return { rodItemId: rod.itemId, targetMk, requiredRodLevel, bioCrystals: 4 * t, digibits: 260 * t };
+  }
+  if (targetMk === 4) {
+    return { rodItemId: rod.itemId, targetMk, requiredRodLevel, bioCrystals: 7 * t, digibits: 480 * t };
+  }
+  return {
+    rodItemId: rod.itemId,
+    targetMk,
+    requiredRodLevel,
+    bioCrystals: 12 * t,
+    digibits: 850 * t,
+    signatureFishItemId: rod.masterworkFishItemId,
+  };
+}
+
+export function isRodUpgradeReady(rodLevel: number, mkRank: RodMkRank): boolean {
+  if (mkRank >= MAX_ROD_MK_RANK) return false;
+  const nextMk = (mkRank + 1) as 2 | 3 | 4 | 5;
+  return rodLevel >= ROD_MK_UNLOCK_LEVELS[nextMk];
+}
+
+export interface EffectivePondRodStats {
+  rodItemId: number;
+  rodLevel: number;
+  mkRank: RodMkRank;
+  mkLabel: string;
+  castRangeTiles: number;
+  catchBarWidthMult: number;
+  trophyOddsBonusPct: number;
+  reelStaminaDrain: number;
+  reelerDamagePower: number;
+  lineTensionCapacity: number;
+}
+
+export function computeEffectivePondRodStats(
+  rodItemId: number,
+  rodLevel = 1,
+  mkRank: RodMkRank = 1
+): EffectivePondRodStats {
+  const rod = getPondRodSpec(rodItemId) ?? POND_ROD_SPECS[0];
+  const lv = Math.max(1, Math.min(MAX_ROD_PERSONAL_LEVEL, Math.floor(rodLevel || 1)));
+  const mk = Math.max(1, Math.min(MAX_ROD_MK_RANK, Math.floor(mkRank || 1))) as RodMkRank;
+  const lvBonus = (lv - 1) * 0.015; // +1.5% stamina drain & tension per level
+  const mkSteps = mk - 1;
+  return {
+    rodItemId: rod.itemId,
+    rodLevel: lv,
+    mkRank: mk,
+    mkLabel: ROD_MK_LABELS[mk],
+    castRangeTiles: rod.castRangeTiles + (mk >= 5 ? 1 : 0),
+    catchBarWidthMult: Number((rod.catchBarWidthMult + mkSteps * 0.04).toFixed(3)),
+    trophyOddsBonusPct: rod.trophyOddsBonusPct + mkSteps * 3,
+    reelStaminaDrain: Math.round(rod.reelStaminaDrain * (1 + lvBonus + mkSteps * 0.1)),
+    reelerDamagePower: Math.round(rod.reelerDamagePower * (1 + mkSteps * 0.12)),
+    lineTensionCapacity: Math.round(rod.lineTensionCapacity * (1 + lvBonus + mkSteps * 0.1)),
+  };
+}
+
+export function rollPondHookedFish(opts: {
   pondTier: PondTier;
   rodItemId: number;
+  rodLevel?: number;
+  mkRank?: RodMkRank;
   baitItemId?: number | null;
   inHotspot?: boolean;
-  qualityScore: number; // 0..1
-  isPerfect: boolean;
   rng?: () => number;
 }): {
   fish: PondFishSpec;
   weightGrams: number;
+  weightRatio: number;
   sizeTier: PondFishSizeTier;
-  anglerXp: number;
-  bonusCatalyst: boolean;
 } {
   const rng = opts.rng ?? Math.random;
-  const rod = getPondRodSpec(opts.rodItemId) ?? POND_ROD_SPECS[0];
+  const rodStats = computeEffectivePondRodStats(opts.rodItemId, opts.rodLevel ?? 1, opts.mkRank ?? 1);
   const bait = opts.baitItemId ? getPondBaitSpec(opts.baitItemId) : null;
   const rareBonus = (bait?.rareTierBonusPct ?? 0) + (opts.inHotspot ? 18 : 0);
 
-  // Pick tier pool up to the pond's unlocked tier
   let chosenTier: PondTier = opts.pondTier;
   if (opts.pondTier === 'grotto') {
     const roll = rng() * 100;
@@ -641,20 +938,140 @@ export function rollPondFishCatch(opts: {
     }
   }
 
-  // Weight roll blends RNG + qualityScore + rod trophy bonus + bait + hotspot + Perfect bonus
-  const q = Math.max(0, Math.min(1, opts.qualityScore));
   const trophyBonus =
-    (rod.trophyOddsBonusPct + (bait?.weightBonusPct ?? 0) + (opts.inHotspot ? 12 : 0)) / 100;
-  const baseRatio = Math.max(0, Math.min(1, rng() * 0.62 + q * 0.34 + trophyBonus * 0.45));
-  let weightGrams = Math.round(
+    (rodStats.trophyOddsBonusPct + (bait?.weightBonusPct ?? 0) + (opts.inHotspot ? 12 : 0)) / 100;
+  const baseRatio = Math.max(0, Math.min(1, rng() * 0.78 + trophyBonus * 0.48));
+  const weightGrams = Math.round(
     fish.minWeightGrams + baseRatio * (fish.maxWeightGrams - fish.minWeightGrams)
   );
-  if (opts.isPerfect) {
-    weightGrams = Math.round(weightGrams * (1 + PERFECT_CATCH_WEIGHT_BONUS));
+  const weightRatio = Math.max(
+    0,
+    Math.min(1, (weightGrams - fish.minWeightGrams) / Math.max(1, fish.maxWeightGrams - fish.minWeightGrams))
+  );
+  const sizeTier = classifyFishSizeTier(weightRatio);
+  return { fish, weightGrams, weightRatio, sizeTier };
+}
+
+export function computePondCombatStats(opts: {
+  fish: PondFishSpec;
+  weightGrams: number;
+  rodItemId: number;
+  rodLevel?: number;
+  mkRank?: RodMkRank;
+  baitItemId?: number | null;
+  inHotspot?: boolean;
+}) {
+  const { fish } = opts;
+  const arch = FISH_ARCHETYPE_SPECS[fish.archetype];
+  const rodStats = computeEffectivePondRodStats(opts.rodItemId, opts.rodLevel ?? 1, opts.mkRank ?? 1);
+  const bait = opts.baitItemId ? getPondBaitSpec(opts.baitItemId) : null;
+
+  const wRatio = Math.max(
+    0,
+    Math.min(1, (opts.weightGrams - fish.minWeightGrams) / Math.max(1, fish.maxWeightGrams - fish.minWeightGrams))
+  );
+  const sizeHealthMult = 0.75 + 0.9 * Math.pow(wRatio, 1.15); // 0.75x Tiny -> 1.65x Huge
+  const sizeStaminaMult = 0.8 + 0.45 * wRatio; // 0.80x Tiny -> 1.25x Huge
+  const sizeTensionPullMult = 0.85 + 0.35 * wRatio; // 0.85x Tiny -> 1.20x Huge
+
+  const fishMaxHealth = Math.round(fish.baseHealth * sizeHealthMult);
+  const fishMaxStamina = Math.round(fish.baseStamina * arch.staminaMult * sizeStaminaMult);
+  const fishLineTensionDepletionRate = Number(
+    (fish.basePullRate * arch.pullMult * sizeTensionPullMult * (bait?.tensionDrainMult ?? 1)).toFixed(2)
+  );
+  const rodReelStrength = Math.round(rodStats.reelStaminaDrain * (bait?.staminaDrainMult ?? 1));
+  const rodDamagePower = Math.round(rodStats.reelerDamagePower * (bait?.reelerDamageMult ?? 1));
+  const rodLineTensionCapacity = Math.round(rodStats.lineTensionCapacity * (bait?.lineCapacityMult ?? 1));
+  const targetZoneWidth = Math.max(
+    0.16,
+    Math.min(0.44, 0.22 * (rodStats.catchBarWidthMult + (bait?.catchBarWidthBonus ?? 0)))
+  );
+  const fishMoveSpeed = Number(
+    ((0.7 + fish.difficulty * 0.65) * arch.speedMult * (bait?.fishSpeedMult ?? 1)).toFixed(3)
+  );
+  const fishRunProbability = Number(
+    Math.max(0.3, (0.62 + fish.difficulty * 0.72) * arch.runProbMult).toFixed(3)
+  );
+  const dazeMult = arch.dazeMult * (bait?.dazeDurationMult ?? 1);
+  const dazeMinSec = Number((4.2 * dazeMult).toFixed(2));
+  const dazeMaxSec = Number((6.8 * dazeMult).toFixed(2));
+  const waitBase = (1.6 + 1.0) * (bait?.biteWaitMult ?? 1);
+  const waitDurationSec = Number((opts.inHotspot ? waitBase * HOTSPOT_BITE_WAIT_MULT : waitBase).toFixed(2));
+
+  return {
+    weightRatio: wRatio,
+    sizeHealthMult,
+    sizeStaminaMult,
+    sizeTensionPullMult,
+    fishMaxHealth,
+    fishMaxStamina,
+    fishLineTensionDepletionRate,
+    rodReelStrength,
+    rodDamagePower,
+    rodLineTensionCapacity,
+    targetZoneWidth,
+    fishMoveSpeed,
+    fishRunProbability,
+    fishMovementUnpredictability: arch.unpredictability,
+    dazeMinSec,
+    dazeMaxSec,
+    waitDurationSec,
+  };
+}
+
+export function rollPondFishCatch(opts: {
+  pondTier: PondTier;
+  rodItemId: number;
+  rodLevel?: number;
+  mkRank?: RodMkRank;
+  baitItemId?: number | null;
+  inHotspot?: boolean;
+  qualityScore: number; // 0..1
+  isPerfect: boolean;
+  hookedFishItemId?: number;
+  hookedWeightGrams?: number;
+  rng?: () => number;
+}): {
+  fish: PondFishSpec;
+  weightGrams: number;
+  sizeTier: PondFishSizeTier;
+  anglerXp: number;
+  bonusCatalyst: boolean;
+} {
+  const rng = opts.rng ?? Math.random;
+  const q = Math.max(0, Math.min(1, opts.qualityScore));
+
+  let fish: PondFishSpec | null = null;
+  let weightGrams = 0;
+
+  if (typeof opts.hookedFishItemId === 'number') {
+    const candidate = getPondFishSpec(opts.hookedFishItemId);
+    const tierOrder: Record<PondTier, number> = { shallow: 1, deep: 2, grotto: 3 };
+    if (candidate && tierOrder[candidate.tier] <= tierOrder[opts.pondTier]) {
+      fish = candidate;
+      const rawW = typeof opts.hookedWeightGrams === 'number' ? opts.hookedWeightGrams : candidate.minWeightGrams;
+      weightGrams = Math.round(Math.max(candidate.minWeightGrams, Math.min(candidate.maxWeightGrams, rawW)));
+    }
   }
-  const normalizedRatio = Math.min(
-    1,
-    (weightGrams - fish.minWeightGrams) / Math.max(1, fish.maxWeightGrams - fish.minWeightGrams)
+
+  if (!fish) {
+    const hooked = rollPondHookedFish({
+      pondTier: opts.pondTier,
+      rodItemId: opts.rodItemId,
+      rodLevel: opts.rodLevel,
+      mkRank: opts.mkRank,
+      baitItemId: opts.baitItemId,
+      inHotspot: opts.inHotspot,
+      rng,
+    });
+    fish = hooked.fish;
+    weightGrams = hooked.weightGrams;
+  }
+
+  // Zero post-fight weight change: sizeTier matches the exact hooked weight
+  const normalizedRatio = Math.max(
+    0,
+    Math.min(1, (weightGrams - fish.minWeightGrams) / Math.max(1, fish.maxWeightGrams - fish.minWeightGrams))
   );
   const sizeTier = classifyFishSizeTier(normalizedRatio);
   const xpMult = opts.isPerfect ? 1.5 : 1 + q * 0.25;
@@ -780,8 +1197,8 @@ export const POND_CATALOG_ENTRIES: Readonly<Record<number, ItemDefinition>> = {
   [POND_ITEM_IDS.BIO_CATALYST]: {
     id: POND_ITEM_IDS.BIO_CATALYST,
     key: 'bio_catalyst',
-    name: 'Bio-Catalyst',
-    description: 'Refined from pond fish. Apply to an active ATM, Matteragen, or Tackle Box to cut remaining time by 20%.',
+    name: 'Bio-Crystal',
+    description: 'Crystalline essence refined from pond fish. Upgrades rods at the Fishing Station and overclocks active providers (-20% time).',
     category: 'consumable',
     rarity: 'uncommon',
     stackLimit: 500,
@@ -800,7 +1217,7 @@ export const POND_CATALOG_ENTRIES: Readonly<Record<number, ItemDefinition>> = {
     id: POND_ITEM_IDS.BIO_INFUSER,
     key: 'bio_infuser',
     name: 'Bio-Infuser',
-    description: 'Converts pond fish into Bio-Catalyst charges and crafts unlocked Pond Decor.',
+    description: 'Refines pond fish into Bio-Crystals and crafts the Fishing Station & Pond Decor.',
     category: 'interactive',
     rarity: 'uncommon',
     stackLimit: 20,
@@ -815,6 +1232,26 @@ export const POND_CATALOG_ENTRIES: Readonly<Record<number, ItemDefinition>> = {
     colorPrimary: '#14b8a6',
     colorSecondary: '#134e4a',
     colorAccent: '#67e8f9',
+  },
+  [POND_ITEM_IDS.FISHING_STATION]: {
+    id: POND_ITEM_IDS.FISHING_STATION,
+    key: 'fishing_station',
+    name: 'Fishing Station',
+    description: 'Angler workbench for upgrading leveled Pond Rods from Mk I to Mk V Masterwork using Bio-Crystals & DigiBits.',
+    category: 'interactive',
+    rarity: 'rare',
+    stackLimit: 20,
+    collision: 'none',
+    breakable: true,
+    hardness: 2,
+    placeable: true,
+    tradeable: false,
+    gemValue: 0,
+    xpValue: 0,
+    transparent: true,
+    colorPrimary: '#0ea5e9',
+    colorSecondary: '#78350f',
+    colorAccent: '#fde047',
   },
   [POND_ITEM_IDS.TACKLE_BOX]: {
     id: POND_ITEM_IDS.TACKLE_BOX,
