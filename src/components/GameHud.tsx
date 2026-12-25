@@ -1,8 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ZoomIn,
-} from 'lucide-react';
-import {
   getItemDef,
   ITEM_IDS,
   type PlayerStatKey,
@@ -63,6 +60,8 @@ import {
   PixelMoveArrowTexture,
   PixelPunchJoystickHousing,
 } from './hud/movementControlTextures.tsx';
+import { PixelWaterDropIcon, PixelZoomIcon } from './hud/hudPixelIcons.tsx';
+import { PixelCornerRivets } from './ui/PixelUiTextures.tsx';
 import { HudValueIndicatorsOverlay } from './hud/HudValueIndicatorsOverlay.tsx';
 import type { MasteryCoinDisciplineKind } from './hud/masteryCoinIcons.tsx';
 import {
@@ -377,10 +376,10 @@ const PunchJoystick: React.FC<PunchJoystickProps> = ({ selectedItemId, isPortrai
         ref={knobElRef}
         className={`pointer-events-none relative z-[1] ${
           isPortrait ? 'w-8 h-8' : 'w-10 h-10'
-        } rounded-[8px] border-2 flex flex-col items-center justify-center shadow-[0_2px_8px_rgba(2,132,199,0.55)] will-change-transform ${
+        } rounded-[6px] border-[1.5px] flex flex-col items-center justify-center will-change-transform transition-colors ${
           active
-            ? 'bg-[#0ea5e9] border-[#e0f2fe]'
-            : 'bg-[#0369a1] border-[#7dd3fc]/85'
+            ? 'bg-[#0b3559]/85 border-[#bae6fd] shadow-[inset_0_1px_0_rgba(224,242,254,0.45),0_0_14px_rgba(56,189,248,0.65)]'
+            : 'bg-[#061022]/65 border-[#38bdf8]/65 shadow-[inset_0_1px_0_rgba(186,230,253,0.22),0_2px_8px_rgba(2,6,18,0.55)]'
         }`}
         style={{
           transform: 'translate3d(0px, 0px, 0)',
@@ -984,32 +983,23 @@ export const GameHud: React.FC<GameHudProps> = ({
               aria-label={`Open profile for ${playerName}`}
               title={`Profile: ${playerName} (Tap to open)`}
               onClick={() => togglePanel('profile')}
-              className={`pointer-events-auto group cursor-pointer animate-hud-slide-down relative inline-flex items-center hud-pixel-plate-shell transition-transform select-none ${
+              className={`pointer-events-auto group cursor-pointer animate-hud-slide-down relative inline-flex items-center hud-glass-plate select-none ${
+                role === 'admin' ? 'hud-glass-plate--admin' : ''
+              } ${
                 isPortrait
-                  ? 'min-h-[46px] min-w-[168px] pl-5 pr-5 pt-2 pb-1.5'
-                  : 'min-h-[52px] min-w-[214px] pl-6 pr-6 pt-2.5 pb-2'
+                  ? 'min-h-[46px] min-w-[168px] px-2.5 py-1.5'
+                  : 'min-h-[52px] min-w-[214px] px-3 py-2'
               }`}
             >
-              {/* Custom 16-bit Pixel-Art Plate Backdrop (Player: cyan/slate, Admin: gold-crowned) */}
-              <img
-                src={
-                  role === 'admin'
-                    ? '/assets/ui/hud/profile-plate-admin.png'
-                    : '/assets/ui/hud/profile-plate-player.png'
-                }
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                className="hud-pixel-art pointer-events-none absolute inset-0 w-full h-full object-fill select-none"
-              />
+              <PixelCornerRivets accent={role === 'admin' ? 'gold' : 'cyan'} />
 
               {/* Inner Container Stack */}
               <div className="relative z-10 flex flex-col w-full gap-1">
                 <div className={`flex items-center w-full ${isPortrait ? 'gap-1.5' : 'gap-2'}`}>
                   {/* Inner Crest Box Container */}
                   <span
-                    className={`${
-                      role === 'admin' ? 'hud-pixel-box-gold' : 'hud-pixel-box-cyan'
+                    className={`hud-glass-surface ${
+                      role === 'admin' ? 'hud-glass-surface--gold' : 'hud-glass-surface--cyan'
                     } relative flex items-center justify-center shrink-0 ${
                       isPortrait ? 'w-7 h-7' : 'w-8 h-8'
                     }`}
@@ -1027,16 +1017,16 @@ export const GameHud: React.FC<GameHudProps> = ({
 
                   {/* Inner Name Plate Container */}
                   <span
-                    className={`${
-                      role === 'admin' ? 'hud-pixel-box-gold' : 'hud-pixel-box-cyan'
+                    className={`hud-glass-surface ${
+                      role === 'admin' ? 'hud-glass-surface--gold' : 'hud-glass-surface--cyan'
                     } flex-1 min-w-0 inline-flex items-center ${
                       isPortrait ? 'h-7 px-1.5' : 'h-8 px-2'
                     }`}
                   >
                     <span
-                      className={`font-pixel font-bold tracking-wide truncate max-w-[105px] sm:max-w-[145px] hud-pixel-text-shadow leading-none ${
+                      className={`font-display font-bold tracking-wide truncate max-w-[105px] sm:max-w-[145px] hud-pixel-text-shadow leading-none ${
                         role === 'admin' ? 'text-[#fef08a]' : 'text-[#f8fafc]'
-                      } ${isPortrait ? 'text-[11px]' : 'text-[12.5px]'}`}
+                      } ${isPortrait ? 'text-[11.5px]' : 'text-[13px]'}`}
                     >
                       {playerName || 'Explorer'}
                     </span>
@@ -1044,7 +1034,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
                   {/* Inner Level Badge Container */}
                   <span
-                    className={`hud-pixel-box-gold inline-flex items-center justify-center shrink-0 ${
+                    className={`hud-glass-surface hud-glass-surface--gold inline-flex items-center justify-center shrink-0 ${
                       isPortrait ? 'h-7 px-1.5' : 'h-8 px-2'
                     }`}
                   >
@@ -1082,7 +1072,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               <button
                 type="button"
                 onClick={onReconnectNow}
-                className="pixel-btn pixel-btn-ruby !h-9 !px-2.5 !text-[10px] whitespace-nowrap"
+                className="hud-glass-surface hud-glass-surface--rose !h-9 !px-2.5 !text-[10px] font-display font-bold whitespace-nowrap cursor-pointer"
               >
                 Retry
               </button>
@@ -1105,14 +1095,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     setZoomOpen(true);
                   }}
-                  className="pixel-slot touch-hit-expand relative w-9 h-9 flex items-center justify-center text-[#ecf6ff] hover:text-[#38bdf8] cursor-pointer shrink-0"
+                  className="hud-glass-btn hud-glass-btn--cyan touch-hit-expand relative w-[42px] h-[42px] text-[#ecf6ff] cursor-pointer shrink-0"
                 >
-                  <ZoomIn className="w-4 h-4 shrink-0" />
+                  <PixelZoomIcon className="w-4 h-4 shrink-0" />
                 </button>
               ) : (
                 <div
                   data-testid="hud-zoom-popover"
-                  className="alteria-wallet-frame h-9 px-2.5 flex items-center gap-2 shrink-0"
+                  className="hud-glass-surface hud-glass-surface--cyan h-[42px] px-2.5 flex items-center gap-2 shrink-0"
                 >
                   <button
                     type="button"
@@ -1121,7 +1111,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     onClick={() => setZoomOpen(false)}
                     className="text-[#ecf6ff] hover:text-[#38bdf8] cursor-pointer shrink-0 flex items-center justify-center"
                   >
-                    <ZoomIn className="w-3.5 h-3.5" />
+                    <PixelZoomIcon className="w-3.5 h-3.5" />
                   </button>
                   <input
                     type="range"
@@ -1150,7 +1140,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
             {!isPortrait && showFpsHz && (
               <div
-                className="alteria-wallet-frame h-9 px-2.5 flex items-center text-[10px] font-mono-num font-bold text-[#9be7ff] shrink-0 select-none"
+                className="hud-glass-surface hud-glass-surface--cyan h-[42px] px-2.5 flex items-center text-[10px] font-mono-num font-bold text-[#9be7ff] shrink-0 select-none"
                 title="Frame rate and detected display refresh rate"
               >
                 <span ref={fpsHzDisplayRef} data-testid="hud-fps-hz-display">
@@ -1170,8 +1160,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   e.currentTarget.blur();
                   onOpenDeveloperTools();
                 }}
-                className={`touch-hit-expand relative w-[42px] h-[42px] flex items-center justify-center cursor-pointer shrink-0 transition-transform ${
-                  adminWorldEdit ? 'hud-pixel-btn-gold scale-[1.03]' : 'hud-pixel-btn-gold'
+                className={`hud-glass-btn hud-glass-btn--gold touch-hit-expand relative w-[42px] h-[42px] cursor-pointer shrink-0 ${
+                  adminWorldEdit ? 'is-active' : ''
                 }`}
               >
                 <img
@@ -1198,7 +1188,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onPause();
               }}
-              className="hud-pixel-btn-cyan touch-hit-expand relative w-[42px] h-[42px] flex items-center justify-center cursor-pointer shrink-0 transition-transform"
+              className="hud-glass-btn hud-glass-btn--cyan touch-hit-expand relative w-[42px] h-[42px] cursor-pointer shrink-0"
             >
               <img
                 src="/assets/ui/hud/hud-icon-menu.png"
@@ -1264,7 +1254,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         className="mb-auto mt-2 sm:mt-3 flex flex-col items-center gap-2 pointer-events-none"
       >
         {liveBuffs.length > 0 && (
-          <div className="pixel-box flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 text-[10px] font-mono-num text-[#5eead4]">
+          <div className="hud-glass-surface hud-glass-surface--emerald flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 text-[10px] font-mono-num text-[#6ee7b7]">
             {liveBuffs.map((b) => {
               const remSec = Math.max(0, Math.ceil((b.expiresAt - nowMs) / 1000));
               const m = Math.floor(remSec / 60);
@@ -1279,7 +1269,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         )}
 
         {toastMessage && (
-          <div className="pixel-wood-box text-[#fde68a] text-xs font-bold px-3.5 py-1.5 border-[#f5b942]/70">
+          <div className="hud-glass-surface hud-glass-surface--gold text-[#fde68a] text-xs font-semibold px-3.5 py-1.5">
             {toastMessage}
           </div>
         )}
@@ -1340,7 +1330,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
           <div
             data-testid="hud-hotbar"
-            className="alteria-hotbar-tray flex items-center gap-1 p-1.5 max-w-full overflow-x-auto"
+            className="alteria-hotbar-tray hud-hotbar-tray flex items-center gap-1 p-1.5 max-w-full overflow-x-auto"
           >
             {hotbarItemIds.map((itemId, idx) => {
               const isPrimarySlot = idx === 0;
@@ -1579,10 +1569,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 setActivePanel((cur) => (cur === 'backpack' ? 'none' : 'backpack'));
               }}
-              className={`relative w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] shrink-0 flex flex-col items-center justify-center gap-0.5 touch-none select-none cursor-pointer transition-transform ${
+              className={`hud-glass-btn relative w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] shrink-0 flex flex-col items-center justify-center gap-0.5 touch-none select-none cursor-pointer ${
                 activePanel === 'backpack'
-                  ? 'hud-pixel-btn-gold -translate-y-0.5'
-                  : 'hud-pixel-btn-cyan'
+                  ? 'hud-glass-btn--gold is-active'
+                  : 'hud-glass-btn--cyan'
               }`}
             >
               <img
@@ -1597,7 +1587,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 className="hud-pixel-art w-6 h-6 sm:w-7 sm:h-7 shrink-0 select-none"
               />
               <span
-                className={`text-[7.5px] font-pixel font-bold uppercase leading-none hud-pixel-text-shadow ${
+                className={`text-[8px] font-display font-bold uppercase tracking-wide leading-none hud-pixel-text-shadow ${
                   activePanel === 'backpack' ? 'text-[#fde68a]' : 'text-[#ecf6ff]'
                 }`}
               >
@@ -1974,7 +1964,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {vaultboxPlacementActive && (
         <div
           data-testid="vaultbox-placement-banner"
-          className="pointer-events-auto fixed top-16 left-1/2 -translate-x-1/2 z-30 pixel-box px-3.5 py-2 flex items-center gap-3 !border-[#34d399] shadow-lg"
+          className="pointer-events-auto fixed top-16 left-1/2 -translate-x-1/2 z-30 hud-glass-surface hud-glass-surface--emerald px-3.5 py-2 flex items-center gap-3"
         >
           <span className="text-xs font-bold text-[#6ee7b7]">
             {currentWorld && isHomeworldV2(currentWorld)
@@ -1998,7 +1988,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {matteragenRelocateActive && (
         <div
           data-testid="matteragen-relocate-banner"
-          className="pointer-events-auto fixed top-16 left-1/2 -translate-x-1/2 z-30 pixel-box px-3.5 py-2 flex items-center gap-3 !border-[#2dd4bf] shadow-lg"
+          className="pointer-events-auto fixed top-16 left-1/2 -translate-x-1/2 z-30 hud-glass-surface hud-glass-surface--emerald px-3.5 py-2 flex items-center gap-3"
         >
           <span className="text-xs font-bold text-[#5eead4]">
             Tap any highlighted emerald tile to relocate Matteragen (preserves all upgrades)
@@ -2018,13 +2008,13 @@ export const GameHud: React.FC<GameHudProps> = ({
       {selectedItemId === ITEM_IDS.POND_WATERING_CAN && mode === 'playing' && (
         <div
           data-testid="watering-can-pill"
-          className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-full border border-sky-400/50 bg-[#061529]/90 px-3 py-1 text-xs font-bold text-sky-100 shadow-lg"
+          className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-30 hud-glass-surface hud-glass-surface--cyan flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-[#e0f2fe]"
         >
-          <span>💧</span>
-          <span>
+          <PixelWaterDropIcon className="w-3.5 h-3.5 shrink-0" />
+          <span className="font-mono-num tabular-nums">
             {wateringCanCharges} / {WATERING_CAN_MAX_CHARGES}
           </span>
-          <span className="text-[10px] font-normal text-sky-300/80">
+          <span className="text-[10px] font-normal text-[#93c5fd]">
             {wateringCanCharges > 0 ? 'Tap soil to water' : 'Tap Pond Water to fill'}
           </span>
         </div>

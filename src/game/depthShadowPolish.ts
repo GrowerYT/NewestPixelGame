@@ -71,10 +71,10 @@ export function computeBackgroundDepthShadowRects(
   });
 
   // Scale shadow strength proportionally when dynamic lighting is active
-  const sScale = dynamicLightingActive ? 0.78 : 1.0;
+  const sScale = dynamicLightingActive ? 0.92 : 1.0;
 
-  // Pixel-stepped band widths proportional to tileSize (default 60px -> 4, 8, 12px)
-  const unit = Math.max(2, Math.round(tileSize / 15));
+  // Pixel-stepped band widths proportional to tileSize (default 60px -> 5, 10, 15px)
+  const unit = Math.max(3, Math.round(tileSize / 12));
   const step1 = unit;
   const step2 = unit * 2;
   const step3 = unit * 3;
@@ -87,21 +87,21 @@ export function computeBackgroundDepthShadowRects(
       y: py,
       w: tileSize,
       h: step1,
-      fillStyle: rgba(shadowRgb, 0.46 * sScale),
+      fillStyle: rgba(shadowRgb, 0.58 * sScale),
     });
     rects.push({
       x: px,
       y: py + step1,
       w: tileSize,
       h: step1,
-      fillStyle: rgba(shadowRgb, 0.26 * sScale),
+      fillStyle: rgba(shadowRgb, 0.36 * sScale),
     });
     rects.push({
       x: px,
       y: py + step2,
       w: tileSize,
       h: step1,
-      fillStyle: rgba(shadowRgb, 0.12 * sScale),
+      fillStyle: rgba(shadowRgb, 0.18 * sScale),
     });
   }
 
@@ -112,21 +112,21 @@ export function computeBackgroundDepthShadowRects(
       y: py,
       w: step1,
       h: tileSize,
-      fillStyle: rgba(shadowRgb, 0.40 * sScale),
+      fillStyle: rgba(shadowRgb, 0.52 * sScale),
     });
     rects.push({
       x: px + step1,
       y: py,
       w: step1,
       h: tileSize,
-      fillStyle: rgba(shadowRgb, 0.22 * sScale),
+      fillStyle: rgba(shadowRgb, 0.30 * sScale),
     });
     rects.push({
       x: px + step2,
       y: py,
       w: step1,
       h: tileSize,
-      fillStyle: rgba(shadowRgb, 0.10 * sScale),
+      fillStyle: rgba(shadowRgb, 0.15 * sScale),
     });
   }
 
@@ -137,14 +137,14 @@ export function computeBackgroundDepthShadowRects(
       y: py,
       w: step1,
       h: tileSize,
-      fillStyle: rgba(shadowRgb, 0.24 * sScale),
+      fillStyle: rgba(shadowRgb, 0.30 * sScale),
     });
     rects.push({
       x: px + tileSize - step2,
       y: py,
       w: step1,
       h: tileSize,
-      fillStyle: rgba(shadowRgb, 0.10 * sScale),
+      fillStyle: rgba(shadowRgb, 0.14 * sScale),
     });
   }
 
@@ -155,34 +155,34 @@ export function computeBackgroundDepthShadowRects(
       y: py + tileSize - step1,
       w: tileSize,
       h: step1,
-      fillStyle: rgba(shadowRgb, 0.18 * sScale),
+      fillStyle: rgba(shadowRgb, 0.24 * sScale),
     });
   }
 
   // 6. 8-neighbor diagonal / L-corner pixel-stepped ambient occlusion
   if (neighbors.nw && !neighbors.n && !neighbors.w) {
-    rects.push({ x: px, y: py, w: cornerSz, h: cornerSz, fillStyle: rgba(shadowRgb, 0.20 * sScale) });
-    rects.push({ x: px, y: py, w: step1, h: step1, fillStyle: rgba(shadowRgb, 0.28 * sScale) });
+    rects.push({ x: px, y: py, w: cornerSz, h: cornerSz, fillStyle: rgba(shadowRgb, 0.28 * sScale) });
+    rects.push({ x: px, y: py, w: step1, h: step1, fillStyle: rgba(shadowRgb, 0.36 * sScale) });
   }
   if (neighbors.ne && !neighbors.n && !neighbors.e) {
-    rects.push({ x: px + tileSize - cornerSz, y: py, w: cornerSz, h: cornerSz, fillStyle: rgba(shadowRgb, 0.16 * sScale) });
-    rects.push({ x: px + tileSize - step1, y: py, w: step1, h: step1, fillStyle: rgba(shadowRgb, 0.22 * sScale) });
+    rects.push({ x: px + tileSize - cornerSz, y: py, w: cornerSz, h: cornerSz, fillStyle: rgba(shadowRgb, 0.22 * sScale) });
+    rects.push({ x: px + tileSize - step1, y: py, w: step1, h: step1, fillStyle: rgba(shadowRgb, 0.30 * sScale) });
   }
   if (neighbors.sw && !neighbors.s && !neighbors.w) {
-    rects.push({ x: px, y: py + tileSize - cornerSz, w: cornerSz, h: cornerSz, fillStyle: rgba(shadowRgb, 0.16 * sScale) });
-    rects.push({ x: px, y: py + tileSize - step1, w: step1, h: step1, fillStyle: rgba(shadowRgb, 0.22 * sScale) });
+    rects.push({ x: px, y: py + tileSize - cornerSz, w: cornerSz, h: cornerSz, fillStyle: rgba(shadowRgb, 0.22 * sScale) });
+    rects.push({ x: px, y: py + tileSize - step1, w: step1, h: step1, fillStyle: rgba(shadowRgb, 0.30 * sScale) });
   }
   if (neighbors.se && !neighbors.s && !neighbors.e) {
-    rects.push({ x: px + tileSize - cornerSz, y: py + tileSize - cornerSz, w: cornerSz, h: cornerSz, fillStyle: rgba(shadowRgb, 0.14 * sScale) });
-    rects.push({ x: px + tileSize - step1, y: py + tileSize - step1, w: step1, h: step1, fillStyle: rgba(shadowRgb, 0.18 * sScale) });
+    rects.push({ x: px + tileSize - cornerSz, y: py + tileSize - cornerSz, w: cornerSz, h: cornerSz, fillStyle: rgba(shadowRgb, 0.20 * sScale) });
+    rects.push({ x: px + tileSize - step1, y: py + tileSize - step1, w: step1, h: step1, fillStyle: rgba(shadowRgb, 0.26 * sScale) });
   }
 
   // Extra crease darkening in inner L-corners (both cardinal neighbors solid)
   if (neighbors.n && neighbors.w) {
-    rects.push({ x: px, y: py, w: step3, h: step3, fillStyle: rgba(shadowRgb, 0.16 * sScale) });
+    rects.push({ x: px, y: py, w: step3, h: step3, fillStyle: rgba(shadowRgb, 0.24 * sScale) });
   }
   if (neighbors.n && neighbors.e) {
-    rects.push({ x: px + tileSize - step2, y: py, w: step2, h: step2, fillStyle: rgba(shadowRgb, 0.14 * sScale) });
+    rects.push({ x: px + tileSize - step2, y: py, w: step2, h: step2, fillStyle: rgba(shadowRgb, 0.20 * sScale) });
   }
 
   return rects;
@@ -204,8 +204,8 @@ export function computeForegroundDepthPolishRects(
   const rects: DepthShadowRect[] = [];
   const shadowRgb = getBiomeVeilRgb(tint);
   const rimRgb = tint.sunRgb;
-  const edge = Math.max(2, Math.round(tileSize / 20)); // ~3px on 60px tiles
-  const innerCorner = Math.max(2, Math.round(tileSize / 15)); // ~4px on 60px tiles
+  const edge = Math.max(3, Math.round(tileSize / 16)); // ~4px on 60px tiles
+  const innerCorner = Math.max(4, Math.round(tileSize / 10)); // ~6px on 60px tiles
 
   // Exposed top rim highlight (biome-tinted sunlight)
   if (!neighbors.n) {
@@ -214,7 +214,7 @@ export function computeForegroundDepthPolishRects(
       y: py,
       w: tileSize,
       h: edge,
-      fillStyle: rgba(rimRgb, 0.18),
+      fillStyle: rgba(rimRgb, 0.28),
     });
   }
 
@@ -223,9 +223,9 @@ export function computeForegroundDepthPolishRects(
     rects.push({
       x: px,
       y: py,
-      w: Math.max(1, edge - 1),
+      w: Math.max(2, edge - 1),
       h: tileSize,
-      fillStyle: rgba(rimRgb, 0.08),
+      fillStyle: rgba(rimRgb, 0.14),
     });
   }
 
@@ -233,10 +233,10 @@ export function computeForegroundDepthPolishRects(
   if (!neighbors.s) {
     rects.push({
       x: px,
-      y: py + tileSize - edge - 1,
+      y: py + tileSize - edge - 2,
       w: tileSize,
-      h: edge + 1,
-      fillStyle: rgba(shadowRgb, 0.30),
+      h: edge + 2,
+      fillStyle: rgba(shadowRgb, 0.42),
     });
   }
 
@@ -247,7 +247,7 @@ export function computeForegroundDepthPolishRects(
       y: py,
       w: edge,
       h: tileSize,
-      fillStyle: rgba(shadowRgb, 0.14),
+      fillStyle: rgba(shadowRgb, 0.22),
     });
   }
 

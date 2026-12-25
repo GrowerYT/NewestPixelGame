@@ -23,6 +23,8 @@ import type { GameConfig } from '../../game/config.ts';
 import { formatHudNumber } from '../../game/format.ts';
 import type { InventorySlot, UserRole } from '../../game/network.ts';
 import type { BackupPreviewSummary } from '../../game/offline/localVirtualServer.ts';
+import type { VisualSettings } from '../../game/postfx/qualityConfig.ts';
+import { VisualFxSettingsPanel } from '../hud/VisualFxSettingsPanel.tsx';
 import { sanitizeExplorerName } from '../../game/offline/localVirtualServer.ts';
 import { getItemIconUrl, type EquippedWearables } from '../../game/pixelArt.ts';
 import { getCropMasteryRequiredLevel, masteryXpForNextLevel } from '../../game/rules.ts';
@@ -89,6 +91,7 @@ export interface HubProfilePageProps {
   onToggleTouch: () => void;
   onToggleDeveloperMode?: () => void;
   onToggleShowFpsHz?: () => void;
+  onVisualSettingsChange?: (settings: VisualSettings) => void;
   onOpenDeveloperTools?: () => void;
   onExportBackup: () => Promise<void>;
   onPreviewBackup: (
@@ -207,6 +210,7 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
   onToggleTouch,
   onToggleDeveloperMode,
   onToggleShowFpsHz,
+  onVisualSettingsChange,
   onOpenDeveloperTools: _onOpenDeveloperTools,
   onExportBackup,
   onPreviewBackup,
@@ -903,6 +907,13 @@ export const HubProfilePage: React.FC<HubProfilePageProps> = ({
                   />
                 )}
               </div>
+
+              <VisualFxSettingsPanel
+                onChange={(next) => {
+                  onUiClick();
+                  onVisualSettingsChange?.(next);
+                }}
+              />
 
               {onToggleDeveloperMode && (
                 <div className="shrink-0">

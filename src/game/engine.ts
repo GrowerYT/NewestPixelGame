@@ -547,9 +547,6 @@ export class BlockgroveEngine {
   private shockProgress = 0;
   private shockCenterX = 0.5;
   private shockCenterY = 0.5;
-  private hitStopTimer = 0;
-  private wasOnGround = true;
-  private landingSquash = 0;
   private lastRenderPerfMs = 0;
   private tileAnims = new Map<string, TileAnim>();
   private popups: WorldPopup[] = [];
@@ -816,7 +813,10 @@ export class BlockgroveEngine {
     overlay.style.position = 'absolute';
     overlay.style.inset = '0';
     overlay.style.pointerEvents = 'none';
-    overlay.style.zIndex = '0';
+    overlay.style.zIndex = '1';
+    if (this.container.style.position === '' || this.container.style.position === 'static') {
+      this.container.style.position = 'relative';
+    }
     this.container.appendChild(overlay);
     this.postFxOverlayCanvas = overlay;
     this.postFx = new WebGLPostFxPipeline(overlay);
@@ -868,7 +868,7 @@ export class BlockgroveEngine {
     this.shockCenterY = Math.max(0, Math.min(1, sy));
     this.shockProgress = 0.001;
     this.shockActive = true;
-    this.hitStopTimer = 0.025; // Crisp 25ms micro hit-stop on block break
+    this.hitstopTimer = Math.max(this.hitstopTimer, 0.028); // Crisp micro hit-stop on block break
   }
 
   private onVisibilityChange = () => {
@@ -2614,7 +2614,7 @@ export class BlockgroveEngine {
       this.spawnRing(cxWorld, cyWorld, 30, toolProfile.ringColor, 0.28);
       this.tileAnims.delete(key);
       this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.26);
-      this.hitstopTimer = 0.028;
+      this.triggerImpactShockwave(cxWorld, cyWorld);
       soundEngine.breakBlock(prevFg);
     } else if (prevPlant && !plant) {
       const seedDef = getItemDef(prevPlant.seedId);
@@ -2645,6 +2645,7 @@ export class BlockgroveEngine {
       this.spawnDust(cxWorld, cyWorld, 5, bgDef?.colorPrimary ?? '#7c6b5e');
       this.spawnRing(cxWorld, cyWorld, 24, bgDef?.colorAccent ?? '#c7b8ac', 0.24);
       this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.18);
+      this.triggerImpactShockwave(cxWorld, cyWorld);
       soundEngine.breakBlock(prevBg);
     } else if ((prevFg === ITEM_IDS.AIR && fg !== ITEM_IDS.AIR) || (!prevPlant && plant) || (prevBg === ITEM_IDS.BG_SKY && bg !== ITEM_IDS.BG_SKY)) {
       const placedId = fg !== ITEM_IDS.AIR ? fg : plant ? plant.seedId : bg;
@@ -6552,11 +6553,6 @@ export class BlockgroveEngine {
         this.shockActive = false;
         this.shockProgress = 0;
       }
-    }
-
-    // Advance landing compression spring (minimalist 6% squash recovery)
-    if (this.landingSquash > 0.001) {
-      this.landingSquash = Math.max(0, this.landingSquash - dtSec * 0.45);
     }
 
     // Smart silent FPS-drop protection (scales internal bloom resolution without changing user's tier)

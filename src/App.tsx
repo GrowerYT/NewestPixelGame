@@ -1258,6 +1258,7 @@ export function App() {
           onToggleTouch={() => setTouchEnabled((v) => !v)}
           onToggleDeveloperMode={() => void handleToggleDeveloperMode()}
           onToggleShowFpsHz={() => setShowFpsHz((v) => !v)}
+          onVisualSettingsChange={(next) => engineRef.current?.setVisualSettings(next)}
           onOpenDeveloperTools={handleOpenDeveloperTools}
         />
       )}
