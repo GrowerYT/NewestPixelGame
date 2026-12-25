@@ -27,6 +27,8 @@ const ALL_WORN_HAND_IDS = [
   ITEM_IDS.TITANIUM_PICKAXE,
   ITEM_IDS.CRSTALIC_PICKAXE,
   ITEM_IDS.UNIVERSIUM_PICKAXE,
+  ITEM_IDS.CRAPPY_AXE,
+  ITEM_IDS.CRAPPY_PICKAXE,
   ITEM_IDS.FARMING_HOE,
   ITEM_IDS.TOY_OF_A_ROD,
   ITEM_IDS.COMPETITIVE_FISHING_ROD,
@@ -41,8 +43,8 @@ const ALL_WORN_HAND_IDS = [
   ITEM_IDS.WEAR_SWORD_DIVINE,
 ] as const;
 
-test('All 19 Worn Hand Items register visual specs, grip sockets, tip offsets, and ambient VFX tiers', () => {
-  assert.equal(Object.keys(WORN_HAND_ITEM_SPECS).length, 19);
+test('All 21 Worn Hand Items register visual specs, grip sockets, tip offsets, and ambient VFX tiers', () => {
+  assert.equal(Object.keys(WORN_HAND_ITEM_SPECS).length, 21);
   for (const id of ALL_WORN_HAND_IDS) {
     const spec = getWornHandItemSpec(id);
     assert.ok(spec, `Expected WornHandItemVisualSpec for item ${id}`);
@@ -68,7 +70,19 @@ test('All 19 Worn Hand Items register visual specs, grip sockets, tip offsets, a
   assert.equal(isWornHandSwingTool(ITEM_IDS.COOPER_PICKAXE), true);
   assert.equal(isWornHandSwingTool(ITEM_IDS.FARMING_HOE), true);
   assert.equal(isWornHandSwingTool(ITEM_IDS.WEAR_SWORD_DIVINE), true);
+  assert.equal(isWornHandSwingTool(ITEM_IDS.CRAPPY_AXE), true);
+  assert.equal(isWornHandSwingTool(ITEM_IDS.CRAPPY_PICKAXE), true);
   assert.equal(isWornHandSwingTool(ITEM_IDS.TOY_OF_A_ROD), false);
+
+  const crappyAxeSlash = getWornHandToolSlashVfxProfile(ITEM_IDS.CRAPPY_AXE, ITEM_IDS.CRAPPY_AXE);
+  assert.equal(crappyAxeSlash.itemId, ITEM_IDS.CRAPPY_AXE);
+  assert.ok(crappyAxeSlash.primaryArcColor.length > 0);
+  const crappyPickSlash = getWornHandToolSlashVfxProfile(
+    ITEM_IDS.CRAPPY_PICKAXE,
+    ITEM_IDS.CRAPPY_PICKAXE
+  );
+  assert.equal(crappyPickSlash.itemId, ITEM_IDS.CRAPPY_PICKAXE);
+  assert.ok(crappyPickSlash.primaryArcColor.length > 0);
 
   // Knight Swords route into Wardrobe Hand slot without hijacking Hotbar Slot 1 (which is reserved for category='tool')
   for (const swordId of [

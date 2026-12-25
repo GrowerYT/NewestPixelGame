@@ -98,12 +98,34 @@ export interface ComputedWornHandToolPose {
 }
 
 /**
- * Canonical registry of all 19 Worn Hand Items (7 Pickaxes, 1 Farming Hoe, 6 Fishing Rods, 5 Knight Swords).
+ * Canonical registry of all 21 Worn Hand Items (9 Pickaxes/Axes, 1 Farming Hoe, 6 Fishing Rods, 5 Knight Swords).
  */
 export const WORN_HAND_ITEM_SPECS: Readonly<Record<number, WornHandItemVisualSpec>> = {
   // ==========================================================================
-  // 7 Tiered Pickaxes (46x26 native 1px detail; leveled horizontally -> matching Swords)
+  // Tiered Pickaxes & Starter Scavenger Tools (46x26 native 1px detail; leveled horizontally ->)
   // ==========================================================================
+  [ITEM_IDS.CRAPPY_AXE]: {
+    itemId: ITEM_IDS.CRAPPY_AXE,
+    category: 'pickaxe',
+    tier: 1,
+    gripPivotX: 8,
+    gripPivotY: 13,
+    tipOffsetX: 39,
+    tipOffsetY: 13,
+    baseCarryAngleRad: 0.04,
+    ambientVfx: 'none',
+  },
+  [ITEM_IDS.CRAPPY_PICKAXE]: {
+    itemId: ITEM_IDS.CRAPPY_PICKAXE,
+    category: 'pickaxe',
+    tier: 1,
+    gripPivotX: 8,
+    gripPivotY: 13,
+    tipOffsetX: 39,
+    tipOffsetY: 13,
+    baseCarryAngleRad: 0.04,
+    ambientVfx: 'none',
+  },
   [ITEM_IDS.WOODEN_BRANCHAXE]: {
     itemId: ITEM_IDS.WOODEN_BRANCHAXE,
     category: 'pickaxe',
@@ -368,6 +390,36 @@ export function isWornHandSwingTool(itemId?: number | null): boolean {
  * (plus bare Fist and Tinker Wrench fallbacks).
  */
 export const WORN_HAND_SLASH_VFX_PROFILES: Readonly<Record<number, WornHandToolSlashVfxProfile>> = {
+  [ITEM_IDS.CRAPPY_AXE]: {
+    itemId: ITEM_IDS.CRAPPY_AXE,
+    category: 'pickaxe',
+    primaryArcColor: '#b9c3cc',
+    secondaryArcColor: '#8a5a32',
+    coreArcColor: '#eef2f5',
+    sparkColor: '#cbb389',
+    secondarySparkColor: '#8e99a4',
+    dustColor: '#7a6f63',
+    ringColor: '#b9c3cc',
+    arcThicknessScale: 0.9,
+    hasCrystalMotes: false,
+    hasCosmicStars: false,
+    isFurrowSpray: false,
+  },
+  [ITEM_IDS.CRAPPY_PICKAXE]: {
+    itemId: ITEM_IDS.CRAPPY_PICKAXE,
+    category: 'pickaxe',
+    primaryArcColor: '#b9c3cc',
+    secondaryArcColor: '#59636d',
+    coreArcColor: '#eef2f5',
+    sparkColor: '#dce3e8',
+    secondarySparkColor: '#8e99a4',
+    dustColor: '#7a6f63',
+    ringColor: '#8e99a4',
+    arcThicknessScale: 0.92,
+    hasCrystalMotes: false,
+    hasCosmicStars: false,
+    isFurrowSpray: false,
+  },
   [ITEM_IDS.WOODEN_BRANCHAXE]: {
     itemId: ITEM_IDS.WOODEN_BRANCHAXE,
     category: 'pickaxe',
@@ -886,6 +938,24 @@ interface PickaxePalette {
 }
 
 const PICKAXE_PALETTES: Readonly<Record<number, PickaxePalette>> = {
+  [ITEM_IDS.CRAPPY_AXE]: {
+    shaftLit: '#8a5a32',
+    shaftShade: '#5c391d',
+    wrapCol: '#cbb389',
+    headLit: '#b9c3cc',
+    headMid: '#8e99a4',
+    headShade: '#59636d',
+    accentCol: '#dce3e8',
+  },
+  [ITEM_IDS.CRAPPY_PICKAXE]: {
+    shaftLit: '#8a5a32',
+    shaftShade: '#5c391d',
+    wrapCol: '#cbb389',
+    headLit: '#b9c3cc',
+    headMid: '#8e99a4',
+    headShade: '#59636d',
+    accentCol: '#dce3e8',
+  },
   [ITEM_IDS.WOODEN_BRANCHAXE]: {
     shaftLit: '#b57c4a',
     shaftShade: '#6e4724',
@@ -1056,6 +1126,26 @@ function buildPickaxeWearableCanvas(itemId: number): HTMLCanvasElement {
   if (pal.coreGemCol) {
     b.fill(headX - 1, cy - 1, 2, 2, pal.coreGemCol);
     b.set(headX - 1, cy - 1, pal.accentCol);
+  }
+
+  if (itemId === ITEM_IDS.CRAPPY_AXE) {
+    // Frayed twine lashing around socket
+    b.fill(headX - 3, cy - 2, 2, 5, pal.wrapCol);
+    b.set(headX - 3, cy + 2, '#8f754c');
+    b.set(headX - 2, cy - 2, '#8f754c');
+    // Single-bit flared chipped stone axe blade pointing downward/forward
+    b.fill(headX - 1, cy - 3, 5, 5, pal.headMid);
+    b.fill(headX, cy - 3, 4, 2, pal.headLit);
+    b.fill(headX - 1, cy + 2, 6, 4, pal.headMid);
+    b.fill(headX, cy + 5, 7, 3, pal.headShade);
+    b.fill(headX + 2, cy + 2, 4, 4, pal.headLit);
+    // Beveled chipped cutting edge facing forward-down
+    b.fill(headX + 4, cy + 1, 2, 7, pal.accentCol);
+    b.set(headX + 6, cy + 5, pal.accentCol);
+    b.set(headX + 5, cy + 4, pal.headShade); // tiny chip notch
+    b.set(headX + 3, cy + 8, pal.headLit);
+    b.applyInkOutline();
+    return b.toCanvas();
   }
 
   // 3. Swept Vertical-Arc Crescent Pickaxe Flukes (Upper Spike & Lower Spike)

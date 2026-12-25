@@ -3990,6 +3990,470 @@ export function drawCatalogItemRaw30(
       return true;
     }
 
+    case 1225: {
+      // CRAPPY_AXE — rough angled timber handle, frayed twine wrap, chipped single-bit stone blade
+      drawLine30(ctx, 6, 25, 21, 9, out, 4);
+      drawLine30(ctx, 7, 24, 21, 10, '#5c391d', 2);
+      drawLine30(ctx, 7, 23, 20, 10, '#8a5a32', 1);
+      // Bark notch / grain flecks on handle
+      px(ctx, 10, 21, '#a97546');
+      px(ctx, 13, 17, '#a97546');
+      px(ctx, 6, 25, '#3e2511');
+      // Crude single-bit chipped stone blade (upper-right)
+      rect(ctx, 16, 4, 8, 9, out);
+      rect(ctx, 15, 5, 10, 7, out);
+      rect(ctx, 20, 6, 6, 7, out);
+      rect(ctx, 22, 8, 5, 6, out);
+      // Blade stone body
+      rect(ctx, 16, 6, 8, 5, '#59636d');
+      rect(ctx, 17, 5, 6, 6, '#8e99a4');
+      rect(ctx, 21, 7, 4, 6, '#8e99a4');
+      rect(ctx, 23, 9, 3, 4, '#59636d');
+      // Chipped beveled cutting edge highlight
+      px(ctx, 23, 7, '#b9c3cc');
+      px(ctx, 24, 8, '#dce3e8');
+      px(ctx, 25, 9, '#dce3e8');
+      px(ctx, 25, 10, '#b9c3cc');
+      px(ctx, 25, 11, '#dce3e8');
+      px(ctx, 24, 12, '#b9c3cc');
+      px(ctx, 23, 13, '#8e99a4');
+      // Chip notch in blade
+      px(ctx, 24, 10, '#3a424a');
+      // Frayed twine lashing around socket
+      drawLine30(ctx, 16, 10, 20, 14, '#8f754c', 2);
+      drawLine30(ctx, 17, 9, 21, 13, '#cbb389', 1);
+      px(ctx, 16, 13, '#cbb389');
+      px(ctx, 21, 14, '#a68c60');
+      px(ctx, 19, 15, '#cbb389');
+      return true;
+    }
+
+    case 1226: {
+      // CRAPPY_PICKAXE — rough angled timber handle, twine lashing, uneven twin-prong chipped stone head
+      drawLine30(ctx, 5, 25, 21, 9, out, 4);
+      drawLine30(ctx, 6, 24, 21, 10, '#5c391d', 2);
+      drawLine30(ctx, 6, 23, 20, 10, '#8a5a32', 1);
+      px(ctx, 9, 21, '#a97546');
+      px(ctx, 12, 18, '#a97546');
+      // Twin-prong chipped stone pick head (sweeping across top-right)
+      rect(ctx, 10, 4, 10, 4, out);
+      rect(ctx, 17, 5, 8, 5, out);
+      rect(ctx, 22, 9, 5, 8, out);
+      rect(ctx, 23, 16, 3, 4, out);
+      // Left blunt prong
+      rect(ctx, 11, 5, 7, 2, '#59636d');
+      rect(ctx, 12, 5, 5, 1, '#8e99a4');
+      px(ctx, 10, 6, '#b9c3cc');
+      // Central stone socket
+      rect(ctx, 17, 6, 6, 3, '#8e99a4');
+      rect(ctx, 18, 6, 3, 1, '#b9c3cc');
+      // Right longer sharp prong
+      rect(ctx, 22, 7, 3, 5, '#8e99a4');
+      rect(ctx, 23, 11, 3, 5, '#59636d');
+      px(ctx, 24, 12, '#b9c3cc');
+      px(ctx, 25, 15, '#b9c3cc');
+      px(ctx, 24, 17, '#dce3e8');
+      px(ctx, 24, 18, '#8e99a4');
+      // Frayed twine lashing
+      drawLine30(ctx, 17, 9, 21, 13, '#8f754c', 2);
+      drawLine30(ctx, 18, 8, 22, 12, '#cbb389', 1);
+      px(ctx, 17, 13, '#cbb389');
+      px(ctx, 22, 13, '#a68c60');
+      return true;
+    }
+
+    case 1227: {
+      // RAW_TREE — non-full-tile vertical bark trunk (x=8..21, transparent side columns)
+      rect(ctx, 8, 0, 14, 30, '#2a1b10');
+      rect(ctx, 9, 0, 12, 30, '#5a3b22');
+      // Sunlit left bark strip
+      rect(ctx, 9, 0, 3, 30, '#7c5331');
+      rect(ctx, 9, 0, 1, 30, '#996a42');
+      // Mid-right shaded bark
+      rect(ctx, 17, 0, 4, 30, '#442b17');
+      rect(ctx, 20, 0, 1, 30, '#321f10');
+      // Vertical bark grooves (tileable pattern)
+      for (const [gx, gy, gh] of [
+        [11, 1, 7],
+        [11, 12, 6],
+        [11, 22, 7],
+        [14, 0, 5],
+        [14, 9, 8],
+        [14, 21, 5],
+        [16, 3, 7],
+        [16, 15, 6],
+        [16, 25, 5],
+        [19, 1, 9],
+        [19, 14, 8],
+        [19, 24, 6],
+      ] as const) {
+        rect(ctx, gx, gy, 1, gh, '#382313');
+      }
+      // Sunlit ridge accents
+      px(ctx, 10, 4, '#b38255');
+      px(ctx, 10, 16, '#b38255');
+      px(ctx, 13, 6, '#8d613b');
+      px(ctx, 13, 24, '#8d613b');
+      // Bark knot ring in middle
+      rect(ctx, 13, 13, 5, 4, '#382313');
+      rect(ctx, 14, 14, 3, 2, '#694427');
+      px(ctx, 15, 14, '#2a1b10');
+      px(ctx, 13, 12, '#7c5331');
+      return true;
+    }
+
+    case 1228: {
+      // FOLIAGE — rounded layered leaf cluster with transparent corner/edge gaps
+      // Leave corners strictly transparent so canopies layer cleanly over sky
+      const blobs = [
+        [9, 9, 7.2],
+        [20, 10, 6.8],
+        [15, 14, 8.2],
+        [8, 19, 6.5],
+        [21, 19, 6.8],
+        [15, 22, 6.4],
+        [14, 7, 5.8],
+      ] as const;
+      for (let y = 0; y < 30; y++) {
+        for (let x = 0; x < 30; x++) {
+          // Keep outer corners open
+          if (
+            (x < 3 && y < 3) ||
+            (x > 26 && y < 3) ||
+            (x < 3 && y > 26) ||
+            (x > 26 && y > 26)
+          ) {
+            continue;
+          }
+          let minD = 99;
+          for (const [bx, by, br] of blobs) {
+            const d = Math.hypot(x - bx, y - by) - br;
+            if (d < minD) minD = d;
+          }
+          if (minD <= 0) {
+            const hash = ((x * 73 + y * 137) ^ (x * y * 17)) & 7;
+            if (minD > -1.0 && y > 17) {
+              px(ctx, x, y, '#1b5e20');
+            } else if (y > 20 || (minD > -0.9 && hash < 3)) {
+              px(ctx, x, y, '#1b5e20');
+            } else if (y < 10 && hash < 5) {
+              px(ctx, x, y, '#76c442');
+            } else if (hash < 2 && y < 17) {
+              px(ctx, x, y, '#76c442');
+            } else if (hash < 5) {
+              px(ctx, x, y, '#43a047');
+            } else {
+              px(ctx, x, y, '#2e7d32');
+            }
+          }
+        }
+      }
+      // Crisp top leaf highlight flecks
+      px(ctx, 11, 5, '#9be066');
+      px(ctx, 16, 6, '#9be066');
+      px(ctx, 8, 11, '#9be066');
+      px(ctx, 20, 12, '#76c442');
+      return true;
+    }
+
+    case 1229: {
+      // COAL_ORE — dark grey-slate host rock studded with glossy obsidian-charcoal coal seams
+      bevel30(ctx, 0, 0, 30, 30, '#596068', '#757e87', '#3e444b', '#272b30');
+      const rng = prng(1229);
+      for (let y = 2; y < 28; y++) {
+        for (let x = 2; x < 28; x++) {
+          const n = rng();
+          if (n < 0.22) px(ctx, x, y, '#3e444b');
+          else if (n < 0.34) px(ctx, x, y, '#6b737c');
+        }
+      }
+      // Coal seam pockets
+      const seams = [
+        { x: 4, y: 4, w: 8, h: 6 },
+        { x: 18, y: 5, w: 7, h: 8 },
+        { x: 9, y: 15, w: 10, h: 7 },
+        { x: 4, y: 21, w: 5, h: 5 },
+        { x: 21, y: 20, w: 6, h: 6 },
+      ];
+      for (const sm of seams) {
+        rect(ctx, sm.x, sm.y, sm.w, sm.h, '#181b20');
+        rect(ctx, sm.x + 1, sm.y + 1, sm.w - 2, sm.h - 2, '#2c323b');
+        px(ctx, sm.x + 2, sm.y + 1, '#505a68');
+        px(ctx, sm.x + 1, sm.y + 2, '#505a68');
+        px(ctx, sm.x + sm.w - 2, sm.y + sm.h - 2, '#101216');
+      }
+      // Extra diagonal fracture connecting seams
+      drawLine30(ctx, 11, 9, 14, 15, '#181b20', 1);
+      px(ctx, 12, 10, '#2c323b');
+      return true;
+    }
+
+    case 1230: {
+      // STONE_PEBBLE — cluster of 3 rounded river/quarry pebbles in cool grey tones
+      // Back-right pebble
+      drawDisc30(ctx, 19, 15, 5.2, '#6d7782', '#9aa5b1', '#454d56', '#2a3036');
+      // Bottom-left pebble
+      drawDisc30(ctx, 10, 19, 5.6, '#848f9a', '#b6c0ca', '#525b64', '#2a3036');
+      // Front-bottom accent pebble
+      drawDisc30(ctx, 18, 22, 4.2, '#9aa5b1', '#d1d9e0', '#5e6873', '#2a3036');
+      // Crisp top specular highlights
+      px(ctx, 8, 16, '#eef2f5');
+      px(ctx, 17, 12, '#cfd6dc');
+      px(ctx, 16, 20, '#ffffff');
+      return true;
+    }
+
+    case 1231: {
+      // TREE_LOGS — stacked pair of cut timber logs showing warm bark sides & ringed end-grain
+      // Back-top log
+      rect(ctx, 7, 5, 18, 10, out);
+      rect(ctx, 8, 6, 16, 8, '#6e4726');
+      rect(ctx, 8, 6, 16, 2, '#8d5f36');
+      rect(ctx, 8, 12, 16, 2, '#4a2e17');
+      // Bark ridge ticks
+      px(ctx, 12, 8, '#4a2e17');
+      px(ctx, 16, 9, '#8d5f36');
+      px(ctx, 19, 7, '#4a2e17');
+      // End-grain ring face (top log)
+      drawDisc30(ctx, 9, 10, 4, '#d9b382', '#ebd0a9', '#b08452', '#3e2715');
+      px(ctx, 9, 10, '#8d5f36');
+      // Front-bottom log
+      rect(ctx, 4, 15, 20, 11, out);
+      rect(ctx, 5, 16, 18, 9, '#6e4726');
+      rect(ctx, 5, 16, 18, 2, '#9c6b3f');
+      rect(ctx, 5, 23, 18, 2, '#442a15');
+      px(ctx, 14, 19, '#4a2e17');
+      px(ctx, 17, 20, '#8d5f36');
+      px(ctx, 20, 18, '#4a2e17');
+      // End-grain ring face (bottom log)
+      drawDisc30(ctx, 21, 20, 4.4, '#d9b382', '#ebd0a9', '#a67a49', '#3e2715');
+      px(ctx, 21, 20, '#784c27');
+      px(ctx, 22, 19, '#b08452');
+      return true;
+    }
+
+    case 1232: {
+      // COAL — faceted jagged black-charcoal fuel lump with slate-blue edge glint & warm ember motif
+      rect(ctx, 8, 7, 14, 16, '#0d0f13');
+      rect(ctx, 6, 10, 18, 11, '#0d0f13');
+      rect(ctx, 9, 6, 11, 2, '#0d0f13');
+      rect(ctx, 10, 22, 10, 2, '#0d0f13');
+      // Main charcoal facets
+      rect(ctx, 8, 9, 14, 12, '#1d2229');
+      rect(ctx, 9, 7, 10, 15, '#1d2229');
+      // Lit upper-left facet
+      rect(ctx, 9, 8, 7, 6, '#323a46');
+      rect(ctx, 10, 8, 5, 3, '#4c5767');
+      // Right angular midtone facet
+      rect(ctx, 17, 10, 4, 8, '#282f3a');
+      // Deep shadow bottom facet
+      rect(ctx, 9, 17, 11, 4, '#13161c');
+      // Slate-blue edge glint & subtle warm ember spark
+      px(ctx, 10, 9, '#8899ad');
+      px(ctx, 11, 8, '#8899ad');
+      px(ctx, 17, 11, '#637185');
+      px(ctx, 14, 14, '#e25822');
+      px(ctx, 15, 14, '#ff9c38');
+      px(ctx, 14, 15, '#b83b14');
+      return true;
+    }
+
+    case 1233: {
+      // BASIC_SCAVENGER_SCROLL — rolled parchment tied with moss-green ribbon & glowing teal wax seal
+      // Shadowed backing & outline
+      rect(ctx, 5, 6, 20, 18, out);
+      rect(ctx, 4, 4, 22, 5, out);
+      rect(ctx, 4, 21, 22, 5, out);
+      // Top rolled parchment cylinder
+      rect(ctx, 5, 5, 20, 3, '#d9c398');
+      rect(ctx, 5, 5, 20, 1, '#f3e7c9');
+      px(ctx, 5, 6, '#8f754c');
+      px(ctx, 24, 6, '#8f754c');
+      // Main parchment sheet body
+      rect(ctx, 6, 8, 18, 14, '#e8d7b2');
+      rect(ctx, 6, 8, 2, 14, '#d1b88a');
+      rect(ctx, 22, 8, 2, 14, '#c4a876');
+      // Ancient rune lines on parchment
+      rect(ctx, 9, 10, 10, 1, '#8c724d');
+      rect(ctx, 9, 12, 7, 1, '#8c724d');
+      rect(ctx, 9, 18, 11, 1, '#8c724d');
+      // Bottom rolled parchment cylinder
+      rect(ctx, 5, 22, 20, 3, '#c4a876');
+      rect(ctx, 5, 22, 20, 1, '#e8d7b2');
+      px(ctx, 5, 23, '#7d643e');
+      px(ctx, 24, 23, '#7d643e');
+      // Weathered moss-green ribbon band
+      rect(ctx, 6, 14, 18, 3, '#3d6b47');
+      rect(ctx, 6, 14, 18, 1, '#5d9168');
+      // Glowing teal wax seal / glyph in center
+      drawDisc30(ctx, 15, 15, 3.2, '#0ea5a4', '#5eead4', '#0f5c5c', '#0b2d2d');
+      px(ctx, 15, 15, '#ccfbf1');
+      return true;
+    }
+
+    case 1234: {
+      // CRAFTING_STATION — sturdy wooden workbench with 3x3 crafting grid inlay, mini mallet & saw
+      // Dark sturdy legs
+      rect(ctx, 3, 18, 5, 11, out);
+      rect(ctx, 4, 18, 3, 10, '#4f3119');
+      px(ctx, 4, 19, '#6e4726');
+      rect(ctx, 22, 18, 5, 11, out);
+      rect(ctx, 23, 18, 3, 10, '#4f3119');
+      px(ctx, 23, 19, '#6e4726');
+      // Crossbar stretcher
+      rect(ctx, 7, 23, 16, 3, out);
+      rect(ctx, 8, 24, 14, 1, '#5c3a1e');
+      // Recessed front plank apron
+      bevel30(ctx, 2, 12, 26, 7, '#7d4f28', '#9e6839', '#4f3119', out);
+      rect(ctx, 4, 15, 22, 1, '#57361a');
+      // Top workbench surface
+      bevel30(ctx, 1, 5, 28, 8, '#b5804c', '#d6a46e', '#7d4f28', out);
+      // 3x3 crafting grid inlay on tabletop
+      rect(ctx, 4, 6, 11, 6, '#694121');
+      for (let gy = 0; gy < 3; gy++) {
+        for (let gx = 0; gx < 3; gx++) {
+          rect(ctx, 5 + gx * 3, 7 + gy * 2, 2, 1, '#e0b782');
+        }
+      }
+      // Mini mallet on right side of tabletop
+      rect(ctx, 18, 7, 2, 4, '#5c3a1e');
+      rect(ctx, 17, 6, 4, 2, '#9aa5b1');
+      px(ctx, 17, 6, '#dce3e8');
+      // Mini saw silhouette hanging/resting on right edge
+      rect(ctx, 23, 7, 4, 2, '#cbd5e1');
+      rect(ctx, 24, 9, 2, 3, '#64748b');
+      rect(ctx, 25, 6, 2, 2, '#8b4513');
+      // Tiny front tool peg
+      px(ctx, 12, 16, '#3e2511');
+      px(ctx, 18, 16, '#3e2511');
+      return true;
+    }
+
+    case 1235: {
+      // PROCESSED_WOOD — clean beveled stack of planed light-oak lumber planks
+      // Back/bottom plank
+      bevel30(ctx, 3, 18, 24, 7, '#c7935a', '#e6bd8a', '#8c5f32', out);
+      rect(ctx, 6, 21, 18, 1, '#a97743');
+      // Middle plank
+      bevel30(ctx, 5, 12, 22, 7, '#d19f66', '#edd0a4', '#946638', out);
+      rect(ctx, 8, 15, 16, 1, '#b07e4a');
+      // Top angled/clean plank
+      bevel30(ctx, 2, 6, 22, 7, '#deb078', '#f7e0bc', '#a17140', out);
+      rect(ctx, 5, 9, 14, 1, '#ba8852');
+      px(ctx, 20, 8, '#8c5f32');
+      return true;
+    }
+
+    case 1236: {
+      // WOODEN_STICKS — neat diagonal bundle of 3 tapered wooden sticks tied with a cord band
+      drawLine30(ctx, 5, 22, 22, 5, out, 4);
+      drawLine30(ctx, 8, 25, 25, 8, out, 4);
+      drawLine30(ctx, 7, 23, 24, 6, out, 4);
+      // Stick 1 (upper)
+      drawLine30(ctx, 6, 21, 21, 6, '#784c27', 2);
+      drawLine30(ctx, 6, 20, 20, 6, '#a97546', 1);
+      // Stick 2 (lower)
+      drawLine30(ctx, 9, 24, 24, 9, '#69401f', 2);
+      drawLine30(ctx, 9, 23, 23, 9, '#99683b', 1);
+      // Stick 3 (center front)
+      drawLine30(ctx, 7, 23, 23, 7, '#8c5a30', 2);
+      drawLine30(ctx, 7, 22, 22, 7, '#bf8c58', 1);
+      // Cord band tying the bundle at midpoint
+      drawLine30(ctx, 12, 12, 18, 18, '#8c724d', 2);
+      drawLine30(ctx, 13, 11, 19, 17, '#cbb389', 1);
+      px(ctx, 17, 18, '#cbb389');
+      return true;
+    }
+
+    case 1237: {
+      // SHARP_STONE — triangular knapped flint/stone shard with bright beveled cutting edge
+      for (let y = 5; y <= 24; y++) {
+        const t = (y - 5) / 19;
+        const halfW = Math.round(1 + t * 8);
+        const cx = 15 - Math.round((1 - t) * 1);
+        rect(ctx, cx - halfW - 1, y, halfW * 2 + 3, 1, out);
+      }
+      for (let y = 6; y <= 23; y++) {
+        const t = (y - 6) / 17;
+        const halfW = Math.round(0.5 + t * 7);
+        const cx = 15 - Math.round((1 - t) * 1);
+        rect(ctx, cx - halfW, y, halfW * 2 + 1, 1, '#5e6873');
+        // Left dark ridge
+        rect(ctx, cx - halfW, y, Math.max(1, Math.floor(halfW * 0.6)), 1, '#3f4750');
+        // Right bright beveled cutting edge
+        rect(ctx, cx + Math.max(0, halfW - 2), y, 2, 1, '#cbd5e1');
+        px(ctx, cx + halfW, y, '#eef2f5');
+      }
+      px(ctx, 14, 7, '#ffffff');
+      px(ctx, 14, 21, '#2f363d');
+      px(ctx, 16, 17, '#94a3b8');
+      return true;
+    }
+
+    case 1238: {
+      // CRAPPY_AXHEAD — detached chipped stone axe head with central socket hole and rough bevel
+      rect(ctx, 7, 6, 12, 18, out);
+      rect(ctx, 17, 7, 6, 16, out);
+      rect(ctx, 21, 9, 4, 12, out);
+      // Stone body
+      rect(ctx, 8, 7, 11, 16, '#59636d');
+      rect(ctx, 9, 8, 10, 14, '#8e99a4');
+      rect(ctx, 18, 8, 4, 14, '#8e99a4');
+      rect(ctx, 20, 10, 3, 10, '#b9c3cc');
+      // Bright chipped cutting bevel
+      rect(ctx, 22, 10, 2, 10, '#dce3e8');
+      px(ctx, 23, 13, '#464e57'); // chip notch
+      px(ctx, 23, 19, '#b9c3cc');
+      // Central socket hole
+      rect(ctx, 10, 12, 4, 6, out);
+      rect(ctx, 11, 13, 2, 4, '#242a30');
+      px(ctx, 10, 11, '#b9c3cc');
+      return true;
+    }
+
+    case 1239: {
+      // CRAPPY_PICKHEAD — detached twin-tipped chipped stone pick head with central lashing groove
+      rect(ctx, 4, 15, 5, 5, out);
+      rect(ctx, 6, 11, 8, 6, out);
+      rect(ctx, 11, 9, 8, 8, out);
+      rect(ctx, 16, 11, 8, 6, out);
+      rect(ctx, 21, 15, 5, 5, out);
+      // Stone body
+      rect(ctx, 5, 16, 3, 3, '#59636d');
+      rect(ctx, 7, 12, 6, 4, '#8e99a4');
+      rect(ctx, 12, 10, 6, 6, '#8e99a4');
+      rect(ctx, 17, 12, 6, 4, '#8e99a4');
+      rect(ctx, 22, 16, 3, 3, '#59636d');
+      // Top bevel highlights
+      rect(ctx, 12, 10, 6, 2, '#b9c3cc');
+      px(ctx, 7, 12, '#b9c3cc');
+      px(ctx, 22, 12, '#b9c3cc');
+      px(ctx, 5, 18, '#dce3e8');
+      px(ctx, 24, 18, '#dce3e8');
+      // Central lashing groove
+      rect(ctx, 14, 11, 2, 5, '#464e57');
+      px(ctx, 14, 10, '#2c3238');
+      px(ctx, 15, 16, '#2c3238');
+      return true;
+    }
+
+    case 1240: {
+      // WOODEN_TOOL_HANDLE — shaped ergonomic timber shaft with wrapped grip band & top socket notch
+      drawLine30(ctx, 7, 25, 22, 5, out, 5);
+      drawLine30(ctx, 8, 24, 21, 6, '#5c391d', 3);
+      drawLine30(ctx, 8, 23, 20, 6, '#8a5a32', 2);
+      drawLine30(ctx, 8, 22, 19, 6, '#a97546', 1);
+      // Wrapped leather/cord grip band near base
+      drawLine30(ctx, 9, 20, 12, 23, '#7d623b', 2);
+      drawLine30(ctx, 10, 19, 13, 22, '#cbb389', 1);
+      drawLine30(ctx, 11, 17, 14, 20, '#cbb389', 1);
+      // Top socket notch
+      px(ctx, 21, 5, '#3b2412');
+      px(ctx, 20, 6, '#4f3119');
+      px(ctx, 22, 6, '#c7935a');
+      return true;
+    }
+
     default: {
       // Ornate Alteria Cosmic Aether Relic Core (for any dynamic or custom item ID)
       const ramp = deriveColorRamp(p);

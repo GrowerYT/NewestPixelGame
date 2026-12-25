@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CATALOG } from '../src/game/catalog.ts';
+import { ITEM_IDS } from '../src/game/catalogIds.ts';
 import {
   CATALOG_TEX30_SIZE,
   drawCatalogItem30,
@@ -121,3 +122,33 @@ test('Farmable blocks (900..939), farmable seeds (950..989), and Empty Air (0) a
     assert.equal(drawCatalogItem30(ctx, id, CATALOG[id]), false);
   }
 });
+
+test('Scavenger tree sprites (RAW_TREE, FOLIAGE) have non-full-tile silhouettes with transparent regions', () => {
+  // RAW_TREE: strictly inside an inner vertical trunk band (transparent outer columns)
+  const treeMock = createMockCtx30();
+  assert.equal(drawCatalogItemRaw30(treeMock.ctx, ITEM_IDS.RAW_TREE, CATALOG[ITEM_IDS.RAW_TREE]), true);
+  assert.ok(treeMock.ops.length >= 10);
+  const minX = Math.min(...treeMock.ops.map((op) => op.x));
+  const maxX = Math.max(...treeMock.ops.map((op) => op.x + op.w));
+  assert.ok(minX > 0, `Expected RAW_TREE minX > 0 for transparent left side, got ${minX}`);
+  assert.ok(
+    maxX < CATALOG_TEX30_SIZE,
+    `Expected RAW_TREE maxX < ${CATALOG_TEX30_SIZE} for transparent right side, got ${maxX}`
+  );
+
+  // FOLIAGE: at least one corner pixel must remain transparent
+  const foliageMock = createMockCtx30();
+  assert.equal(drawCatalogItemRaw30(foliageMock.ctx, ITEM_IDS.FOLIAGE, CATALOG[ITEM_IDS.FOLIAGE]), true);
+  assert.ok(foliageMock.ops.length >= 10);
+  const covers = (px: number, py: number) =>
+    foliageMock.ops.some((op) => px >= op.x && px < op.x + op.w && py >= op.y && py < op.y + op.h);
+  const last = CATALOG_TEX30_SIZE - 1;
+  const anyCornerTransparent =
+    !covers(0, 0) || !covers(last, 0) || !covers(0, last) || !covers(last, last);
+  assert.equal(
+    anyCornerTransparent,
+    true,
+    'Expected FOLIAGE to leave at least one corner pixel transparent'
+  );
+});
+
