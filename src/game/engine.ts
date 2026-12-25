@@ -209,6 +209,14 @@ import {
   renderForegroundAtmosphere,
   renderMidgroundAtmosphere,
 } from './atmosphere/atmosphereRenderer.ts';
+import { LightingEngine } from './lighting/lightingEngine.ts';
+import { getBiomeLightingTint, isEmissiveTile, getTileLightEmission } from './lighting/lightCatalog.ts';
+import {
+  loadVisualSettings,
+  saveVisualSettings,
+  type VisualSettings,
+} from './postfx/qualityConfig.ts';
+import { WebGLPostFxPipeline } from './postfx/webglPostFx.ts';
 import {
   drawBaselineBiomeBackdrop,
   drawNexusHyperspaceBackdrop,
@@ -501,6 +509,25 @@ export class BlockgroveEngine {
   private particleCursor = 0;
   private atmosphere = new AtmosphereEngine();
   private lastAtmoMs = 0;
+  private visualSettings: VisualSettings = loadVisualSettings();
+  private lightingEngine = new LightingEngine();
+  private postFx: WebGLPostFxPipeline | null = null;
+  private postFxOverlayCanvas: HTMLCanvasElement | null = null;
+  private emissiveCanvas: HTMLCanvasElement | null = null;
+  private emissiveCtx: CanvasRenderingContext2D | null = null;
+  private lowLightmapCanvas: HTMLCanvasElement | null = null;
+  private lowLightmapCtx: CanvasRenderingContext2D | null = null;
+  private lowLightmapImg: ImageData | null = null;
+  private lowFpsAccumSec = 0;
+  private highFpsAccumSec = 0;
+  private shockActive = false;
+  private shockProgress = 0;
+  private shockCenterX = 0.5;
+  private shockCenterY = 0.5;
+  private hitStopTimer = 0;
+  private wasOnGround = true;
+  private landingSquash = 0;
+  private lastRenderPerfMs = 0;
   private tileAnims = new Map<string, TileAnim>();
   private popups: WorldPopup[] = [];
   private popupPool = new ObjectPool<WorldPopup>(
@@ -668,6 +695,7 @@ export class BlockgroveEngine {
         this.canvas.height = physH;
         bufferResized = true;
       }
+      this.resizePostFxSurfaces(physW, physH);
       this.ctx.imageSmoothingEnabled = false;
       const grad = this.ctx.createLinearGradient(0, 0, 0, cssH);
       grad.addColorStop(0, '#4a9ee0');
@@ -728,7 +756,91 @@ export class BlockgroveEngine {
     this.unsubscribeTextures?.();
     this.unsubscribeTextures = null;
     this.terrainChunks.dispose();
+    this.postFx?.dispose();
+    this.postFx = null;
+    this.postFxOverlayCanvas?.remove();
+    this.postFxOverlayCanvas = null;
+    this.emissiveCanvas = null;
+    this.emissiveCtx = null;
+    this.lowLightmapCanvas = null;
+    this.lowLightmapCtx = null;
+    this.lowLightmapImg = null;
     this.canvas.remove();
+  }
+
+  public getVisualSettings(): VisualSettings {
+    return { ...this.visualSettings };
+  }
+
+  public setVisualSettings(partial: Partial<VisualSettings>): void {
+    this.visualSettings = {
+      ...this.visualSettings,
+      ...partial,
+    };
+    saveVisualSettings(this.visualSettings);
+    this.syncPostFxVisibility();
+  }
+
+  private ensurePostFxOverlay(): void {
+    if (this.postFxOverlayCanvas || typeof document === 'undefined') return;
+    const overlay = document.createElement('canvas');
+    overlay.className = 'block w-full h-full pointer-events-none';
+    overlay.style.position = 'absolute';
+    overlay.style.inset = '0';
+    overlay.style.pointerEvents = 'none';
+    overlay.style.zIndex = '0';
+    this.container.appendChild(overlay);
+    this.postFxOverlayCanvas = overlay;
+    this.postFx = new WebGLPostFxPipeline(overlay);
+    this.postFx.setQuality(this.visualSettings.quality);
+    if (this.canvas.width > 0 && this.canvas.height > 0) {
+      this.resizePostFxSurfaces(this.canvas.width, this.canvas.height);
+    }
+  }
+
+  private syncPostFxVisibility(): void {
+    const q = this.visualSettings.quality;
+    const wantsWebGl = q === 'medium' || q === 'high' || q === 'ultra';
+    if (wantsWebGl) {
+      this.ensurePostFxOverlay();
+      this.postFx?.setQuality(q);
+      if (this.postFxOverlayCanvas) {
+        this.postFxOverlayCanvas.style.display = this.postFx?.isAvailable() ? 'block' : 'none';
+      }
+    } else if (this.postFxOverlayCanvas) {
+      this.postFxOverlayCanvas.style.display = 'none';
+    }
+  }
+
+  private resizePostFxSurfaces(physW: number, physH: number): void {
+    if (this.postFx) {
+      this.postFx.resize(physW, physH);
+    }
+    const emW = Math.max(1, Math.floor(physW * 0.5));
+    const emH = Math.max(1, Math.floor(physH * 0.5));
+    if (!this.emissiveCanvas && typeof document !== 'undefined') {
+      this.emissiveCanvas = document.createElement('canvas');
+      this.emissiveCtx = this.emissiveCanvas.getContext('2d');
+    }
+    if (this.emissiveCanvas && (this.emissiveCanvas.width !== emW || this.emissiveCanvas.height !== emH)) {
+      this.emissiveCanvas.width = emW;
+      this.emissiveCanvas.height = emH;
+    }
+  }
+
+  public triggerImpactShockwave(worldX: number, worldY: number): void {
+    if (this.visualSettings.reducedMotion) return;
+    const viewScale = this.getEffectiveViewScale();
+    const viewW = this.cssWidth / viewScale;
+    const viewH = this.cssHeight / viewScale;
+    if (viewW <= 0 || viewH <= 0) return;
+    const sx = (worldX - this.camX) / viewW;
+    const sy = 1.0 - (worldY - this.camY) / viewH; // Flip Y for WebGL UV
+    this.shockCenterX = Math.max(0, Math.min(1, sx));
+    this.shockCenterY = Math.max(0, Math.min(1, sy));
+    this.shockProgress = 0.001;
+    this.shockActive = true;
+    this.hitStopTimer = 0.025; // Crisp 25ms micro hit-stop on block break
   }
 
   private onVisibilityChange = () => {
@@ -4177,7 +4289,9 @@ export class BlockgroveEngine {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
 
-    const shakeAmp = this.shakeTrauma * this.shakeTrauma * 6;
+    const shakeAmp = this.visualSettings.reducedMotion
+      ? 0
+      : this.shakeTrauma * this.shakeTrauma * 6;
     const shakeX = shakeAmp > 0.1 ? (Math.random() * 2 - 1) * shakeAmp : 0;
     const shakeY = shakeAmp > 0.1 ? (Math.random() * 2 - 1) * shakeAmp : 0;
 
@@ -6336,6 +6450,208 @@ export class BlockgroveEngine {
       }
       ctx.restore();
     }
+
+    // 9. Hybrid HD-2D Dynamic Lighting & WebGL2 Post-Processing Pass
+    this.renderDynamicLightingAndPostFx(cx, cy, viewW, viewH, nowMs);
+  }
+
+  private renderDynamicLightingAndPostFx(
+    cx: number,
+    cy: number,
+    viewW: number,
+    viewH: number,
+    nowMs: number
+  ): void {
+    const q = this.visualSettings.quality;
+    if (q === 'off') {
+      if (this.postFxOverlayCanvas) this.postFxOverlayCanvas.style.display = 'none';
+      return;
+    }
+
+    const dtSec =
+      this.lastRenderPerfMs > 0
+        ? Math.max(0.001, Math.min(0.1, (nowMs - this.lastRenderPerfMs) * 0.001))
+        : 1 / 60;
+    this.lastRenderPerfMs = nowMs;
+
+    // Advance shockwave timer
+    if (this.shockActive) {
+      this.shockProgress += dtSec * 3.2;
+      if (this.shockProgress >= 1.0) {
+        this.shockActive = false;
+        this.shockProgress = 0;
+      }
+    }
+
+    // Advance landing compression spring (minimalist 6% squash recovery)
+    if (this.landingSquash > 0.001) {
+      this.landingSquash = Math.max(0, this.landingSquash - dtSec * 0.45);
+    }
+
+    // Smart silent FPS-drop protection (scales internal bloom resolution without changing user's tier)
+    if (q === 'medium' || q === 'high' || q === 'ultra') {
+      const instFps = 1 / dtSec;
+      if (instFps < 45) {
+        this.lowFpsAccumSec += dtSec;
+        this.highFpsAccumSec = 0;
+        if (this.lowFpsAccumSec > 2.0 && this.postFx) {
+          this.postFx.setResolutionScale(Math.max(0.5, this.postFx.getResolutionScale() - 0.15));
+          this.lowFpsAccumSec = 0;
+        }
+      } else if (instFps > 55) {
+        this.highFpsAccumSec += dtSec;
+        this.lowFpsAccumSec = 0;
+        if (this.highFpsAccumSec > 4.0 && this.postFx && this.postFx.getResolutionScale() < 1.0) {
+          this.postFx.setResolutionScale(Math.min(1.0, this.postFx.getResolutionScale() + 0.1));
+          this.highFpsAccumSec = 0;
+        }
+      }
+    }
+
+    const ww = worldWidth(this.world);
+    const wh = worldHeight(this.world);
+    const originTileX = Math.floor(cx / TILE_SIZE);
+    const originTileY = Math.floor(cy / TILE_SIZE);
+    const visibleCols = Math.ceil(viewW / TILE_SIZE) + 2;
+    const visibleRows = Math.ceil(viewH / TILE_SIZE) + 2;
+    const surfaceTileY = Math.floor(wh * 0.42);
+    const playerTileX = this.body ? Math.floor((this.body.x + PLAYER_WIDTH * 0.5) / TILE_SIZE) : originTileX + (visibleCols >> 1);
+    const playerTileY = this.body ? Math.floor((this.body.y + PLAYER_HEIGHT * 0.5) / TILE_SIZE) : originTileY + (visibleRows >> 1);
+    const family = this.world.worldFamily ?? 'temperate';
+    const customScenery = this.world.sceneryTheme ?? 'baseline';
+
+    const lightmap = this.lightingEngine.solve({
+      originTileX,
+      originTileY,
+      visibleCols,
+      visibleRows,
+      worldWidth: ww,
+      worldHeight: wh,
+      surfaceTileY,
+      getFgTile: (tx, ty) => this.world.fg[tileIndexIn(this.world, tx, ty)],
+      getBgTile: (tx, ty) => this.world.bg[tileIndexIn(this.world, tx, ty)],
+      isSkyOccluder: (fgId) => isForegroundSolid(fgId),
+      playerTileX,
+      playerTileY,
+      nowMs,
+      worldName: this.world.name,
+      sceneryTheme: customScenery,
+      worldFamily: family,
+    });
+
+    const biomeTint = getBiomeLightingTint(this.world.name, customScenery, family);
+    const worldSpanX = viewW / TILE_SIZE;
+    const worldSpanY = viewH / TILE_SIZE;
+    const lightUvOffsetX = (cx / TILE_SIZE - lightmap.originTileX) / lightmap.cols;
+    const lightUvOffsetY = (cy / TILE_SIZE - lightmap.originTileY) / lightmap.rows;
+    const lightUvScaleX = worldSpanX / lightmap.cols;
+    const lightUvScaleY = worldSpanY / lightmap.rows;
+
+    // Low tier: pure 2D Canvas multiply lightmap (no WebGL2 overhead)
+    if (q === 'low') {
+      if (this.postFxOverlayCanvas) this.postFxOverlayCanvas.style.display = 'none';
+      if (!this.lowLightmapCanvas && typeof document !== 'undefined') {
+        this.lowLightmapCanvas = document.createElement('canvas');
+        this.lowLightmapCtx = this.lowLightmapCanvas.getContext('2d');
+      }
+      const lc = this.lowLightmapCanvas;
+      const lctx = this.lowLightmapCtx;
+      if (!lc || !lctx) return;
+      if (lc.width !== lightmap.cols || lc.height !== lightmap.rows) {
+        lc.width = lightmap.cols;
+        lc.height = lightmap.rows;
+        this.lowLightmapImg = lctx.createImageData(lightmap.cols, lightmap.rows);
+      }
+      if (this.lowLightmapImg) {
+        this.lowLightmapImg.data.set(lightmap.rgba);
+        lctx.putImageData(this.lowLightmapImg, 0, 0);
+      }
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalAlpha = 0.72;
+      ctx.imageSmoothingEnabled = true;
+      const sx = Math.max(0, lightUvOffsetX * lightmap.cols);
+      const sy = Math.max(0, lightUvOffsetY * lightmap.rows);
+      const sw = Math.min(lightmap.cols - sx, lightUvScaleX * lightmap.cols);
+      const sh = Math.min(lightmap.rows - sy, lightUvScaleY * lightmap.rows);
+      ctx.drawImage(lc, sx, sy, sw, sh, 0, 0, this.cssWidth, this.cssHeight);
+      ctx.restore();
+      return;
+    }
+
+    // Medium / High / Ultra: WebGL2 Post-Processing Pipeline
+    this.ensurePostFxOverlay();
+    const postFx = this.postFx;
+    if (!postFx || !postFx.isAvailable()) {
+      if (this.postFxOverlayCanvas) this.postFxOverlayCanvas.style.display = 'none';
+      return;
+    }
+
+    // Render lightweight half-res emissive mask for selective bloom
+    if (this.emissiveCanvas && this.emissiveCtx) {
+      const emCtx = this.emissiveCtx;
+      const emW = this.emissiveCanvas.width;
+      const emH = this.emissiveCanvas.height;
+      emCtx.clearRect(0, 0, emW, emH);
+      const scaleX = emW / viewW;
+      const scaleY = emH / viewH;
+
+      const x0 = Math.max(0, originTileX);
+      const x1 = Math.min(ww - 1, originTileX + visibleCols);
+      const y0 = Math.max(0, originTileY);
+      const y1 = Math.min(wh - 1, originTileY + visibleRows);
+
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          const idx = tileIndexIn(this.world, tx, ty);
+          const fgId = this.world.fg[idx];
+          const bgId = this.world.bg[idx];
+          if (!isEmissiveTile(fgId, bgId)) continue;
+          const emit = getTileLightEmission(fgId, bgId);
+          if (!emit) continue;
+          const px = (tx * TILE_SIZE - cx) * scaleX;
+          const py = (ty * TILE_SIZE - cy) * scaleY;
+          const szW = TILE_SIZE * scaleX;
+          const szH = TILE_SIZE * scaleY;
+          emCtx.fillStyle = `rgba(${emit.r},${emit.g},${emit.b},0.65)`;
+          emCtx.fillRect(px, py, szW, szH);
+        }
+      }
+    }
+
+    // Check if player head is submerged in water/acid for gentle ripple shader
+    let underwater = 0;
+    if (this.body && inBoundsWorld(this.world, playerTileX, playerTileY)) {
+      const fgAtPlayer = this.world.fg[tileIndexIn(this.world, playerTileX, playerTileY)];
+      if (fgAtPlayer === ITEM_IDS.WATER_SOURCE || fgAtPlayer === ITEM_IDS.ACID_SOURCE) {
+        underwater = 0.7;
+      }
+    }
+
+    if (this.postFxOverlayCanvas) {
+      this.postFxOverlayCanvas.style.display = 'block';
+    }
+
+    postFx.render({
+      sceneCanvas: this.canvas,
+      emissiveCanvas: this.emissiveCanvas,
+      lightmap,
+      lightUvOffsetX,
+      lightUvOffsetY,
+      lightUvScaleX,
+      lightUvScaleY,
+      biomeTint,
+      timeSec: nowMs * 0.001,
+      trauma: this.shakeTrauma,
+      shockCenterX: this.shockCenterX,
+      shockCenterY: this.shockCenterY,
+      shockProgress: this.shockActive ? this.shockProgress : 0,
+      underwater,
+      retroCrt: this.visualSettings.retroCrt,
+      reducedMotion: this.visualSettings.reducedMotion,
+    });
   }
 
   private getPlayerWorldAccess(playerId: string): 'owner' | 'shared' | 'guest' {
