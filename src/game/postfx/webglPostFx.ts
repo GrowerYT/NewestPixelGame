@@ -395,10 +395,10 @@ export class WebGLPostFxPipeline {
     gl.bindTexture(gl.TEXTURE_2D, this.litFbo.tex);
     gl.uniform1i(this.bloomExtractProg.uniforms.uLitTex, 0);
     gl.uniform1i(this.bloomExtractProg.uniforms.uEmissiveTex, 1);
-    gl.uniform1f(this.bloomExtractProg.uniforms.uThreshold, 0.78);
+    gl.uniform1f(this.bloomExtractProg.uniforms.uThreshold, 0.68);
     gl.uniform1f(
       this.bloomExtractProg.uniforms.uEmissiveBoost,
-      params.emissiveCanvas ? 0.95 : 0.0
+      params.emissiveCanvas ? 1.25 : 0.0
     );
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -443,7 +443,7 @@ export class WebGLPostFxPipeline {
     gl.uniform2f(this.finalProg.uniforms.uResolution, this.physW, this.physH);
     gl.uniform1f(this.finalProg.uniforms.uTime, params.timeSec);
     const bloomIntensity =
-      this.quality === 'ultra' ? 0.65 : this.quality === 'high' ? 0.52 : 0.35;
+      this.quality === 'ultra' ? 0.85 : this.quality === 'high' ? 0.7 : 0.48;
     gl.uniform1f(this.finalProg.uniforms.uBloomIntensity, bloomIntensity);
     gl.uniform1f(this.finalProg.uniforms.uTrauma, params.trauma);
     gl.uniform2f(this.finalProg.uniforms.uShockCenter, params.shockCenterX, params.shockCenterY);
