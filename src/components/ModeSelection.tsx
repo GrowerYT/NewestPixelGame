@@ -6,6 +6,7 @@ import type { InventorySlot, UserRole } from '../game/network.ts';
 import type { BackupPreviewSummary } from '../game/offline/localVirtualServer.ts';
 import { useViewportOrientation } from '../game/orientation.ts';
 import type { EquippedWearables } from '../game/pixelArt.ts';
+import type { VisualSettings } from '../game/postfx/qualityConfig.ts';
 import { xpForNextLevel } from '../game/rules.ts';
 import { APP_NAME, APP_VERSION } from '../game/version.ts';
 import type { WorldState } from '../game/worldGen.ts';
@@ -75,6 +76,7 @@ export interface ModeSelectionProps {
   onToggleTouch?: () => void;
   onToggleDeveloperMode?: () => void;
   onToggleShowFpsHz?: () => void;
+  onVisualSettingsChange?: (settings: VisualSettings) => void;
   onOpenDeveloperTools?: () => void;
 }
 
@@ -137,6 +139,7 @@ export const ModeSelection: React.FC<ModeSelectionProps> = ({
   onToggleTouch = () => {},
   onToggleDeveloperMode,
   onToggleShowFpsHz,
+  onVisualSettingsChange,
   onOpenDeveloperTools: _onOpenDeveloperTools,
 }) => {
   void _onResetWorld;
@@ -272,6 +275,7 @@ export const ModeSelection: React.FC<ModeSelectionProps> = ({
             onToggleTouch={onToggleTouch}
             onToggleDeveloperMode={onToggleDeveloperMode}
             onToggleShowFpsHz={onToggleShowFpsHz}
+            onVisualSettingsChange={onVisualSettingsChange}
             onExportBackup={onExportBackup}
             onPreviewBackup={onPreviewBackup}
             onImportBackup={onImportBackup}
