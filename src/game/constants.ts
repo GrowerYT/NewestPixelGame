@@ -11,8 +11,8 @@ export const MAX_PLAYER_ZOOM = 2.25;
 export const MAX_WORLD_PLAYERS = 20;
 export const MAX_REACH_TILES = 3.05; // 3-block interaction radius
 
-// Full player model visual scale (+15%) and coordinate-frame envelope (top 35px is overhead Nameplate air space)
-export const PLAYER_MODEL_SCALE = 1.15;
+// Full player model visual scale (+18% crisp high-bit resolution) and coordinate-frame envelope (top 35px is overhead Nameplate air space)
+export const PLAYER_MODEL_SCALE = 1.18;
 export const PLAYER_WIDTH_TILES = 0.92;
 export const PLAYER_HEIGHT_TILES = 1.98;
 export const PLAYER_WIDTH = 55; // Outer coordinate-frame width (centerX = body.x + 27.5)

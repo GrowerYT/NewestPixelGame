@@ -285,7 +285,7 @@ export function renderScenicPreviewAtmosphere(
   const profile = getAtmosphereProfile(key);
   const t = nowMs * 0.001;
   const ev = profile.signatureEvent;
-  const eventIntensity = computeSignatureEventEnvelope(t, ev.periodSec, ev.durationSec);
+  const eventIntensity = computeSignatureEventEnvelope(t, ev.periodSec, ev.durationSec, 0, true).intensity;
 
   drawLightShafts(ctx, w, h, profile.lightShafts, nowMs, 0.9, 1 + 0.35 * eventIntensity, 0.75);
 

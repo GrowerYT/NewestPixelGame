@@ -2042,3 +2042,103 @@ export function drawSceneryThemeBackdrop(
     drawBaselineBiomeBackdrop(ctx, w, h, nowMs, 'temperate', 'standard', camX, camY, overridePx);
   }
 }
+
+/**
+ * Lush In-Depth World Atmospheric Layers & Multi-Layer Parallax Particle System
+ * Adds volumetric sunbeams, 3-depth parallax drifting aether dust, glowing stardust sparkles,
+ * wind breeze simulation, and smooth atmospheric vignette.
+ */
+export function drawLushWorldAtmosphereAndParticles(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  nowMs: number,
+  camX: number,
+  camY: number,
+  theme: WorldSceneryTheme
+) {
+  ctx.save();
+  const t = nowMs * 0.001;
+  const px = resolveTexelScale(w, h);
+
+  // 1. Volumetric Light Rays / Sunbeams
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const beamCount = 4;
+  for (let b = 0; b < beamCount; b++) {
+    const beamAngle = 0.22 + Math.sin(t * 0.25 + b * 1.5) * 0.07;
+    const beamX = (b * (w / beamCount) + Math.sin(t * 0.18 + b) * 140) % (w + 220) - 110;
+    const grad = ctx.createLinearGradient(beamX, 0, beamX + Math.tan(beamAngle) * h, h);
+    grad.addColorStop(0, 'rgba(165, 243, 252, 0.14)');
+    grad.addColorStop(0.5, 'rgba(56, 189, 248, 0.07)');
+    grad.addColorStop(1, 'rgba(14, 116, 144, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(beamX, 0);
+    ctx.lineTo(beamX + 150, 0);
+    ctx.lineTo(beamX + Math.tan(beamAngle) * h + 240, h);
+    ctx.lineTo(beamX + Math.tan(beamAngle) * h - 50, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 2. Multi-Layer Parallax Drifting Dust & Sparkles with Wind Breeze
+  const windX = Math.sin(t * 0.55) * 20 + Math.cos(t * 0.22) * 10;
+  const windY = Math.cos(t * 0.35) * 5;
+
+  const dustSprite1 = getOrBuildPixelSprite('lush_dust_1', 2, 2, (sCtx) => {
+    sCtx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+    sCtx.fillRect(0, 0, 2, 2);
+  });
+  const dustSprite2 = getOrBuildPixelSprite('lush_sparkle_2', 3, 3, (sCtx) => {
+    sCtx.fillStyle = '#ffffff';
+    sCtx.fillRect(1, 0, 1, 3);
+    sCtx.fillRect(0, 1, 3, 1);
+    sCtx.fillStyle = '#7dd3fc';
+    sCtx.fillRect(1, 1, 1, 1);
+  });
+
+  const particleCount = 56;
+  const spanW = w + 140;
+  const spanH = h + 100;
+
+  for (let i = 0; i < particleCount; i++) {
+    const depth = (i % 3) + 1; // 1: far background, 2: midground, 3: foreground
+    const speedFactor = depth * 0.42;
+    const pSeed = i * 137.5;
+    
+    const xPos = wrapModFloat(
+      (((pSeed * 93.1 + 17) % 997) / 997) * spanW + t * (14 * speedFactor + windX * depth * 0.22) - (camX * 0.15 * depth),
+      spanW
+    ) - 70;
+    const yPos = wrapModFloat(
+      (((pSeed * 53.7 + 41) % 883) / 883) * spanH + Math.sin(t * 0.75 + pSeed) * 16 + windY * depth - (camY * 0.1 * depth),
+      spanH
+    ) - 50;
+
+    const isSparkle = i % 4 === 0;
+    const spriteToDraw = isSparkle ? dustSprite2 : dustSprite1;
+    const alpha = 0.28 + (Math.sin(t * 3.2 + pSeed) * 0.5 + 0.5) * 0.65;
+
+    ctx.save();
+    ctx.globalAlpha = alpha * (depth === 3 ? 0.95 : depth === 2 ? 0.7 : 0.45);
+    if (isSparkle) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+    }
+    drawSpriteSmooth(ctx, spriteToDraw, xPos, yPos, px);
+    ctx.restore();
+  }
+
+  // 3. Atmospheric Edge Vignette & Specular Rim Beams
+  const vignette = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.25, w * 0.5, h * 0.5, h * 0.9);
+  vignette.addColorStop(0, 'rgba(14, 116, 144, 0.0)');
+  vignette.addColorStop(0.68, 'rgba(8, 47, 73, 0.18)');
+  vignette.addColorStop(1, 'rgba(2, 6, 23, 0.5)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.restore();
+}
+

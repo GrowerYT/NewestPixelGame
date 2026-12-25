@@ -249,7 +249,7 @@ export class AtmosphereEngine {
 
     const tSec = input.nowMs * 0.001;
     const ev = this.profile.signatureEvent;
-    this.eventIntensity = computeSignatureEventEnvelope(tSec, ev.periodSec, ev.durationSec);
+    this.eventIntensity = computeSignatureEventEnvelope(tSec, ev.periodSec, ev.durationSec, 0, false).intensity;
 
     // Blend surface grade (morphed across themes) with subterranean grade
     const surfaceGrade = lerpAtmosphereGrade(

@@ -37,6 +37,7 @@ import {
   CATALOG,
   getItemDef,
   isCropSeed,
+  isForegroundSolid,
   isShifterOrbItem,
   ITEM_IDS,
   type WorldSceneryTheme,
@@ -54,8 +55,15 @@ const FISHING_CAST_MAX_RANGE_TILES = 2;
 function computeAutoFloaterDepth(_a: number, _b: number, _c: number): number { return 1; }
 function getFishVisualScale(_tier?: FishSizeTier | null): number { return 1; }
 function getRodProfile(_itemId: number, _sys?: unknown): { name: string; maxDepth: number } | null { return null; }
-function isBaitItem(_itemId?: number | null): boolean { return false; }
-function isFishItem(_itemId?: number | null): boolean { return false; }
+import { isBaitOrLureItem } from './rules.ts';
+import { isPondFishItemId } from './pondCatalog.ts';
+
+function isBaitItem(itemId?: number | null): boolean {
+  return isBaitOrLureItem(itemId);
+}
+function isFishItem(itemId?: number | null): boolean {
+  return isPondFishItemId(itemId ?? 0);
+}
 function isWithinFishingCastRange(_body: unknown, _tx: number, _ty: number, _range: number): boolean { return false; }
 function measureWaterColumnDepth(_world: unknown, _tx: number, _ty: number): { isWaterSurface: boolean; fluidType: number; waterColumnTiles: number; poolDepth: number } {
   return { isWaterSurface: false, fluidType: 0, waterColumnTiles: 0, poolDepth: 0 };
@@ -4178,14 +4186,21 @@ export class BlockgroveEngine {
       family,
       this.world.worldKind ?? 'standard'
     );
-    const playerTileX = Math.floor((this.player.x + this.player.w * 0.5) / TILE_SIZE);
-    const playerTileY = Math.floor((this.player.y + this.player.h * 0.5) / TILE_SIZE);
+    const playerCenterX = this.body ? this.body.x + PLAYER_WIDTH * 0.5 : cx + viewW * 0.5;
+    const playerCenterY = this.body ? this.body.y + PLAYER_HEIGHT * 0.5 : cy + viewH * 0.5;
+    const playerTileX = Math.floor(playerCenterX / TILE_SIZE);
+    const playerTileY = Math.floor(playerCenterY / TILE_SIZE);
     const surfaceTileY = Math.floor(worldHeight(this.world) * 0.42);
+    const isSolidTile = (tx: number, ty: number): boolean => {
+      if (!inBoundsWorld(this.world, tx, ty)) return false;
+      const idx = tileIndexIn(this.world, tx, ty);
+      return isForegroundSolid(this.world.fg[idx]);
+    };
     let isEnclosedUnderRoof = false;
     for (let dy = 1; dy <= 8; dy++) {
       const checkY = playerTileY - dy;
       if (checkY < 0) break;
-      if (this.isSolidForPhysics(playerTileX, checkY)) {
+      if (isSolidTile(playerTileX, checkY)) {
         isEnclosedUnderRoof = true;
         break;
       }
@@ -4198,14 +4213,14 @@ export class BlockgroveEngine {
       camY: cy,
       viewW,
       viewH,
-      playerX: this.player.x + this.player.w * 0.5,
-      playerY: this.player.y + this.player.h * 0.5,
-      playerVx: this.player.vx,
-      playerVy: this.player.vy,
+      playerX: playerCenterX,
+      playerY: playerCenterY,
+      playerVx: this.body ? this.body.vx : 0,
+      playerVy: this.body ? this.body.vy : 0,
       playerTileY,
       surfaceTileY,
       isEnclosedUnderRoof,
-      isSolidTile: (tx, ty) => this.isSolidForPhysics(tx, ty),
+      isSolidTile,
     });
     renderMidgroundAtmosphere(ctx, w, h, this.atmosphere, cx, cy, nowMs);
 

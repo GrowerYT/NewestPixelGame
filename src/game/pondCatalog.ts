@@ -936,6 +936,8 @@ export const POND_CATALOG_ENTRIES: Readonly<Record<number, ItemDefinition>> = {
         tradeable: false,
         gemValue: 0,
         xpValue: 0,
+        baitIntendedDepth: 1,
+        wearableSlot: 'bait' as const,
         colorPrimary: ['#d97706', '#22c55e', '#38bdf8', '#fb7185', '#f59e0b', '#c084fc'][idx],
         colorSecondary: ['#78350f', '#14532d', '#0369a1', '#9f1239', '#78350f', '#5b21b6'][idx],
         colorAccent: ['#fef3c7', '#bbf7d0', '#e0f2fe', '#ffe4e6', '#fde68a', '#fde047'][idx],

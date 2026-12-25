@@ -1000,7 +1000,20 @@ export function isWearableHandTool(itemId?: number | null): boolean {
 export function isBaitOrLureItem(itemId?: number | null): boolean {
   if (!itemId) return false;
   const def = getItemDef(itemId);
-  return Boolean(def && typeof def.baitIntendedDepth === 'number' && def.baitIntendedDepth >= 1);
+  if (!def) return false;
+  const key = def.key?.toLowerCase() ?? '';
+  const name = def.name?.toLowerCase() ?? '';
+  return Boolean(
+    (typeof def.baitIntendedDepth === 'number' && def.baitIntendedDepth >= 1) ||
+    def.wearableSlot === 'bait' ||
+    key.includes('bait') ||
+    key.includes('lure') ||
+    name.includes('bait') ||
+    name.includes('lure') ||
+    key.includes('worm') ||
+    key.includes('shrimp') ||
+    key.includes('chum')
+  );
 }
 
 export function isWardrobeItem(itemId: number): boolean {

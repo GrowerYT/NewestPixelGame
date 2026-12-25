@@ -97,6 +97,7 @@ describe('drawPlantedCropStage', () => {
             plantedAt: 0,
             maturityAt: 10000,
             fertilizerKind,
+            ownerId: 'test',
           };
           drawPlantedCropStage(
             mock.ctx,

@@ -75,8 +75,8 @@ import {
   pruneExpiredReactiveIndicators,
 } from './hud/topHudReactiveValues.ts';
 import { RoleBadgeIcon } from './hud/RoleBadgeIcon.tsx';
+
 import { TileInspectModal } from './hud/TileInspectModal.tsx';
-import { FishingMiniGameOverlay } from './hud/FishingMiniGameOverlay.tsx';
 import { FishingCatchCard } from './hud/FishingCatchCard.tsx';
 import {
   POND_BAIT_SPECS,
@@ -183,21 +183,9 @@ interface GameHudProps {
   wateringCanCharges?: number;
   selectedBaitItemId?: number | null;
   onSelectPondBait?: (itemId: number | null) => void;
-  pondFishingActive?: {
-    tx: number;
-    ty: number;
-    pondTier: import('../game/pondCatalog.ts').PondTier;
-    aiPattern: import('../game/pondCatalog.ts').FishAiPattern;
-    difficulty: number;
-    fishSpeedMult: number;
-    barWidthMult: number;
-    inHotspot: boolean;
-  } | null;
-  onPondFishingComplete?: (qualityScore: number, isPerfect: boolean) => void;
-  onPondFishingEscape?: () => void;
+
   pondCatchCard?: import('./hud/FishingCatchCard.tsx').PondCatchCardData | null;
   onDismissPondCatchCard?: () => void;
-  onQuickPondCast?: () => void;
   worldKind?: 'standard' | 'mine_shaft' | 'rift';
   mineExpiresAt?: number | null;
   riftCompletions?: Record<number, number>;
@@ -597,12 +585,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   wateringCanCharges = 0,
   selectedBaitItemId = null,
   onSelectPondBait,
-  pondFishingActive = null,
-  onPondFishingComplete,
-  onPondFishingEscape,
   pondCatchCard = null,
   onDismissPondCatchCard,
-  onQuickPondCast,
+
   worldKind = 'standard',
   mineExpiresAt = null,
   riftCompletions = EMPTY_RIFT_COMPLETIONS,
@@ -1947,8 +1932,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Rod Bait Selector Pill & Quick Cast */}
-      {isPondRodItemId(selectedItemId) && mode === 'playing' && !pondFishingActive && (
+      {/* Rod Bait Selector Pill */}
+      {isPondRodItemId(selectedItemId) && mode === 'playing' && (
         <div
           data-testid="rod-bait-pill"
           className="pointer-events-auto fixed bottom-24 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-sky-400/45 bg-[#061529]/92 px-2.5 py-1.5 shadow-xl"
@@ -1983,31 +1968,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               </button>
             );
           })}
-          {onQuickPondCast && (
-            <button
-              type="button"
-              data-testid="quick-pond-cast-btn"
-              onClick={onQuickPondCast}
-              className="ml-1 rounded-lg border border-amber-300/60 bg-amber-500/25 px-2.5 py-1 text-[10px] font-bold text-amber-100 hover:bg-amber-500/40"
-            >
-              Cast
-            </button>
-          )}
         </div>
-      )}
-
-      {/* Interactive Gravity/Momentum Fishing Mini-Game */}
-      {pondFishingActive && onPondFishingComplete && onPondFishingEscape && (
-        <FishingMiniGameOverlay
-          pondTier={pondFishingActive.pondTier}
-          aiPattern={pondFishingActive.aiPattern}
-          difficulty={pondFishingActive.difficulty}
-          fishSpeedMult={pondFishingActive.fishSpeedMult}
-          barWidthMult={pondFishingActive.barWidthMult}
-          inHotspot={pondFishingActive.inHotspot}
-          onComplete={onPondFishingComplete}
-          onEscape={onPondFishingEscape}
-        />
       )}
 
       {/* Compact Leap-Apex Catch Card */}

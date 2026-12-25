@@ -303,6 +303,7 @@ interface ExpandableProductCardProps {
   icon: React.ReactNode;
   name: string;
   unitPriceNode: React.ReactNode;
+  ownedBadge?: string;
   locked?: boolean;
   theme: StoreThemeTokens;
   children: React.ReactNode;
@@ -320,6 +321,7 @@ const ExpandableProductCard: React.FC<ExpandableProductCardProps> = ({
   icon,
   name,
   unitPriceNode,
+  ownedBadge,
   locked = false,
   theme,
   children,
@@ -342,6 +344,11 @@ const ExpandableProductCard: React.FC<ExpandableProductCardProps> = ({
           {locked && (
             <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-black/85 border border-amber-400/70 flex items-center justify-center text-amber-300">
               <Lock className="w-2.5 h-2.5" />
+            </span>
+          )}
+          {ownedBadge && (
+            <span className="absolute -bottom-1.5 -right-1.5 rounded bg-sky-500/90 border border-sky-300/80 px-1 py-0.5 text-[8px] font-bold text-white shadow">
+              {ownedBadge}
             </span>
           )}
         </div>

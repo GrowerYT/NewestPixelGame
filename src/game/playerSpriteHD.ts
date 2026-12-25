@@ -2906,6 +2906,31 @@ export function drawModularCharacter(
   const prevSmoothing = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
   ctx.save();
+
+  // Dynamic Ground Contact Shadow & Motion Wake Pass
+  ctx.save();
+  if (params.grounded) {
+    const walkPulse = Math.abs(params.vx) > 10 ? 1.0 + Math.sin(params.nowMs * 0.02) * 0.15 : 1.0;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(drawX + PLAYER_LOGICAL_W * 0.5, drawY + PLAYER_LOGICAL_H, 18 * walkPulse, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Inner soft highlight
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+    ctx.beginPath();
+    ctx.ellipse(drawX + PLAYER_LOGICAL_W * 0.5, drawY + PLAYER_LOGICAL_H - 1, 10 * walkPulse, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
+    ctx.beginPath();
+    const airDist = Math.min(24, Math.abs(params.vy) * 0.015);
+    const shadowW = Math.max(6, 16 - airDist);
+    ctx.ellipse(drawX + PLAYER_LOGICAL_W * 0.5, drawY + PLAYER_LOGICAL_H, shadowW, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.save();
   ctx.translate(rig.centerX, rig.groundBottomY);
   ctx.scale(rig.facing * rig.scaleX * PLAYER_MODEL_SCALE, rig.scaleY * PLAYER_MODEL_SCALE);
 
